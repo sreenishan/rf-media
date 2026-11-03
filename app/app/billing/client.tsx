@@ -16,6 +16,7 @@ const ORDER = { starter: 0, growth: 1, agency: 2 } as const;
 export function PlanPicker({
   plans,
   currentPlanId,
+  trialPlanId = null,
   currentInterval,
   canManage,
   mode,
@@ -23,6 +24,8 @@ export function PlanPicker({
 }: {
   plans: Plan[];
   currentPlanId: Plan["id"] | null;
+  /** The plan being trialled, if any; it's marked "Your trial" and offers Subscribe. */
+  trialPlanId?: Plan["id"] | null;
   currentInterval: "monthly" | "annual";
   canManage: boolean;
   mode: "razorpay" | "simulated" | "unconfigured";
@@ -45,6 +48,7 @@ export function PlanPicker({
   return (
     <div>
       <Segmented
+        label="Billing period"
         value={interval}
         onChange={setInterval}
         options={[
@@ -56,8 +60,9 @@ export function PlanPicker({
       <div className="grid gap-4 md:grid-cols-3">
         {plans.map((p) => {
           const isCurrent = p.id === currentPlanId && interval === currentInterval;
+          const isTrial = p.id === trialPlanId;
           const price = interval === "monthly" ? p.monthly : p.annual;
-          const direction = currentPlanId ? (ORDER[p.id] > ORDER[currentPlanId] ? "Upgrade" : ORDER[p.id] < ORDER[currentPlanId] ? "Downgrade" : "Switch billing") : "Choose";
+          const direction = currentPlanId ? (ORDER[p.id] > ORDER[currentPlanId] ? "Upgrade" : ORDER[p.id] < ORDER[currentPlanId] ? "Downgrade" : "Switch billing") : isTrial ? "Subscribe" : "Choose";
           return (
             <div
               key={p.id}
@@ -68,7 +73,7 @@ export function PlanPicker({
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="font-semibold">{p.name}</p>
-                {isCurrent ? <Badge tone="success">Current</Badge> : p.id === "growth" ? <Badge tone="primary">Most popular</Badge> : null}
+                {isCurrent ? <Badge tone="success">Current</Badge> : isTrial ? <Badge tone="info">Your trial</Badge> : p.id === "growth" ? <Badge tone="primary">Recommended</Badge> : null}
               </div>
               <p className="mt-0.5 text-xs text-muted">{p.tier}</p>
               <p className="mt-4">
@@ -121,8 +126,8 @@ export function CancelResume({ cancelAtPeriodEnd, trialing }: { cancelAtPeriodEn
   return (
     <ConfirmDialog
       trigger={
-        <Button variant="danger-ghost" className="w-full">
-          {trialing ? "End trial" : "Cancel plan"}
+        <Button variant="danger-ghost" size="sm" className="-ml-3">
+          {trialing ? "End trial early" : "Cancel plan"}
         </Button>
       }
       title={trialing ? "End your trial now?" : "Cancel your plan?"}

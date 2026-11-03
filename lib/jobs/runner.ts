@@ -2,11 +2,13 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
-import { claimDueJobs, completeJob, failJob } from "@/lib/jobs/queue";
+import { claimDueJobs, completeJob, enqueue, failJob } from "@/lib/jobs/queue";
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
 import { generateDemoData } from "@/lib/demo";
 import { notify } from "@/lib/activity";
 import { getPlatform } from "@/lib/platforms";
+import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/tokens";
+import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
@@ -123,20 +125,45 @@ async function handleSync(socialAccountId: string): Promise<string> {
     await generateDemoData(account.id);
     return "demo data refreshed";
   }
-  if (account.tokenExpiresAt && account.tokenExpiresAt < new Date()) {
-    await db.socialAccount.update({ where: { id: account.id }, data: { connectionStatus: "expired", lastError: "Access expired. Reconnect to resume syncing." } });
-    await notify(account.workspaceId, { roles: ["owner", "admin"] }, {
-      type: "account_reconnect",
-      title: `Reconnect ${getPlatform(account.platform).name}`,
-      body: `Access for ${account.username} expired.`,
-      link: "/app/accounts",
-    });
-    return "expired";
+  if (account.connectionStatus !== "connected") return `skipped: ${account.connectionStatus}`;
+  let token: string;
+  try {
+    token = await ensureAccessToken(account);
+  } catch (err) {
+    if (err instanceof TokenError) return "expired";
+    throw err;
   }
-  // Analytics import adapters are enabled per platform after API review; record the attempt honestly.
+
+  if (account.platform === "linkedin") {
+    try {
+      const r = await syncLinkedInAccount(account, token);
+      await db.socialAccount.update({ where: { id: account.id }, data: { lastSyncAt: new Date(), lastError: r.note } });
+      return `synced ${r.posts} posts, ${r.days} days`;
+    } catch (err) {
+      if (err instanceof LinkedInError && err.kind === "auth") {
+        await markExpired(account, "LinkedIn no longer accepts this connection. Reconnect to resume syncing.");
+        return "expired";
+      }
+      if (err instanceof LinkedInError && !err.retryable) {
+        await db.socialAccount.update({ where: { id: account.id }, data: { lastError: err.message } });
+        throw new PublishError(err.message, false);
+      }
+      throw err;
+    }
+  }
+
+  // Other platforms' analytics adapters are enabled after API review; record the attempt honestly.
   await db.socialAccount.update({
     where: { id: account.id },
-    data: { lastSyncAt: new Date(), lastError: "Connected. Analytics import for this platform is pending platform API approval." },
+    data: { lastSyncAt: new Date(), lastError: `Connected. Analytics import for ${getPlatform(account.platform).name} isn't available yet.` },
   });
   return "profile verified";
+}
+
+/** Enqueue one sync per connected (non-demo) account per day. Idempotent via the date in the key. */
+export async function scheduleDailySyncs() {
+  const day = new Date().toISOString().slice(0, 10);
+  const accounts = await db.socialAccount.findMany({ where: { connectionStatus: "connected", isDemo: false }, select: { id: true, workspaceId: true } });
+  for (const a of accounts) await enqueue("sync_account", `sync:${a.id}:daily:${day}`, { socialAccountId: a.id }, { workspaceId: a.workspaceId, maxAttempts: 4 });
+  return accounts.length;
 }

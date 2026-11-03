@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { Download, ScrollText, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
@@ -11,12 +12,58 @@ import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace } from "./cli
 
 export const metadata = { title: "Settings" };
 
-const TABS = [
-  { key: "workspace", label: "Workspace" },
-  { key: "profile", label: "Profile" },
-  { key: "data", label: "Data & privacy" },
-  { key: "audit", label: "Audit log" },
-] as const;
+// `short` is the phone label, so all four tabs fit in a 390px viewport.
+const TABS: { key: "workspace" | "profile" | "data" | "audit"; label: string; short: string }[] = [
+  { key: "workspace", label: "Workspace", short: "Workspace" },
+  { key: "profile", label: "Profile", short: "Profile" },
+  { key: "data", label: "Data & privacy", short: "Privacy" },
+  { key: "audit", label: "Audit log", short: "Audit log" },
+];
+
+// Plain-language labels for the audit codes the app writes. The raw code is still shown beneath for traceability.
+const AUDIT_LABELS: Record<string, string> = {
+  "workspace.created": "Created the workspace",
+  "workspace.updated": "Updated workspace settings",
+  "workspace.approval_setting": "Changed the approval setting",
+  "workspace.exported": "Exported workspace data",
+  "brand_profile.updated": "Updated the brand profile",
+  "audit.run": "Ran an account audit",
+  "content.approved": "Approved a post",
+  "content.deleted": "Deleted a post",
+  "social_account.connected": "Connected an account",
+  "social_account.demo_connected": "Connected a demo account",
+  "social_account.disconnected": "Disconnected an account",
+  "member.invited": "Invited a teammate",
+  "member.invite_revoked": "Revoked an invitation",
+  "member.joined": "Joined the workspace",
+  "member.role_changed": "Changed a member's role",
+  "member.removed": "Removed a member",
+  "billing.checkout_started": "Started checkout",
+  "billing.plan_change_requested": "Requested a plan change",
+  "billing.simulated_checkout": "Changed plan (simulated, no payment)",
+  "billing.cancel_requested": "Requested plan cancellation",
+  "billing.resumed": "Resumed the plan",
+  "campaign.created": "Created a campaign",
+  "campaign.updated": "Updated a campaign",
+  "lead.created": "Added a lead",
+  "lead.updated": "Updated a lead",
+  "lead.deleted": "Deleted a lead",
+  "leads.exported": "Exported leads",
+  "tracked_link.created": "Created a tracked link",
+  "tracked_link.deleted": "Deleted a tracked link",
+  "media.deleted": "Deleted a media file",
+};
+
+/** Fallback for unknown or dynamic codes, e.g. "billing.subscription.charged" → "Billing · subscription charged". */
+function auditLabel(action: string) {
+  const known = AUDIT_LABELS[action];
+  if (known) return known;
+  const text = action
+    .split(".")
+    .map((part) => part.replace(/_/g, " "))
+    .join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const ctx = await requireWorkspace("view");
@@ -28,18 +75,22 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title="Settings" description="Workspace preferences, your profile, and how your data is handled." />
-      <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-border" aria-label="Settings sections">
+      <nav
+        className="mb-6 flex gap-0.5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-border)] scrollbar-thin sm:gap-1"
+        aria-label="Settings sections"
+      >
         {visible.map((t) => (
           <Link
             key={t.key}
             href={`/app/settings?tab=${t.key}`}
             aria-current={t.key === tab ? "page" : undefined}
             className={cn(
-              "-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+              "whitespace-nowrap border-b-2 px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-offset-[-2px] sm:px-3",
               t.key === tab ? "border-primary text-fg" : "border-transparent text-muted hover:text-fg",
             )}
           >
-            {t.label}
+            <span className="sm:hidden">{t.short}</span>
+            <span className="hidden sm:inline">{t.label}</span>
           </Link>
         ))}
       </nav>
@@ -126,21 +177,34 @@ async function AuditLog({ workspaceId, timezone }: { workspaceId: string; timezo
         <Table>
           <thead>
             <tr>
-              <Th>When</Th>
-              <Th>Who</Th>
-              <Th>Action</Th>
-              <Th>Resource</Th>
+              <Th className="hidden sm:table-cell">When</Th>
+              {/* max-sm:pl-5: the hidden When cell is still :first-child on phones. */}
+              <Th className="max-sm:pl-5">Who</Th>
+              <Th className="max-lg:pr-5">Action</Th>
+              <Th className="hidden lg:table-cell">Resource</Th>
             </tr>
           </thead>
           <tbody>
             {logs.map((l) => (
               <tr key={l.id}>
-                <Td className="whitespace-nowrap text-xs">{formatDateTime(l.createdAt, timezone)}</Td>
-                <Td>{l.actorUserId ? names.get(l.actorUserId) ?? "Former member" : "System"}</Td>
-                <Td>
-                  <code className="rounded bg-subtle px-1.5 py-0.5 text-xs">{l.action}</code>
+                <Td className="hidden whitespace-nowrap text-[13px] text-muted sm:table-cell">{formatDateTime(l.createdAt, timezone)}</Td>
+                <Td className="max-sm:pl-5">
+                  <p className="whitespace-nowrap">{l.actorUserId ? names.get(l.actorUserId) ?? "Former member" : "System"}</p>
+                  <p className="text-xs whitespace-nowrap text-muted sm:hidden">{formatDateTime(l.createdAt, timezone)}</p>
                 </Td>
-                <Td className="text-xs text-muted">{l.resourceType}</Td>
+                <Td className="max-lg:pr-5">
+                  <p className="text-sm text-fg">{auditLabel(l.action)}</p>
+                  <p className="font-mono text-[11px] [overflow-wrap:anywhere] text-muted">
+                    {l.action.split(/(?<=[._])/).map((seg, i) => (
+                      <Fragment key={i}>
+                        {seg}
+                        <wbr />
+                      </Fragment>
+                    ))}
+                    <span className="lg:hidden"> · {l.resourceType}</span>
+                  </p>
+                </Td>
+                <Td className="hidden text-xs text-muted lg:table-cell">{l.resourceType}</Td>
               </tr>
             ))}
           </tbody>

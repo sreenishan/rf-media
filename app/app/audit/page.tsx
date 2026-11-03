@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { CheckCircle2, ClipboardCheck, XCircle, TrendingUp, Lightbulb, ListChecks } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
@@ -11,7 +10,7 @@ import { PageHeader, EmptyState, Progress } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { ConfidenceBadge, DemoNotice, PriorityBadge, PlatformIcon } from "@/components/domain";
+import { ConfidenceBadge, DemoNotice, EffortBadge, PriorityBadge, PlatformIcon } from "@/components/domain";
 import { UpgradeCard } from "@/components/upgrade-card";
 import { ParamSelect } from "@/components/param-select";
 import { RunAuditButton } from "./run-button";
@@ -92,7 +91,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       {header}
       {latest.source === "demo" && <DemoNotice>This audit was generated from a demo account's sample data.</DemoNotice>}
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      {/* Score and opportunities first: the page answers "what should I do?" before the methodology. */}
+      <div className="mb-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">
         <Card className="p-5">
           <div className="flex items-center gap-3">
             <PlatformIcon platform={account.platform} size="lg" />
@@ -105,7 +105,13 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             <span className="text-5xl font-semibold tracking-tight tabular">{latest.overallScore ?? "—"}</span>
             <span className="mb-1.5 text-sm text-muted">/ 100</span>
           </div>
-          <p className="mt-1 text-xs text-muted">Weighted average of the components that have data — see score components.</p>
+          <p className="mt-1 text-xs text-muted">
+            Weighted average of the components that have data —{" "}
+            <a href="#score-components" className="underline underline-offset-2 hover:text-fg">
+              see score components
+            </a>
+            .
+          </p>
           <p className="mt-4 text-sm text-fg-2">{report.summary}</p>
           {reports.length > 1 && (
             <div className="mt-5 border-t border-border pt-4">
@@ -125,6 +131,29 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         </Card>
 
         <Card>
+          <CardHeader
+            title="Opportunities"
+            description="Prioritised. Each one is in your action plan."
+            action={
+              <ButtonLink href="/app/plan" variant="link" size="sm">
+                <ListChecks /> Open action plan
+              </ButtonLink>
+            }
+          />
+          <CardBody className="space-y-3">
+            {opportunities.length === 0 ? <p className="text-sm text-muted">No clear opportunities found from the available data.</p> : opportunities.map((f) => <FindingCard key={f.key} f={f} />)}
+          </CardBody>
+        </Card>
+      </div>
+
+      <div className="mb-6 grid gap-6 xl:grid-cols-2 xl:items-start">
+        <Card>
+          <CardHeader title="Strengths" description="Keep doing these." />
+          <CardBody className="space-y-3">
+            {strengths.length === 0 ? <p className="text-sm text-muted">Not enough evidence to call out strengths yet.</p> : strengths.map((f) => <FindingCard key={f.key} f={f} />)}
+          </CardBody>
+        </Card>
+        <Card id="score-components" className="scroll-mt-20">
           <CardHeader title="Score components & methodology" description="Each component is scored 0–100 from your own data. Components without data are excluded rather than guessed." />
           <CardBody>
             <ul className="space-y-4">
@@ -137,8 +166,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                     <span className="text-sm tabular">{c.score === null ? <Badge>No data</Badge> : c.score}</span>
                   </div>
                   {c.score !== null && <Progress value={c.score} tone={scoreTone(c.score)} />}
-                  <p className="mt-1.5 text-xs text-muted">
-                    {c.detail} <span className="text-faint">— {c.method}</span>
+                  <p className="mt-1.5 text-[13px] text-fg-2">{c.detail}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    <span className="font-medium">How it's scored:</span> {c.method}
                   </p>
                 </li>
               ))}
@@ -147,30 +177,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         </Card>
       </div>
 
-      <div className="mb-6 grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader
-            title="Opportunities"
-            description="Prioritised. Each one is in your action plan."
-            action={
-              <Link href="/app/plan" className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-                <ListChecks className="size-3.5" /> Action plan
-              </Link>
-            }
-          />
-          <CardBody className="space-y-3">
-            {opportunities.length === 0 ? <p className="text-sm text-muted">No clear opportunities found from the available data.</p> : opportunities.map((f) => <FindingCard key={f.key} f={f} />)}
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader title="Strengths" description="Keep doing these." />
-          <CardBody className="space-y-3">
-            {strengths.length === 0 ? <p className="text-sm text-muted">Not enough evidence to call out strengths yet.</p> : strengths.map((f) => <FindingCard key={f.key} f={f} />)}
-          </CardBody>
-        </Card>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader title="Data coverage" description="What this audit could and couldn't see." />
           <CardBody>
@@ -210,7 +217,7 @@ function FindingCard({ f }: { f: Finding }) {
     <div className="rounded-lg border border-border p-4">
       <div className="mb-2 flex flex-wrap gap-1.5">
         {f.kind === "opportunity" && <PriorityBadge level={f.priority} />}
-        {f.kind === "opportunity" && <Badge>{f.effort} effort</Badge>}
+        {f.kind === "opportunity" && <EffortBadge level={f.effort} />}
         <ConfidenceBadge level={f.confidence} />
       </div>
       <p className="font-medium text-fg">{f.title}</p>

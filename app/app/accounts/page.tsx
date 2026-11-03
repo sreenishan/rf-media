@@ -2,11 +2,11 @@ import { AlertTriangle, CheckCircle2, Plug, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { demoAllowed } from "@/lib/env";
-import { integrationStatus } from "@/lib/integrations/oauth";
+import { integrationStatus, requestedScopes } from "@/lib/integrations/oauth";
 import { platformList, getPlatform } from "@/lib/platforms";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { stringList } from "@/lib/json";
-import { PageHeader, EmptyState } from "@/components/ui/misc";
+import { PageHeader, EmptyState, Notice } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DemoBadge, PlatformIcon } from "@/components/domain";
@@ -25,6 +25,8 @@ const ERRORS: Record<string, string> = {
   unsupported: "That platform isn't supported.",
 };
 
+const ACCOUNT_TYPES: Record<string, string> = { member: "Personal profile", organization: "Company Page", page: "Page", business: "Business account", channel: "Channel" };
+
 const STATUS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   connected: { label: "Connected", tone: "success" },
   expired: { label: "Access expired", tone: "warning" },
@@ -33,7 +35,7 @@ const STATUS: Record<string, { label: string; tone: "success" | "warning" | "dan
   disconnected: { label: "Disconnected", tone: "neutral" },
 };
 
-export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string }> }) {
+export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; skipped?: string }> }) {
   const ctx = await requireWorkspace();
   const sp = await searchParams;
   const [accounts, ent] = await Promise.all([
@@ -56,24 +58,27 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       />
 
       {sp.error && (
-        <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft px-4 py-3 text-sm text-danger">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+        <Notice tone="danger" icon={AlertTriangle} role="alert">
           {ERRORS[sp.error] ?? "Something went wrong connecting the account."}
-        </div>
+        </Notice>
       )}
       {sp.connected && (
-        <div className="mb-5 flex items-center gap-2.5 rounded-lg border border-success/20 bg-success-soft px-4 py-3 text-sm text-success">
-          <CheckCircle2 className="size-4" /> Connected {sp.connected} account{sp.connected === "1" ? "" : "s"}. Your first sync is queued.
-        </div>
+        <Notice tone="success" icon={CheckCircle2} role="status" title={`Connected ${sp.connected} account${sp.connected === "1" ? "" : "s"}.`}>
+          Your first sync is queued.
+          {sp.skipped && ` ${sp.skipped} more couldn't be added because of your plan's account limit.`}
+        </Notice>
       )}
 
       <Card className="mb-6">
-        <CardHeader title="Connected accounts" description="Status, permissions and sync for each account." />
+        <CardHeader
+          title="Connected accounts"
+          description={canManage ? "Status, permissions and sync for each account." : "Status, permissions and sync for each account. Only owners and admins can connect, sync or disconnect accounts."}
+        />
         {accounts.length === 0 ? (
           <EmptyState
             icon={Plug}
             title="No accounts connected yet"
-            description="Connect an account below to import analytics, run an audit and schedule posts."
+            description={canManage ? "Connect an account below to import analytics, run an audit and schedule posts." : "Ask an owner or admin to connect an account."}
             className="border-t border-border"
           />
         ) : (
@@ -95,13 +100,15 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                         {a.isDemo && <DemoBadge />}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted">
-                        {meta.name} · {a.username} · {a.accountType} · Timezone {a.timezone}
+                        {meta.name} · {a.username} · {ACCOUNT_TYPES[a.accountType] ?? a.accountType} · Timezone {a.timezone}
                       </p>
                       <p className="mt-0.5 text-xs text-muted">
                         Last sync {relativeTime(a.lastSyncAt)}
                         {scopes.length > 0 && ` · ${scopes.length} permission${scopes.length === 1 ? "" : "s"} granted`}
                       </p>
-                      {a.lastError && a.connectionStatus !== "disconnected" && <p className="mt-1 text-xs text-warning">{a.lastError}</p>}
+                      {a.lastError && a.connectionStatus !== "disconnected" && (
+                        <p className={`mt-1 text-xs ${a.connectionStatus === "connected" ? "text-muted" : "text-warning"}`}>{a.lastError}</p>
+                      )}
                     </div>
                   </div>
                   {canManage && (
@@ -119,9 +126,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
 
       {canManage && (
         <section>
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-[15px] font-semibold">Add an account</h2>
-            <p className="hidden items-center gap-1.5 text-xs text-muted sm:flex">
+            <p className="flex items-center gap-1.5 text-xs text-muted">
               <ShieldCheck className="size-3.5" /> Official APIs only · least-privilege permissions
             </p>
           </div>
@@ -131,10 +138,11 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
               return (
                 <ConnectPlatform
                   key={p.id}
-                  platform={{ id: p.id, name: p.name, analyticsNotes: p.analyticsNotes, publishingNotes: p.publishingNotes, docsUrl: p.docsUrl, scopes: p.scopes }}
+                  platform={{ id: p.id, name: p.name, analyticsNotes: p.analyticsNotes, publishingNotes: p.publishingNotes, docsUrl: p.docsUrl, scopes: requestedScopes(p.id) }}
                   oauthConfigured={status.oauthConfigured}
                   publishingVerified={status.publishingVerified}
                   reason={status.reason}
+                  planned={p.oauthProvider === null}
                   demoAllowed={demoAllowed}
                 />
               );

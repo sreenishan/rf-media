@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useAction } from "@/components/use-action";
 import { signIn } from "../actions";
 
@@ -21,7 +23,7 @@ export function SignInForm({ next }: { next?: string }) {
         <Input id="email" name="email" type="email" autoComplete="email" required autoFocus aria-invalid={!!fieldErrors.email} />
       </Field>
       <Field label="Password" htmlFor="password" error={fieldErrors.password}>
-        <Input id="password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!fieldErrors.password} />
+        <PasswordInput id="password" name="password" autoComplete="current-password" required aria-invalid={!!fieldErrors.password} />
       </Field>
       <div className="flex justify-end">
         <Link href="/forgot-password" className="text-[13px] font-medium text-primary hover:underline">
@@ -29,7 +31,8 @@ export function SignInForm({ next }: { next?: string }) {
         </Link>
       </div>
       {error && (
-        <p role="alert" className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
+        <p role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           {error}
         </p>
       )}

@@ -16,13 +16,41 @@ const schema = z.object({
   META_APP_SECRET: z.string().optional(),
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
+  /** LinkedIn developer products approved for the app: share (self-serve), member_analytics, community. */
+  LINKEDIN_PRODUCTS: z.string().default("share"),
+  LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/).default("202610"),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   FEATURE_PUBLISHING_PLATFORMS: z.string().default(""),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  // none = uploads disabled (allowed on staging only, e.g. before a bucket is set up).
+  STORAGE_DRIVER: z.enum(["local", "s3", "none"]).default("local"),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().default("auto"),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
 });
+
+/**
+ * Hosted environments must not run with local-development settings. Skipped during `next build`
+ * (NEXT_PHASE), which may run without runtime secrets; enforced when the server starts (instrumentation.ts).
+ */
+export function deploymentProblems(e: z.infer<typeof schema>): string[] {
+  if (e.APP_ENV === "local") return [];
+  const problems: string[] = [];
+  if (!/^postgres(ql)?:\/\//.test(e.DATABASE_URL)) problems.push("DATABASE_URL must point to PostgreSQL (SQLite is for local development only).");
+  if (!e.APP_URL.startsWith("https://")) problems.push("APP_URL must use https://.");
+  if (!e.CRON_SECRET || e.CRON_SECRET.length < 24) problems.push("CRON_SECRET must be set (24+ random characters).");
+  if (Buffer.from(e.ENCRYPTION_KEY, "base64").length !== 32) problems.push("ENCRYPTION_KEY must be 32 random bytes, base64 encoded.");
+  if (e.STORAGE_DRIVER === "local") problems.push("STORAGE_DRIVER must be s3 (or none on staging) — server disks are wiped on redeploy.");
+  if (e.STORAGE_DRIVER === "none" && e.APP_ENV === "production") problems.push("Production needs file storage: set STORAGE_DRIVER=s3.");
+  if (e.STORAGE_DRIVER === "s3" && (!e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY)) problems.push("S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required for s3 storage.");
+  return problems;
+}
 
 // Empty strings from .env files are treated as "not set".
 const raw = Object.fromEntries(
@@ -30,6 +58,11 @@ const raw = Object.fromEntries(
 );
 
 export const env = schema.parse(raw);
+
+if (process.env.NEXT_PHASE !== "phase-production-build") {
+  const problems = deploymentProblems(env);
+  if (problems.length) throw new Error(`Invalid ${env.APP_ENV} configuration:\n- ${problems.join("\n- ")}`);
+}
 
 export const isProduction = env.APP_ENV === "production";
 /** Demo data, simulated connections and simulated checkout are only allowed outside production. */

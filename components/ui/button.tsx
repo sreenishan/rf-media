@@ -9,7 +9,8 @@ const variants = {
   ghost: "text-fg-2 hover:bg-hover hover:text-fg",
   danger: "bg-danger text-white hover:bg-red-700 shadow-sm",
   "danger-ghost": "text-danger hover:bg-danger-soft",
-  link: "text-primary hover:underline underline-offset-4 px-0 h-auto",
+  // -my-1 py-1: a ~28px tap target without shifting the surrounding layout.
+  link: "text-primary font-medium hover:underline underline-offset-4 px-0 h-auto -my-1 py-1 rounded-sm",
 } as const;
 
 const sizes = {
@@ -30,8 +31,9 @@ export function buttonClass(variant: keyof typeof variants = "primary", size: ke
   return cn(
     "inline-flex items-center justify-center font-medium whitespace-nowrap transition-colors select-none",
     "disabled:opacity-50 disabled:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
-    variants[variant],
+    // Size first so a variant can override it (the link variant drops height and padding).
     sizes[size],
+    variants[variant],
     className,
   );
 }

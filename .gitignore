@@ -10,3 +10,5 @@ prisma/*.db
 prisma/*.db-journal
 storage/
 prisma/test.db*
+
+.vercel

@@ -1,6 +1,8 @@
 import "server-only";
 import { env } from "@/lib/env";
 import { getPlatform, type PlatformId } from "@/lib/platforms";
+import { parseProducts, scopesForProducts } from "@/lib/integrations/linkedin-parse";
+import { discoverAccounts } from "@/lib/integrations/linkedin";
 
 /**
  * Official OAuth 2.0 integrations. Each provider stays disabled until its client credentials
@@ -50,9 +52,15 @@ function providerFor(platform: PlatformId): ProviderConfig | null {
   }
 }
 
+/** Scopes shown in the connect dialog, with the reason each is requested. */
+export function requestedScopes(platform: PlatformId): { scope: string; reason: string }[] {
+  if (platform === "linkedin") return scopesForProducts(parseProducts(env.LINKEDIN_PRODUCTS));
+  return getPlatform(platform).scopes;
+}
+
 function scopesFor(platform: PlatformId): string[] {
   const meta = getPlatform(platform);
-  return meta.scopes.flatMap((s) =>
+  return requestedScopes(platform).flatMap((s) =>
     s.scope.split(" ").map((sc) => (meta.oauthProvider === "google" ? `https://www.googleapis.com/auth/${sc}` : sc)),
   );
 }
@@ -130,14 +138,10 @@ export async function refreshToken(platform: PlatformId, refresh: string): Promi
 export type ExternalProfile = { platformAccountId: string; username: string; displayName: string; accountType: string };
 
 /** Identify the connected account. Only identifiers are stored — never passwords. */
-export async function fetchProfile(platform: PlatformId, accessToken: string): Promise<ExternalProfile[]> {
+export async function fetchProfile(platform: PlatformId, accessToken: string, grantedScopes: string[] = []): Promise<ExternalProfile[]> {
   const auth = { Authorization: `Bearer ${accessToken}` };
-  if (platform === "linkedin") {
-    const res = await fetch("https://api.linkedin.com/v2/userinfo", { headers: auth });
-    if (!res.ok) throw new Error(`LinkedIn profile request failed (${res.status})`);
-    const u = (await res.json()) as { sub: string; name?: string; email?: string };
-    return [{ platformAccountId: u.sub, username: u.email ?? u.sub, displayName: u.name ?? "LinkedIn member", accountType: "member" }];
-  }
+  // LinkedIn: the member's profile, plus Company Pages they administer when Community Management is approved.
+  if (platform === "linkedin") return discoverAccounts(accessToken, grantedScopes);
   if (platform === "youtube") {
     const res = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: auth });
     if (!res.ok) throw new Error(`YouTube channel request failed (${res.status})`);

@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChartLine,
   Check,
+  RefreshCw,
   ClipboardCheck,
   IndianRupee,
   ListChecks,
@@ -18,6 +19,7 @@ import { PlatformIcon } from "@/components/domain";
 import { DashboardPreview } from "@/components/marketing/dashboard-preview";
 import { PricingCards } from "@/components/marketing/pricing-cards";
 import { CtaBand, FaqList, Section, SectionHeading } from "@/components/marketing/section";
+import { AnalyticsVisual, AuditVisual, CalendarVisual, FunnelVisual, PlanVisual, StudioVisual } from "@/components/marketing/feature-visuals";
 import { GENERAL_FAQ } from "@/components/marketing/content";
 import { BRAND } from "@/lib/brand";
 
@@ -27,31 +29,37 @@ const features = [
   {
     icon: ClipboardCheck,
     title: "Account audit",
+    visual: AuditVisual,
     text: "See profile gaps, posting consistency, format mix and outliers — each finding with the metrics behind it and what data was unavailable.",
   },
   {
     icon: ListChecks,
     title: "Growth action plan",
+    visual: PlanVisual,
     text: "Prioritised, specific recommendations with evidence, effort and confidence. Accept, complete or dismiss them as you go.",
   },
   {
     icon: WandSparkles,
     title: "AI content studio",
+    visual: StudioVisual,
     text: "Hooks, captions, scripts and hashtags in your brand voice. Edit everything, preview per platform, and get flagged when a claim needs checking.",
   },
   {
     icon: CalendarDays,
     title: "Calendar & publishing",
+    visual: CalendarVisual,
     text: "Month, week and list views, approvals, and scheduling through official integrations — with a reminder workflow where direct publishing isn't supported.",
   },
   {
     icon: ChartLine,
     title: "Analytics & best time",
+    visual: AnalyticsVisual,
     text: "Reach, engagement and follower trends with clear formulas, sources and sync times. Posting-time insights from your own data, with sample sizes.",
   },
   {
     icon: IndianRupee,
     title: "Campaigns, leads & revenue",
+    visual: FunnelVisual,
     text: "UTM links, click tracking and a simple lead log, so you can follow reach → clicks → leads → sales — with honest attribution caveats.",
   },
 ];
@@ -71,34 +79,50 @@ export default function LandingPage() {
     <>
       {/* Hero */}
       <div className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-0 -top-48 mx-auto h-[28rem] max-w-4xl rounded-full bg-primary/[0.07] blur-3xl" />
-        <div className="relative mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 sm:pt-24">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,rgb(24_24_27/0.07)_1px,transparent_0)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_70%_55%_at_50%_0%,black,transparent)]"
+        />
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-56 mx-auto h-[30rem] max-w-4xl rounded-full bg-primary/[0.09] blur-3xl" />
+        <div className="relative mx-auto max-w-6xl px-4 pt-16 pb-14 sm:px-6 sm:pt-24">
           <div className="mx-auto max-w-3xl text-center">
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-fg-2 shadow-[var(--shadow-card)]">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface/90 px-3 py-1 text-xs font-medium text-fg-2 shadow-[var(--shadow-card)] backdrop-blur">
               <Sparkles className="size-3.5 text-primary" /> AI growth assistant for businesses and creators
             </p>
-            <h1 className="mt-6 text-4xl font-semibold tracking-tight text-balance text-fg sm:text-5xl">
-              Grow on social media with evidence, not guesswork
+            <h1 className="mt-6 text-[40px] leading-[1.08] font-semibold tracking-[-0.03em] text-balance text-fg sm:text-[56px]">
+              Grow on social media with{" "}
+              <span className="bg-gradient-to-r from-primary to-[#7c3aed] bg-clip-text text-transparent">evidence</span>, not guesswork
             </h1>
             <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-pretty text-muted sm:text-lg">{BRAND.statement}</p>
-            <div className="mt-8 flex flex-col justify-center gap-2 sm:flex-row">
-              <ButtonLink href="/sign-up" size="lg">
+            <div className="mt-8 flex flex-col justify-center gap-2.5 sm:flex-row">
+              <ButtonLink href="/sign-up" size="lg" className="shadow-[0_8px_24px_-8px_rgb(79_70_229/0.55)]">
                 Start free trial <ArrowRight />
               </ButtonLink>
               <ButtonLink href="/demo" size="lg" variant="secondary">
                 See a sample report
               </ButtonLink>
             </div>
-            <p className="mt-4 text-xs text-muted">14-day trial · No card required · Official platform integrations only</p>
+            <ul className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[13px] text-muted">
+              {["14-day free trial", "No card required", "Official platform integrations only"].map((t) => (
+                <li key={t} className="flex items-center gap-1.5">
+                  <Check className="size-3.5 text-success" /> {t}
+                </li>
+              ))}
+            </ul>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Supported platforms">
+              <span className="mr-1 text-xs font-medium tracking-wide text-muted uppercase">Works with</span>
               {["instagram", "facebook", "linkedin", "youtube"].map((p) => (
                 <PlatformIcon key={p} platform={p} />
               ))}
-              <span className="ml-1 text-xs text-muted">More platforms planned</span>
+              <span className="ml-1 text-xs text-muted">+ more planned</span>
             </div>
           </div>
-          <div className="mt-14">
-            <DashboardPreview />
+          <div className="relative mt-14">
+            <div aria-hidden className="pointer-events-none absolute -inset-x-8 -top-8 bottom-1/2 rounded-[2rem] bg-gradient-to-b from-primary/10 to-transparent blur-2xl" />
+            {/* Positioned so the mock paints above the glow; the preview brings its own single bezel. */}
+            <div className="relative">
+              <DashboardPreview />
+            </div>
           </div>
         </div>
       </div>
@@ -112,12 +136,16 @@ export default function LandingPage() {
         />
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {features.map((f) => (
-            <div key={f.title} className="rounded-xl border border-border bg-surface p-6 shadow-[var(--shadow-card)]">
-              <div className="flex size-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <div
+              key={f.title}
+              className="group flex flex-col rounded-2xl border border-border bg-surface p-6 shadow-[var(--shadow-card)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-[var(--shadow-pop)]"
+            >
+              <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary-soft to-surface text-primary ring-1 ring-primary/10">
                 <f.icon className="size-5" />
               </div>
               <h3 className="mt-4 text-[15px] font-semibold">{f.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.text}</p>
+              <p className="mt-1.5 flex-1 text-sm leading-relaxed text-muted">{f.text}</p>
+              <f.visual />
             </div>
           ))}
         </div>
@@ -136,15 +164,25 @@ export default function LandingPage() {
             title="A weekly loop that keeps improving"
             description="Each cycle uses your latest results to shape the next week's plan."
           />
-          <ol className="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+          <ol className="relative mt-14 grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-7">
+            <span aria-hidden className="absolute top-4 right-[7%] left-[7%] hidden h-px bg-gradient-to-r from-primary/10 via-primary/40 to-primary/10 lg:block" />
             {loop.map((s, i) => (
-              <li key={s.step} className="relative rounded-xl border border-border bg-bg p-4">
-                <span className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-white tabular">{i + 1}</span>
-                <p className="mt-3 text-sm font-semibold">{s.step}</p>
-                <p className="mt-1 text-[13px] leading-relaxed text-muted">{s.text}</p>
+              <li key={s.step} className="relative flex gap-3 lg:flex-col lg:items-center lg:gap-0 lg:text-center">
+                <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-white shadow-[0_0_0_5px_var(--color-surface)] tabular">
+                  {i + 1}
+                </span>
+                <div className="lg:mt-4">
+                  <p className="text-sm font-semibold">{s.step}</p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-muted">{s.text}</p>
+                </div>
               </li>
             ))}
           </ol>
+          <p className="mt-10 text-center text-[13px] text-muted">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
+              <RefreshCw className="size-3.5 text-primary" /> Repeats every week, using your latest results
+            </span>
+          </p>
         </Section>
       </div>
 
@@ -174,9 +212,9 @@ export default function LandingPage() {
               ],
             },
           ].map((b) => (
-            <div key={b.title} className="rounded-xl border border-border bg-surface p-6 shadow-[var(--shadow-card)] sm:p-8">
+            <div key={b.title} className="rounded-2xl border border-border bg-surface p-6 shadow-[var(--shadow-card)] sm:p-8">
               <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-lg bg-subtle text-fg-2 ring-1 ring-border">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary-soft to-surface text-primary ring-1 ring-primary/10">
                   <b.icon className="size-5" />
                 </div>
                 <h3 className="text-lg font-semibold">{b.title}</h3>
@@ -192,7 +230,7 @@ export default function LandingPage() {
             </div>
           ))}
         </div>
-        <div className="mt-6 flex items-start gap-3 rounded-xl border border-border bg-subtle px-5 py-4 text-sm text-fg-2">
+        <div className="mt-6 flex items-start gap-3 rounded-2xl border border-success/20 bg-success-soft/60 px-5 py-4 text-sm text-fg-2">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
           <p>
             <span className="font-medium text-fg">Trustworthy by design.</span> Official APIs only, no passwords stored, every recommendation shows its

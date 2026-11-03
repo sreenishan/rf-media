@@ -32,19 +32,18 @@ export const getWorkspaceContext = cache(async (): Promise<WorkspaceContext | nu
   if (!user) return null;
   const memberships = await db.workspaceMember.findMany({
     where: { userId: user.id, status: "active" },
-    include: { workspace: { select: { id: true, name: true, planId: true } } },
+    include: { workspace: true },
     orderBy: { createdAt: "asc" },
   });
   if (memberships.length === 0) return null;
   const preferred = (await cookies()).get(WORKSPACE_COOKIE)?.value;
   const active = memberships.find((m) => m.workspaceId === preferred) ?? memberships[0]!;
-  const workspace = await db.workspace.findUnique({ where: { id: active.workspaceId } });
-  if (!workspace) return null;
+  const workspace = active.workspace;
   return {
     user,
     workspace,
     role: active.role,
-    memberships: memberships.map((m) => ({ workspaceId: m.workspaceId, role: m.role, workspace: m.workspace })),
+    memberships: memberships.map((m) => ({ workspaceId: m.workspaceId, role: m.role, workspace: { id: m.workspace.id, name: m.workspace.name, planId: m.workspace.planId } })),
     can: (permission) => can(active.role, permission),
   };
 });

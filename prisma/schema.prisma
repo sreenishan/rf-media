@@ -1,6 +1,7 @@
-// RF Media — data model.
-// Local development uses SQLite. For staging/production switch `provider` to "postgresql"
-// and point DATABASE_URL at Postgres (see README "Environments").
+// RF Media — data model (single source of truth).
+// Local development: SQLite, this file, migrations in prisma/migrations.
+// Staging/production: PostgreSQL via the generated prisma/postgres/schema.prisma (npm run db:pg:schema)
+// with its own migrations in prisma/postgres/migrations. See docs/deployment.md.
 // JSON columns are stored as String and validated with zod at the boundary (lib/json.ts),
 // enum-like columns are Strings validated by zod (lib/validation).
 
@@ -322,6 +323,8 @@ model AccountMetricDaily {
   impressions     Int?
   profileVisits   Int?
   linkClicks      Int?
+  // Daily likes+comments+shares+saves when the platform reports them per day (e.g. LinkedIn member analytics).
+  engagements     Int?
   source          String        @default("platform")
   fetchedAt       DateTime      @default(now())
   workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 import { InfoTip } from "@/components/ui/tooltip";
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-border bg-surface shadow-[var(--shadow-card)]", className)} {...props} />;
+  // min-w-0: as a grid/flex item a card must never stretch its track past the viewport.
+  return <div className={cn("min-w-0 rounded-xl border border-border bg-surface shadow-[var(--shadow-card)]", className)} {...props} />;
 }
 
 export function CardHeader({
@@ -20,15 +21,16 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-start justify-between gap-4 px-5 pt-4 pb-3", className)}>
-      <div className="min-w-0">
+    // Wide actions (toolbars) drop to their own row instead of crushing the title.
+    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 pt-4 pb-3", className)}>
+      <div className="min-w-0 grow basis-48">
         <div className="flex items-center gap-1.5">
           <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
           {tip && <InfoTip>{tip}</InfoTip>}
         </div>
         {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
       </div>
-      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+      {action && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{action}</div>}
     </div>
   );
 }

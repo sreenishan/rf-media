@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { ALLOWED_MIME, imageSize, putObject, sha256Buffer, sniffMime } from "@/lib/media";
+import { ALLOWED_MIME, imageSize, putObject, sha256Buffer, sniffMime, uploadsEnabled } from "@/lib/media";
 import { assertCan } from "@/lib/billing/entitlements";
 import { UserError } from "@/lib/action";
 import { toJson } from "@/lib/json";
@@ -11,6 +11,7 @@ export const runtime = "nodejs";
 
 /** Multipart upload: file, folder?, tags? (comma separated), width?/height?/duration? (videos, from the browser). */
 export async function POST(req: Request) {
+  if (!uploadsEnabled) return NextResponse.json({ error: "File uploads aren't set up in this environment yet." }, { status: 503 });
   const ctx = await getWorkspaceContext();
   if (!ctx || !ctx.can("media.manage")) return NextResponse.json({ error: "You don't have permission to upload media." }, { status: 403 });
   try {
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
   };
   const dims = rule.kind === "image" ? imageSize(buffer) : null;
   const id = randomUUID();
-  const storagePath = await putObject(ctx.workspace.id, id, rule.ext, buffer);
+  const storagePath = await putObject(ctx.workspace.id, id, rule.ext, buffer, mime);
   const tags = String(form?.get("tags") ?? "")
     .split(",")
     .map((t) => t.trim())

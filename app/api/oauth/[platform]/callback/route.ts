@@ -8,6 +8,7 @@ import { platformSchema } from "@/lib/validation";
 import { logAudit } from "@/lib/activity";
 import { enqueue } from "@/lib/jobs/queue";
 import { env } from "@/lib/env";
+import { getEntitlements } from "@/lib/billing/entitlements";
 
 export async function GET(req: Request, { params }: { params: Promise<{ platform: string }> }) {
   const { platform: raw } = await params;
@@ -32,9 +33,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
 
   try {
     const tokens = await exchangeCode(platform, code);
-    const profiles = await fetchProfile(platform, tokens.accessToken);
+    const profiles = await fetchProfile(platform, tokens.accessToken, tokens.scopes);
     if (!profiles.length) return back("error=no_accounts");
-    for (const p of profiles) {
+    // Respect the plan's account limit: reconnecting existing accounts is always allowed.
+    const ent = await getEntitlements(ctx.workspace.id);
+    const existing = await db.socialAccount.findMany({ where: { workspaceId: ctx.workspace.id, connectionStatus: { not: "disconnected" } }, select: { platform: true, platformAccountId: true } });
+    let slots = ent.plan.limits.accounts - existing.length;
+    let skipped = 0;
+    const allowed = profiles.filter((p) => {
+      if (existing.some((e) => e.platform === platform && e.platformAccountId === p.platformAccountId)) return true;
+      if (slots > 0) return slots-- > 0;
+      skipped++;
+      return false;
+    });
+    for (const p of allowed) {
       const data = {
         username: p.username,
         displayName: p.displayName,
@@ -55,7 +67,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       await logAudit(ctx.workspace.id, ctx.user.id, "social_account.connected", "social_account", account.id, { platform, scopes: tokens.scopes });
       await enqueue("sync_account", `sync:${account.id}:${Date.now()}`, { socialAccountId: account.id }, { workspaceId: ctx.workspace.id });
     }
-    return back(`connected=${profiles.length}`);
+    return back(`connected=${allowed.length}${skipped ? `&skipped=${skipped}` : ""}`);
   } catch (err) {
     console.error("[oauth] callback failed", platform, (err as Error).message);
     return back("error=exchange");

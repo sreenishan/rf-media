@@ -53,7 +53,7 @@ export function MenuItem({
       className={cn(
         "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none [&_svg]:size-4 [&_svg]:text-muted",
         "data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-        destructive ? "text-danger [&_svg]:text-danger" : "text-fg",
+        destructive ? "text-danger data-[highlighted]:bg-danger-soft [&_svg]:text-danger" : "text-fg",
       )}
     >
       {children}

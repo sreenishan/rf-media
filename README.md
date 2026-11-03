@@ -41,10 +41,11 @@ In local development, emails (verification, password reset, invitations) are wri
 
 `APP_ENV` = `local` | `staging` | `production`.
 
-- **Demo data, demo accounts, simulated publishing and simulated checkout are disabled when `APP_ENV=production`.** Everywhere they appear they are labelled.
-- Staging/production: set `provider = "postgresql"` in `prisma/schema.prisma`, point `DATABASE_URL` at Postgres, run `npx prisma migrate dev --name init` once against an empty Postgres to create a Postgres migration, then `npm run db:deploy` in CI. Use separate databases and separate OAuth apps per environment.
-- Media files are stored on local disk (`storage/`) in development. Swap `lib/media.ts` (`putObject/getObject/removeObject`) for an S3-compatible bucket in production.
-- Schedule `POST /api/jobs/run` (header `Authorization: Bearer $CRON_SECRET`) every minute with your platform scheduler instead of `npm run worker`.
+- **Local:** SQLite (`prisma/schema.prisma`, `prisma/migrations`) and files in `storage/`.
+- **Staging/production:** PostgreSQL (generated `prisma/postgres/schema.prisma` with its own migrations) and S3-compatible storage. The server refuses to start with local-only settings. **Deployment guide: [docs/deployment.md](docs/deployment.md)** (Vercel or Docker/Railway).
+- Demo data, demo accounts, simulated publishing and simulated checkout are disabled when `APP_ENV=production`. Everywhere they appear they are labelled.
+- Health check: `GET /api/health`. Scheduler: call `/api/jobs/run` every minute with `Authorization: Bearer $CRON_SECRET` (Vercel Cron, a cron service, or `npm run worker`).
+- CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on SQLite, and migrations, drift check, tests and build on PostgreSQL.
 
 ## Required configuration
 
@@ -57,7 +58,7 @@ In local development, emails (verification, password reset, invitations) are wri
 | `ANTHROPIC_API_KEY` | AI content generation | Without it the studio uses a clearly labelled offline template generator. Model: `AI_MODEL` (default `claude-opus-5-5`) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | real email delivery | otherwise dev outbox |
 | `META_APP_ID/SECRET` | Instagram & Facebook Pages | Meta app review required for `instagram_content_publish`, `pages_manage_posts`, insights scopes |
-| `LINKEDIN_CLIENT_ID/SECRET` | LinkedIn | `w_member_social`; analytics needs Community Management API approval |
+| `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |
 | `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
 | `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin`. Others use the reminder workflow. |
 | `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_<PLAN>_<INTERVAL>` | billing | otherwise simulated checkout in non-production |
@@ -105,8 +106,9 @@ Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<s
 |---|---|
 | OAuth connect (Meta, LinkedIn, Google/YouTube) | Implemented; requires your OAuth app credentials and platform review |
 | Profile identification after connect | Implemented (LinkedIn userinfo, YouTube channels, Meta pages/IG business) |
-| Direct publishing | LinkedIn text posts implemented behind `FEATURE_PUBLISHING_PLATFORMS`; other platforms use the reminder workflow until their adapters are verified |
-| Analytics import from real platforms | **Not yet implemented** — sync verifies the connection and records the status honestly. Demo accounts provide sample data in non-production |
+| Direct publishing | **LinkedIn**: text, single-image and multi-image posts for profiles and Company Pages, behind `FEATURE_PUBLISHING_PLATFORMS`. Other platforms use the reminder workflow until their adapters are verified |
+| Analytics import | **LinkedIn**: daily metrics, per-post stats, Company Page posts and follower history (see the setup guide for which LinkedIn approvals each needs). Other platforms: not yet — sync verifies the connection and says so. Demo accounts provide sample data outside production |
+| Token refresh | Automatic when the provider issues refresh tokens; otherwise owners are warned a week before expiry |
 | TikTok, Pinterest, X | Planned (app review required) |
 | Competitor data | Team-logged public observations only (no scraping, no private data) |
 | Billing | Razorpay subscription boundary + webhook implemented; requires plan IDs; simulated checkout outside production |

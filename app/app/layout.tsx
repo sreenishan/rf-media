@@ -5,6 +5,7 @@ import { demoAllowed } from "@/lib/env";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { VerifyEmailBanner } from "@/components/shell/verify-banner";
+import { NavProgressProvider } from "@/components/nav-progress";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireWorkspace();
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const badges = { "/app/approvals": reviewCount, "/app/publishing": failedCount };
 
   return (
+    <NavProgressProvider>
     <div className="flex min-h-dvh">
       <Sidebar
         workspaces={workspaces}
@@ -46,10 +48,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           workspaces={workspaces}
           activeWorkspaceId={ctx.workspace.id}
           badges={badges}
+          trial={ent.trialDaysLeft !== null ? { daysLeft: ent.trialDaysLeft } : null}
+          readOnly={ent.readOnly}
         />
         {!ctx.user.emailVerifiedAt && <VerifyEmailBanner email={ctx.user.email} showOutbox={demoAllowed} />}
         <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>
+    </NavProgressProvider>
   );
 }

@@ -17,12 +17,14 @@ export function MarkAllRead() {
 export function MarkRead({ id }: { id: string }) {
   const [pending, start] = useTransition();
   return (
-    <button
-      className="text-[13px] font-medium text-muted hover:text-fg disabled:opacity-50"
+    <Button
+      variant="link"
+      size="sm"
+      className="text-muted hover:text-fg"
       disabled={pending}
       onClick={() => start(async () => void (await markNotificationsRead([id])))}
     >
       Mark read
-    </button>
+    </Button>
   );
 }

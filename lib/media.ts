@@ -2,12 +2,29 @@ import "server-only";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { env } from "@/lib/env";
 
 /**
- * Local-disk object storage for development. In staging/production replace `put/get/remove`
- * with an S3-compatible bucket (same interface) — paths are already namespaced by workspace.
+ * Object storage for uploaded media. Local disk in development (STORAGE_DRIVER=local); any
+ * S3-compatible bucket in staging/production (STORAGE_DRIVER=s3: AWS S3, Cloudflare R2, Backblaze B2…).
+ * Keys are namespaced by workspace. Files are never public — they're served through /api/media/[id],
+ * which checks workspace membership.
  */
 const ROOT = path.join(process.cwd(), "storage", "media");
+
+let s3: S3Client | null = null;
+function bucket() {
+  if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY) throw new Error("S3 storage is not configured");
+  s3 ??= new S3Client({
+    region: env.S3_REGION,
+    endpoint: env.S3_ENDPOINT,
+    forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    credentials: { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY },
+  });
+  return { client: s3, name: env.S3_BUCKET };
+}
+const objectKey = (rel: string) => `media/${rel}`;
 
 export const ALLOWED_MIME: Record<string, { kind: "image" | "video"; ext: string; maxMB: number }> = {
   "image/jpeg": { kind: "image", ext: "jpg", maxMB: 20 },
@@ -18,21 +35,44 @@ export const ALLOWED_MIME: Record<string, { kind: "image" | "video"; ext: string
   "video/quicktime": { kind: "video", ext: "mov", maxMB: 300 },
 };
 
-export async function putObject(workspaceId: string, id: string, ext: string, data: Buffer) {
+/** False when STORAGE_DRIVER=none: the UI hides uploads and explains why. */
+export const uploadsEnabled = env.STORAGE_DRIVER !== "none";
+
+export async function putObject(workspaceId: string, id: string, ext: string, data: Buffer, contentType?: string) {
+  if (!uploadsEnabled) throw new Error("File storage is not configured");
   const rel = path.posix.join(workspaceId, `${id}.${ext}`);
+  if (env.STORAGE_DRIVER === "s3") {
+    const { client, name } = bucket();
+    await client.send(new PutObjectCommand({ Bucket: name, Key: objectKey(rel), Body: data, ContentType: contentType }));
+    return rel;
+  }
   const abs = path.join(ROOT, rel);
   await mkdir(path.dirname(abs), { recursive: true });
   await writeFile(abs, data);
   return rel;
 }
 
-export async function getObject(rel: string) {
+export async function getObject(rel: string): Promise<Buffer> {
+  if (rel.includes("..")) throw new Error("Invalid path");
+  if (!uploadsEnabled) throw new Error("File storage is not configured");
+  if (env.STORAGE_DRIVER === "s3") {
+    const { client, name } = bucket();
+    const res = await client.send(new GetObjectCommand({ Bucket: name, Key: objectKey(rel) }));
+    if (!res.Body) throw new Error("Object not found");
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
   const abs = path.join(ROOT, rel);
   if (!abs.startsWith(ROOT)) throw new Error("Invalid path");
   return readFile(abs);
 }
 
 export async function removeObject(rel: string) {
+  if (rel.includes("..") || !uploadsEnabled) return;
+  if (env.STORAGE_DRIVER === "s3") {
+    const { client, name } = bucket();
+    await client.send(new DeleteObjectCommand({ Bucket: name, Key: objectKey(rel) })).catch(() => undefined);
+    return;
+  }
   const abs = path.join(ROOT, rel);
   if (!abs.startsWith(ROOT)) return;
   await unlink(abs).catch(() => undefined);

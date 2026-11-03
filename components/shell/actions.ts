@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { db } from "@/lib/db";
+import { db, searchText } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getWorkspaceContext, WORKSPACE_COOKIE } from "@/lib/workspace";
 import { fail, type ActionResult } from "@/lib/action";
@@ -34,14 +34,14 @@ export async function searchWorkspace(query: string) {
   const q = query.trim();
   const [content, campaigns, leads] = await Promise.all([
     db.contentItem.findMany({
-      where: { workspaceId: ctx.workspace.id, OR: [{ title: { contains: q } }, { caption: { contains: q } }, { hook: { contains: q } }] },
+      where: { workspaceId: ctx.workspace.id, OR: [{ title: searchText(q) }, { caption: searchText(q) }, { hook: searchText(q) }] },
       select: { id: true, title: true, hook: true, status: true },
       take: 6,
       orderBy: { updatedAt: "desc" },
     }),
-    db.campaign.findMany({ where: { workspaceId: ctx.workspace.id, name: { contains: q } }, select: { id: true, name: true }, take: 3 }),
+    db.campaign.findMany({ where: { workspaceId: ctx.workspace.id, name: searchText(q) }, select: { id: true, name: true }, take: 3 }),
     ctx.can("revenue.manage")
-      ? db.lead.findMany({ where: { workspaceId: ctx.workspace.id, name: { contains: q } }, select: { id: true, name: true }, take: 3 })
+      ? db.lead.findMany({ where: { workspaceId: ctx.workspace.id, name: searchText(q) }, select: { id: true, name: true }, take: 3 })
       : [],
   ]);
   return [

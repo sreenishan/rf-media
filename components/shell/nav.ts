@@ -80,7 +80,15 @@ export const NAV: NavGroup[] = [
 
 export const ALL_NAV_ITEMS = NAV.flatMap((g) => g.items);
 
+/** Routes that aren't in the sidebar but still need a title in the mobile top bar. */
+const EXTRA_TITLES: Record<string, string> = { "/app/notifications": "Notifications" };
+
 export function titleFor(pathname: string): string {
-  const match = [...ALL_NAV_ITEMS].sort((a, b) => b.href.length - a.href.length).find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
-  return match?.label ?? "Dashboard";
+  const extra = Object.keys(EXTRA_TITLES).find((href) => pathname === href || pathname.startsWith(href + "/"));
+  if (extra) return EXTRA_TITLES[extra]!;
+  // "/app" is the Dashboard only on an exact match; otherwise it would swallow every unlisted route.
+  const match = [...ALL_NAV_ITEMS]
+    .sort((a, b) => b.href.length - a.href.length)
+    .find((i) => pathname === i.href || (i.href !== "/app" && pathname.startsWith(i.href + "/")));
+  return match?.label ?? "";
 }

@@ -93,15 +93,16 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     hashtagLimit: 10,
     recommendedHashtags: [0, 3],
     formats: ["post", "carousel", "video", "article"],
-    apiPublishFormats: ["post"],
+    apiPublishFormats: ["post", "carousel"],
     media: { maxImageMB: 8, maxVideoMB: 200, aspectRatios: ["1:1", "4:5", "1.91:1", "16:9"], videoMaxSeconds: 600 },
     oauthProvider: "linkedin",
+    // Requested scopes depend on the LinkedIn products approved for the app (see lib/integrations/linkedin-parse.ts).
     scopes: [
-      { scope: "openid profile", reason: "Identify the member who connects" },
+      { scope: "openid profile email", reason: "Identify the member who connects" },
       { scope: "w_member_social", reason: "Publish posts you schedule and approve" },
     ],
-    analyticsNotes: "Member post analytics require additional LinkedIn product approval (Community Management API).",
-    publishingNotes: "Text posts first; other formats use the reminder workflow until verified.",
+    analyticsNotes: "Personal profiles: daily totals and per-post results for posts published here (needs r_member_postAnalytics). Company Pages: full post analytics and followers (needs Community Management API).",
+    publishingNotes: "Text, single-image and multi-image posts publish directly. Video and article posts use the reminder workflow.",
     docsUrl: "https://learn.microsoft.com/linkedin/",
   },
   youtube: {

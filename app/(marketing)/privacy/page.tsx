@@ -52,7 +52,7 @@ export default function PrivacyPage() {
       <h2>Your rights</h2>
       <p>
         Depending on where you live, including under India's Digital Personal Data Protection Act, you may have rights to access, correct, erase
-        or port your data, and to withdraw consent. Contact us to exercise them.
+        or port your data, and to withdraw consent. <Link href="/contact">Contact us</Link> to exercise them.
       </p>
 
       <h2>Security</h2>

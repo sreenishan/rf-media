@@ -9,6 +9,21 @@ import { Field, Input } from "@/components/ui/input";
 import { useAction } from "@/components/use-action";
 import { updateWorkspace, updateProfile, changePassword, deleteWorkspace } from "./actions";
 
+/** Display-only "Local time there" line. Computed after mount (no hydration mismatch); shows nothing while the value isn't a valid zone. */
+function LocalTimePreview({ timezone }: { timezone: string }) {
+  const [now, setNow] = React.useState<Date | null>(null);
+  React.useEffect(() => setNow(new Date()), []);
+  const zone = timezone.trim();
+  if (!now || !zone) return null;
+  let time: string;
+  try {
+    time = new Intl.DateTimeFormat("en-IN", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(now);
+  } catch {
+    return null;
+  }
+  return <p className="mt-1.5 text-xs text-muted">Local time there: {time}</p>;
+}
+
 export function WorkspaceForm({ name, timezone }: { name: string; timezone: string }) {
   const [form, setForm] = React.useState({ name, timezone });
   const { run, pending, fieldErrors } = useAction(updateWorkspace);
@@ -23,13 +38,21 @@ export function WorkspaceForm({ name, timezone }: { name: string; timezone: stri
       <Field label="Workspace name" htmlFor="ws-name" error={fieldErrors.name}>
         <Input id="ws-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </Field>
-      <Field label="Timezone" htmlFor="ws-tz" error={fieldErrors.timezone} hint="IANA name, e.g. Asia/Kolkata or Europe/London.">
-        <Input id="ws-tz" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} list="tz-list" />
+      <Field label="Timezone" htmlFor="ws-tz" error={fieldErrors.timezone} hint="Region/City, e.g. Asia/Kolkata for India. Start typing to see suggestions.">
+        <Input
+          id="ws-tz"
+          value={form.timezone}
+          onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+          list="tz-list"
+          aria-describedby="ws-tz-msg"
+          aria-invalid={fieldErrors.timezone ? true : undefined}
+        />
         <datalist id="tz-list">
           {["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney"].map((t) => (
             <option key={t} value={t} />
           ))}
         </datalist>
+        <LocalTimePreview timezone={form.timezone} />
       </Field>
       <div className="flex justify-end">
         <Button type="submit" loading={pending}>

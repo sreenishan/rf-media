@@ -102,7 +102,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Content calendar"
-        description="Plan, review and reschedule everything in one place. Drag a post to another day to move it."
+        description={
+          <>
+            Plan, review and reschedule everything in one place.
+            {view !== "list" && <span className="hidden pointer-fine:inline"> Drag a post to another day to move it.</span>}
+          </>
+        }
         actions={
           <ButtonLink href="/app/studio">
             <WandSparkles /> Create post

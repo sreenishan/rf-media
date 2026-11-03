@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LegalPage } from "@/components/marketing/legal-page";
+import { PlatformIcon } from "@/components/domain";
 import { platformList } from "@/lib/platforms";
 import { BRAND } from "@/lib/brand";
 
@@ -7,6 +8,7 @@ export const metadata = { title: "Data disclosures" };
 
 export default function DataDisclosuresPage() {
   const integrated = platformList.filter((p) => p.oauthProvider);
+  const others = platformList.filter((p) => !p.oauthProvider).map((p) => p.name);
   return (
     <LegalPage title="Data disclosures" updated="3 November 2026">
       <p>
@@ -21,14 +23,37 @@ export default function DataDisclosuresPage() {
 
       <h2>Permissions we request</h2>
       <p>When you connect an account, the platform shows you exactly what you're granting. We request the minimum needed:</p>
-      <ul>
+      {/* div/dl rows rather than p/li, so the .prose-legal paragraph and list styles don't apply. */}
+      <div className="mt-3 space-y-3">
         {integrated.map((p) => (
-          <li key={p.id}>
-            <strong>{p.name}:</strong> {p.scopes.map((s) => `${s.reason.toLowerCase()} (${s.scope})`).join("; ")}.
-          </li>
+          <div key={p.id} className="rounded-xl border border-border bg-surface p-4 shadow-[var(--shadow-card)]">
+            <div className="flex items-center gap-2">
+              <PlatformIcon platform={p.id} size="sm" />
+              <span className="text-sm font-semibold text-fg">{p.name}</span>
+            </div>
+            <dl className="mt-2 divide-y divide-border">
+              {p.scopes.map((s) => (
+                <div key={s.scope} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <dt className="text-sm text-fg-2">{s.reason}</dt>
+                  <dd className="flex flex-wrap gap-1">
+                    {s.scope.split(" ").map((id) => (
+                      <code key={id} className="rounded-md bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+                        {id}
+                      </code>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         ))}
-      </ul>
-      <p>Other platforms are not yet connected through APIs. Where publishing isn't supported, we use a reminder workflow and you post yourself.</p>
+      </div>
+      <p>
+        {others.length > 0
+          ? `${new Intl.ListFormat("en-GB", { type: "conjunction" }).format(others)} aren't connected through official APIs yet.`
+          : "Other platforms are not yet connected through APIs."}{" "}
+        Where publishing isn't supported, we use a reminder workflow and you post yourself.
+      </p>
 
       <h2>What we store</h2>
       <ul>

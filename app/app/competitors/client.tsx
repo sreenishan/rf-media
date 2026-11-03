@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { ClipboardPen, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
@@ -27,9 +26,8 @@ export function AddCompetitor({ count, limit }: { count: number; limit: number }
 }
 
 function CompetitorDialog({ competitor, onClose }: { competitor: Comp; onClose: () => void }) {
-  const router = useRouter();
   const [v, setV] = React.useState(competitor);
-  const save = useAction(saveCompetitor, { onSuccess: () => { onClose(); router.refresh(); } });
+  const save = useAction(saveCompetitor, { onSuccess: () => onClose() });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={competitor.id ? "Edit competitor" : "Add a public account"} description="Only public profiles. You'll log what you can see publicly.">
@@ -62,10 +60,11 @@ function CompetitorDialog({ competitor, onClose }: { competitor: Comp; onClose: 
 }
 
 export function CompetitorActions({ competitor }: { competitor: Comp & { id: string } }) {
-  const router = useRouter();
   const [edit, setEdit] = React.useState(false);
   const [observe, setObserve] = React.useState(false);
-  const del = useAction(deleteCompetitor, { onSuccess: () => router.refresh() });
+  const [confirmRemove, setConfirmRemove] = React.useState(false);
+  const moreRef = React.useRef<HTMLButtonElement>(null);
+  const del = useAction(deleteCompetitor);
   return (
     <div className="flex justify-end gap-1">
       <Button size="sm" variant="secondary" onClick={() => setObserve(true)}>
@@ -73,7 +72,7 @@ export function CompetitorActions({ competitor }: { competitor: Comp & { id: str
       </Button>
       <Menu>
         <MenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${competitor.handle}`}>
+          <Button ref={moreRef} size="icon-sm" variant="ghost" aria-label={`More actions for ${competitor.handle}`}>
             <MoreHorizontal />
           </Button>
         </MenuTrigger>
@@ -82,15 +81,24 @@ export function CompetitorActions({ competitor }: { competitor: Comp & { id: str
             <Pencil /> Edit
           </MenuItem>
           <MenuSeparator />
-          <ConfirmDialog
-            trigger={<button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-danger hover:bg-danger-soft"><Trash2 className="size-4" /> Remove</button>}
-            title={`Remove ${competitor.handle}?`}
-            description="Its logged observations will be deleted."
-            confirmLabel="Remove"
-            onConfirm={() => del.run({ id: competitor.id })}
-          />
+          <MenuItem destructive onSelect={() => setConfirmRemove(true)}>
+            <Trash2 /> Remove
+          </MenuItem>
         </MenuContent>
       </Menu>
+      {/* Sibling of the menu (not inside it) so it survives the menu closing; focus returns to the … button. */}
+      <ConfirmDialog
+        open={confirmRemove}
+        onOpenChange={(o) => !o && setConfirmRemove(false)}
+        title={`Remove ${competitor.handle}?`}
+        description="Its logged observations will be deleted."
+        confirmLabel="Remove"
+        onConfirm={() => del.run({ id: competitor.id })}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          moreRef.current?.focus();
+        }}
+      />
       {edit && <CompetitorDialog competitor={competitor} onClose={() => setEdit(false)} />}
       {observe && <ObservationDialog id={competitor.id} handle={competitor.handle} onClose={() => setObserve(false)} />}
     </div>
@@ -98,10 +106,9 @@ export function CompetitorActions({ competitor }: { competitor: Comp & { id: str
 }
 
 function ObservationDialog({ id, handle, onClose }: { id: string; handle: string; onClose: () => void }) {
-  const router = useRouter();
   const [themes, setThemes] = React.useState<string[]>([]);
   const [formats, setFormats] = React.useState<string[]>([]);
-  const log = useAction(logObservation, { onSuccess: () => { onClose(); router.refresh(); } });
+  const log = useAction(logObservation, { onSuccess: () => onClose() });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={`Log public observation · ${handle}`} description="Record what's visible on their public profile today. Leave unknown fields blank.">

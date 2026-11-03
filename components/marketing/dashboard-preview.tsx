@@ -1,5 +1,6 @@
 import { ArrowUpRight, CalendarDays, Clock, Lightbulb } from "lucide-react";
 import { PlatformIcon } from "@/components/domain";
+import { cn } from "@/lib/utils";
 
 const stats = [
   { label: "Reach", value: "48.2K", delta: "+12.4%" },
@@ -30,12 +31,13 @@ export function DashboardPreview() {
             <span className="size-2.5 rounded-full bg-border-strong" />
             <span className="size-2.5 rounded-full bg-border-strong" />
             <span className="size-2.5 rounded-full bg-border-strong" />
-            <span className="ml-3 text-xs text-faint">Dashboard · Bloom Café (sample)</span>
+            <span className="ml-3 text-xs font-medium text-muted">Dashboard · Bloom Café (sample)</span>
           </div>
           <div className="grid gap-3 p-3 sm:p-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {stats.map((s) => (
-                <div key={s.label} className="rounded-lg border border-border bg-surface p-3">
+              {/* Phones show two tiles to keep the mock short; the rest are decorative. */}
+              {stats.map((s, i) => (
+                <div key={s.label} className={cn("rounded-lg border border-border bg-surface p-3", i > 1 && "hidden sm:block")}>
                   <p className="text-[11px] font-medium text-muted">{s.label}</p>
                   <p className="mt-1 text-lg font-semibold tracking-tight tabular">{s.value}</p>
                   <p className="text-[11px] font-medium text-success">{s.delta}</p>
@@ -48,7 +50,7 @@ export function DashboardPreview() {
                   <p className="text-xs font-semibold">Reach trend</p>
                   <p className="text-[11px] text-muted">Last 14 days vs previous</p>
                 </div>
-                <svg viewBox={`0 0 ${w} ${h}`} className="mt-3 h-32 w-full" preserveAspectRatio="none" aria-hidden>
+                <svg viewBox={`0 0 ${w} ${h}`} className="mt-3 h-24 w-full sm:h-32" preserveAspectRatio="none" aria-hidden>
                   {[0.25, 0.5, 0.75].map((y) => (
                     <line key={y} x1="0" x2={w} y1={h * y} y2={h * y} stroke="var(--color-border)" strokeDasharray="3 4" />
                   ))}
@@ -76,7 +78,7 @@ export function DashboardPreview() {
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-border bg-surface p-3">
+              <div className="hidden rounded-lg border border-border bg-surface p-3 sm:block">
                 <p className="flex items-center gap-1.5 text-xs font-semibold">
                   <CalendarDays className="size-3.5 text-primary" /> Upcoming
                 </p>

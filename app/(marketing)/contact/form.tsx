@@ -1,15 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Notice } from "@/components/ui/misc";
 import { useAction } from "@/components/use-action";
 import { submitContact } from "./actions";
 
 export function ContactForm() {
   const [sent, setSent] = React.useState(false);
-  const { run, pending, fieldErrors } = useAction(submitContact, { onSuccess: () => setSent(true) });
+  // Errors stay inline (not a toast) so the fallback email in the message doesn't disappear.
+  const { run, pending, fieldErrors, error } = useAction(submitContact, { onSuccess: () => setSent(true), toastError: false });
 
   if (sent) {
     return (
@@ -58,10 +60,15 @@ export function ContactForm() {
           <option value="other">Something else</option>
         </Select>
       </Field>
-      <Field label="Message" htmlFor="message" error={fieldErrors.message}>
+      <Field label="Message" htmlFor="message" hint="At least 10 characters." error={fieldErrors.message}>
         <Textarea id="message" name="message" rows={6} required aria-invalid={!!fieldErrors.message} placeholder="How can we help?" />
       </Field>
       <input type="text" name="company" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
+      {error && (
+        <Notice tone="danger" icon={CircleAlert} role="alert" className="mb-0">
+          {error}
+        </Notice>
+      )}
       <Button type="submit" size="lg" className="w-full sm:w-auto" loading={pending}>
         Send message
       </Button>

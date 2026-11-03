@@ -4,19 +4,19 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Copy, ExternalLink, History, ImagePlus, MoreHorizontal,
-  RefreshCw, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock,
+  AlertTriangle, ArrowLeft, CalendarClock, Check, CheckCircle2, ChevronDown, Copy, ExternalLink, History, ImagePlus, MoreHorizontal,
+  RefreshCw, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Field, Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Dialog, DialogContent, ConfirmDialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip } from "@/components/ui/tooltip";
-import { Progress } from "@/components/ui/misc";
+import { InfoTip, Tooltip } from "@/components/ui/tooltip";
+import { PageHeader, Progress } from "@/components/ui/misc";
 import { TagInput } from "@/components/tag-input";
 import { MediaThumb, MediaUploader, mediaMeta, type MediaItem } from "@/components/media";
 import { PostPreview } from "@/components/post-preview";
@@ -39,6 +39,7 @@ export type StudioOptions = {
   campaigns: { id: string; name: string }[];
   brand: { tone: string; languages: string[]; ctaPreferences: string[]; profileComplete: boolean };
   media: MediaItem[];
+  uploadsEnabled: boolean;
   timezone: string;
   requireApproval: boolean;
   can: { create: boolean; approve: boolean; publish: boolean };
@@ -159,12 +160,15 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     exclude: "",
   });
   const [advanced, setAdvanced] = React.useState(false);
+  // Existing posts with text and an account open on the post itself; the brief stays one click away.
+  const [briefOpen, setBriefOpen] = React.useState(!item || !(item.hook || item.caption) || !firstAccount);
   const [rationale, setRationale] = React.useState<{ rationale: string; platformNotes: string } | null>(null);
   const [aiUsage, setAiUsage] = React.useState({ used: options.ai.used, limit: options.ai.limit });
   const [undo, setUndo] = React.useState<typeof c | null>(null);
   const [regenField, setRegenField] = React.useState<Field | null>(null);
 
   const gen = useAction(generateDraft);
+  const drafting = gen.pending && !regenField;
   const save = useAction(saveContent);
   const mediaById = new Map(options.media.map((m) => [m.id, m]));
   const [extraMedia, setExtraMedia] = React.useState<MediaItem[]>([]);
@@ -175,11 +179,13 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
   const errors = validations.filter((v) => v.level === "error");
   const fullText = composeCaption(c);
   const route = routeFor(account, c.format);
+  const hasDraft = !!(c.hook || c.caption);
 
   const generate = async (fields?: Field[]) => {
     if (brief.topic.trim().length < 3) {
       toast.error("Describe the topic first (step 1).");
-      document.getElementById("topic")?.focus();
+      setBriefOpen(true);
+      requestAnimationFrame(() => document.getElementById("topic")?.focus());
       return;
     }
     if (fields) setRegenField(fields[0]!);
@@ -219,6 +225,15 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     if (d.usage.limit) setAiUsage({ used: d.usage.used, limit: d.usage.limit });
     setDirty(true);
     toast.success(fields ? "Updated." : "Draft generated — review and edit before publishing.");
+    // Below xl the content sits under the brief; bring the new draft into view if it's off screen.
+    if (!fields) {
+      const el = document.getElementById("content-card");
+      if (el && !window.matchMedia("(min-width: 1280px)").matches) {
+        const top = el.getBoundingClientRect().top;
+        if (top < 56 || top > window.innerHeight - 120)
+          el.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }
+    }
   };
 
   const persist = async (): Promise<string | null> => {
@@ -246,21 +261,22 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     setC((s) => ({ ...s, reviewFlags: data.reviewFlags }));
     setDirty(false);
     if (!item) router.replace(`/app/studio/${data.id}`);
-    else router.refresh();
     return data.id;
   };
 
   return (
     <div>
       {/* Header */}
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <Link href="/app/calendar?view=list" className="text-xs font-medium text-muted hover:text-fg">
-              Content
-            </Link>
-            <span className="text-xs text-faint">/</span>
-            {item ? <StatusBadge status={item.status} /> : <Badge>New post</Badge>}
+      <PageHeader
+        eyebrow={
+          <Link href="/app/calendar?view=list" className="inline-flex items-center gap-1 rounded-sm text-[13px] text-muted hover:text-fg">
+            <ArrowLeft className="size-3.5" /> All posts
+          </Link>
+        }
+        title={c.title || (item ? "Untitled post" : "Create a post")}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            {item ? <StatusBadge status={item.status} /> : <span className="text-[13px]">New post · not saved yet</span>}
             {c.aiAssisted && (
               <Tooltip content="Created with AI assistance. Review everything before publishing.">
                 <span>
@@ -270,24 +286,25 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                 </span>
               </Tooltip>
             )}
-            {dirty && !readOnly && <span className="text-xs text-muted">Unsaved changes</span>}
-          </div>
-          <h1 className="truncate text-xl font-semibold tracking-tight">{c.title || (item ? "Untitled post" : "Create a post")}</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {undo && !readOnly && (
-            <Button variant="ghost" size="sm" onClick={() => { setC(undo); setUndo(null); setDirty(true); }}>
-              <Undo2 /> Undo generation
-            </Button>
-          )}
-          {!readOnly && (
-            <Button variant="secondary" loading={save.pending} onClick={() => persist()} disabled={!dirty && !!item}>
-              {item ? "Save changes" : "Save draft"}
-            </Button>
-          )}
-          {item && <ItemMenu item={item} />}
-        </div>
-      </div>
+            {!readOnly && item && <span className="text-xs text-muted">{dirty ? "Unsaved changes" : "All changes saved"}</span>}
+          </span>
+        }
+        actions={
+          <>
+            {undo && !readOnly && (
+              <Button variant="ghost" onClick={() => { setC(undo); setUndo(null); setDirty(true); }}>
+                <Undo2 /> Undo generation
+              </Button>
+            )}
+            {!readOnly && (
+              <Button variant="secondary" loading={save.pending} onClick={() => persist()} disabled={!dirty && !!item}>
+                {item ? "Save changes" : "Save draft"}
+              </Button>
+            )}
+            {item && <ItemMenu item={item} />}
+          </>
+        }
+      />
 
       {item?.rejectionReason && item.status === "draft" && (
         <Banner tone="warning" icon={AlertTriangle} title="Changes requested">
@@ -295,7 +312,13 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
         </Banner>
       )}
       {item?.status === "failed" && item.lastError && (
-        <Banner tone="danger" icon={XCircle} title="Publishing failed">
+        <Banner
+          tone="danger"
+          icon={XCircle}
+          title="Publishing failed"
+          role="alert"
+          footer={options.can.publish ? "Fix the issue, then use Retry in the Publish panel." : "Ask someone who can publish to retry it once the issue is fixed."}
+        >
           {item.lastError}
         </Banner>
       )}
@@ -306,17 +329,54 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
           {!readOnly && (
             <Card>
               <CardHeader
+                className={briefOpen ? undefined : "pb-4"}
                 title={<span className="flex items-center gap-2"><Step n={1} /> Brief</span>}
-                description="Tell the AI what this post is for. It uses your brand profile as context."
+                description={
+                  briefOpen
+                    ? "Tell the AI what this post is for. It uses your brand profile as context."
+                    : `${account ? `${platform.name} · ${account.name}${account.status !== "connected" ? " (reconnect needed)" : ""}` : platform.name} · ${FORMAT_LABELS[c.format as Format] ?? c.format} · ${GOALS.find((g) => g.value === c.goal)?.label ?? c.goal}`
+                }
                 action={
-                  !options.brand.profileComplete && (
-                    <Link href="/app/brand" className="text-xs font-medium text-primary hover:underline">
-                      Complete brand profile
-                    </Link>
+                  (!options.brand.profileComplete || !briefOpen || (item && accountId)) && (
+                    <>
+                      {!options.brand.profileComplete && (
+                        <ButtonLink href="/app/brand" variant="link" size="sm">
+                          Complete brand profile
+                        </ButtonLink>
+                      )}
+                      {!briefOpen ? (
+                        <Button variant="secondary" size="sm" aria-expanded={false} aria-controls="brief-body" onClick={() => setBriefOpen(true)}>
+                          <WandSparkles /> Edit brief
+                        </Button>
+                      ) : (
+                        item && accountId && (
+                          <Button variant="ghost" size="sm" aria-expanded aria-controls="brief-body" onClick={() => setBriefOpen(false)}>
+                            Hide brief
+                          </Button>
+                        )
+                      )}
+                    </>
                   )
                 }
               />
-              <CardBody className="space-y-4">
+              {!briefOpen && options.ai.provider === "offline-template" && (
+                <CardBody className="-mt-1 pt-0">
+                  <p className="flex items-center gap-1 text-xs text-warning">
+                    <Info className="size-3" /> Offline template mode — no AI provider configured in this environment.
+                  </p>
+                </CardBody>
+              )}
+              {briefOpen && (
+              <CardBody id="brief-body" className="space-y-4">
+                <Field label="Topic" htmlFor="topic" hint="One or two sentences. Include any facts you want used — the AI won't invent them.">
+                  <Textarea
+                    id="topic"
+                    className="min-h-20"
+                    value={brief.topic}
+                    onChange={(e) => setBrief({ ...brief, topic: e.target.value })}
+                    placeholder="e.g. Our new weekend brunch menu launches Saturday; highlight the three vegan dishes"
+                  />
+                </Field>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Account" htmlFor="account">
                     <Select id="account" value={accountId} onChange={(e) => { setAccountId(e.target.value); setDirty(true); }}>
@@ -381,15 +441,6 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                     </Select>
                   </Field>
                 </div>
-                <Field label="Topic" htmlFor="topic" hint="One or two sentences. Include any facts you want used — the AI won't invent them.">
-                  <Textarea
-                    id="topic"
-                    className="min-h-20"
-                    value={brief.topic}
-                    onChange={(e) => setBrief({ ...brief, topic: e.target.value })}
-                    placeholder="e.g. Our new weekend brunch menu launches Saturday; highlight the three vegan dishes"
-                  />
-                </Field>
                 <div className="grid gap-4 sm:grid-cols-3">
                   <Field label="Tone" htmlFor="tone">
                     <Select id="tone" value={brief.tone} onChange={(e) => setBrief({ ...brief, tone: e.target.value })}>
@@ -409,6 +460,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                   </Field>
                   <Field label="Length">
                     <Segmented
+                      label="Length"
                       value={brief.length}
                       onChange={(length) => setBrief({ ...brief, length })}
                       options={[{ value: "short", label: "Short" }, { value: "medium", label: "Medium" }, { value: "long", label: "Long" }]}
@@ -421,7 +473,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                 </button>
                 {advanced && (
                   <div className="grid gap-4 sm:grid-cols-3">
-                    <Field label="Call to action" htmlFor="bcta">
+                    <Field label="Preferred call to action" htmlFor="bcta" hint="The AI works this into the draft.">
                       <Input id="bcta" list="cta-options" value={brief.cta} onChange={(e) => setBrief({ ...brief, cta: e.target.value })} />
                       <datalist id="cta-options">
                         {options.brand.ctaPreferences.map((x) => (
@@ -451,25 +503,42 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                       </p>
                     )}
                   </div>
-                  <Button onClick={() => generate()} loading={gen.pending && !regenField} disabled={gen.pending}>
+                  {/* Regenerating replaces reviewed text, so it isn't a second primary next to Approve/Schedule. */}
+                  <Button variant={c.caption || c.hook ? "secondary" : "primary"} onClick={() => generate()} loading={gen.pending && !regenField} disabled={gen.pending}>
                     <WandSparkles /> {c.caption || c.hook ? "Regenerate all" : "Generate draft"}
                   </Button>
                 </div>
               </CardBody>
+              )}
             </Card>
           )}
 
-          <Card>
+          <Card id="content-card" className="scroll-mt-20" aria-busy={drafting || undefined}>
             <CardHeader
               title={<span className="flex items-center gap-2">{!readOnly && <Step n={2} />} Content</span>}
-              description="Everything is editable. Regenerate individual parts without losing the rest."
+              description={
+                item && ["published", "publishing"].includes(item.status)
+                  ? "Published posts can't be edited. Duplicate it to make a new version."
+                  : !options.can.create
+                    ? "View only. Your role can't edit posts."
+                    : hasDraft
+                      ? "Everything is editable. Regenerate individual parts without losing the rest."
+                      : "Write it yourself or generate a draft above. Everything stays editable."
+              }
             />
             <CardBody className="space-y-4">
-              <fieldset disabled={readOnly} className="space-y-4">
+              <div role="status" aria-live="polite" className="empty:mb-0">
+                {drafting && (
+                  <p className="flex items-center gap-2 rounded-lg border border-border bg-subtle px-3 py-2 text-[13px] text-fg-2">
+                    <Loader2 className="size-4 animate-spin text-primary" /> Generating your draft…
+                  </p>
+                )}
+              </div>
+              <fieldset disabled={readOnly} className={cn("space-y-4 transition-opacity", drafting && "opacity-60")}>
                 <Field label="Internal title" htmlFor="title" hint="Only visible to your team.">
                   <Input id="title" value={c.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Brunch launch — teaser" />
                 </Field>
-                <RegenField label="Hook" field="hook" onRegen={generate} busy={regenField === "hook"} readOnly={readOnly} tip="The first line people see. It decides whether they keep reading.">
+                <RegenField label="Hook" field="hook" onRegen={generate} busy={regenField === "hook"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.hook.trim()} tip="The first line people see. It decides whether they keep reading.">
                   <Input id="hook" value={c.hook} onChange={(e) => set("hook", e.target.value)} />
                 </RegenField>
                 <RegenField
@@ -478,16 +547,25 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                   onRegen={generate}
                   busy={regenField === "caption"}
                   readOnly={readOnly}
-                  counter={<span className={cn("tabular", fullText.length > platform.captionLimit ? "text-danger" : "text-muted")}>{fullText.length.toLocaleString("en-IN")} / {platform.captionLimit.toLocaleString("en-IN")}</span>}
+                  hasDraft={hasDraft}
+                  isEmpty={!c.caption.trim()}
+                  counter={
+                    <span className="flex items-center gap-1">
+                      <span className={cn("tabular", fullText.length > platform.captionLimit ? "text-danger" : "text-muted")}>
+                        Full post: {fullText.length.toLocaleString("en-IN")} / {platform.captionLimit.toLocaleString("en-IN")}
+                      </span>
+                      <InfoTip>{`Hook, caption, call to action and hashtags together: what gets posted, counted against ${platform.name}'s limit.`}</InfoTip>
+                    </span>
+                  }
                 >
                   <Textarea id="caption" className="min-h-40" value={c.caption} onChange={(e) => set("caption", e.target.value)} />
                 </RegenField>
                 {VIDEO_FORMATS.includes(c.format) && (
-                  <RegenField label="Video script" field="script" onRegen={generate} busy={regenField === "script"} readOnly={readOnly}>
+                  <RegenField label="Video script" field="script" onRegen={generate} busy={regenField === "script"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.script.trim()}>
                     <Textarea id="script" className="min-h-28 font-mono text-[13px]" value={c.script} onChange={(e) => set("script", e.target.value)} />
                   </RegenField>
                 )}
-                <RegenField label="Call to action" field="cta" onRegen={generate} busy={regenField === "cta"} readOnly={readOnly}>
+                <RegenField label="Call to action" field="cta" onRegen={generate} busy={regenField === "cta"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.cta.trim()}>
                   <Input id="cta" value={c.cta} onChange={(e) => set("cta", e.target.value)} />
                 </RegenField>
                 <RegenField
@@ -496,19 +574,28 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                   onRegen={generate}
                   busy={regenField === "hashtags"}
                   readOnly={readOnly}
-                  counter={<span className="text-muted tabular">{c.hashtags.length} · {platform.recommendedHashtags[0]}–{platform.recommendedHashtags[1]} recommended</span>}
+                  hasDraft={hasDraft}
+                  isEmpty={c.hashtags.length === 0}
+                  counter={
+                    <span className="text-muted tabular">
+                      {c.hashtags.length} added · {platform.recommendedHashtags[0]}–{platform.recommendedHashtags[1]} recommended for {platform.name}
+                    </span>
+                  }
                 >
-                  <TagInput id="hashtags" value={c.hashtags} onChange={(v) => set("hashtags", v.map((h) => h.replace(/^#/, "").replace(/\s+/g, "")))} prefix="#" max={platform.hashtagLimit} placeholder="Add a hashtag" />
+                  <TagInput id="hashtags" value={c.hashtags} onChange={(v) => set("hashtags", v.map((h) => h.replace(/^#/, "").replace(/\s+/g, "")))} prefix="#" max={platform.hashtagLimit} placeholder="Type a hashtag, press Enter" />
                 </RegenField>
-                <RegenField label="Alt text" field="altText" onRegen={generate} busy={regenField === "altText"} readOnly={readOnly} tip="Describes your image for people using screen readers.">
+                <RegenField label="Alt text" field="altText" onRegen={generate} busy={regenField === "altText"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.altText.trim()} tip="Describes your image for people using screen readers.">
                   <Textarea id="altText" className="min-h-16" value={c.altText} onChange={(e) => set("altText", e.target.value)} />
                 </RegenField>
               </fieldset>
 
               {c.reviewFlags.length > 0 && (
-                <div className="rounded-lg border border-warning/25 bg-warning-soft p-3.5">
-                  <p className="flex items-center gap-2 text-sm font-medium text-warning">
-                    <ShieldAlert className="size-4" /> Review before publishing
+                <div id="review-flags" className="scroll-mt-20 rounded-lg border border-border bg-surface p-3.5">
+                  <p className="flex items-center gap-2 text-sm font-medium text-fg">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-warning-soft text-warning">
+                      <ShieldAlert className="size-3.5" />
+                    </span>
+                    Review before publishing
                   </p>
                   <ul className="mt-2 space-y-1 text-[13px] text-fg-2">
                     {c.reviewFlags.map((f) => (
@@ -536,6 +623,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
             library={[...extraMedia, ...options.media.filter((m) => !extraMedia.some((e) => e.id === m.id))]}
             onChange={(ids) => set("mediaAssetIds", ids)}
             onUploaded={(m) => setExtraMedia((s) => [m, ...s])}
+            uploadsEnabled={options.uploadsEnabled}
           />
         </div>
 
@@ -564,13 +652,19 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
 
           <Card>
             <CardHeader title="Checks" description={`${platform.name} · ${FORMAT_LABELS[c.format as Format] ?? c.format}`} />
-            <CardBody>
-              {validations.length === 0 ? (
+            <CardBody className="space-y-3">
+              {validations.length === 0 && c.reviewFlags.length === 0 ? (
                 <p className="flex items-center gap-2 text-sm text-success">
                   <CheckCircle2 className="size-4" /> Ready for {platform.name}
                 </p>
               ) : (
                 <ul className="space-y-2">
+                  {validations.length === 0 && (
+                    <li className="flex gap-2 text-[13px]">
+                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+                      <span className="text-fg-2">Meets {platform.name} format rules</span>
+                    </li>
+                  )}
                   {validations.map((v) => (
                     <li key={v.message} className="flex gap-2 text-[13px]">
                       {v.level === "error" ? <XCircle className="mt-0.5 size-4 shrink-0 text-danger" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />}
@@ -578,6 +672,23 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                     </li>
                   ))}
                 </ul>
+              )}
+              {/* AI review flags sit next to the decision too, not only at the bottom of the Content card. */}
+              {c.reviewFlags.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-muted">Needs a human review</p>
+                  <ul className="mt-1.5 space-y-2">
+                    {c.reviewFlags.map((f) => (
+                      <li key={f} className="flex gap-2 text-[13px]">
+                        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+                        <span className="text-fg-2">{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <a href="#review-flags" className="mt-2 inline-block rounded-sm text-xs font-medium text-primary hover:underline">
+                    See in content
+                  </a>
+                </div>
               )}
             </CardBody>
           </Card>
@@ -606,13 +717,31 @@ function Step({ n }: { n: number }) {
   return <span className="flex size-5 items-center justify-center rounded-full bg-primary-soft text-[11px] font-semibold text-primary">{n}</span>;
 }
 
-function Banner({ tone, icon: Icon, title, children }: { tone: "warning" | "danger"; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode }) {
+function Banner({
+  tone,
+  icon: Icon,
+  title,
+  role,
+  footer,
+  children,
+}: {
+  tone: "warning" | "danger";
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  role?: "alert" | "status";
+  /** Muted next step under the message. */
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={cn("mb-5 flex gap-3 rounded-lg border px-4 py-3 text-sm", tone === "warning" ? "border-warning/25 bg-warning-soft text-warning" : "border-danger/20 bg-danger-soft text-danger")}>
-      <Icon className="mt-0.5 size-4 shrink-0" />
-      <div>
-        <p className="font-medium">{title}</p>
-        <p className="mt-0.5 text-fg-2">{children}</p>
+    <div role={role} className="mb-5 flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
+      <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", tone === "warning" ? "bg-warning-soft text-warning" : "bg-danger-soft text-danger")}>
+        <Icon className="size-3.5" />
+      </span>
+      <div className="min-w-0 break-words">
+        <p className="font-medium text-fg">{title}</p>
+        <p className="mt-0.5 leading-relaxed text-fg-2">{children}</p>
+        {footer && <p className="mt-1 text-xs text-muted">{footer}</p>}
       </div>
     </div>
   );
@@ -624,6 +753,8 @@ function RegenField({
   onRegen,
   busy,
   readOnly,
+  hasDraft,
+  isEmpty,
   counter,
   tip,
   children,
@@ -633,24 +764,36 @@ function RegenField({
   onRegen: (fields: Field[]) => void;
   busy: boolean;
   readOnly: boolean;
+  /** Per-field actions only appear once the post has text; before that "Generate draft" is the one AI action. */
+  hasDraft: boolean;
+  isEmpty: boolean;
   counter?: React.ReactNode;
   tip?: string;
   children: React.ReactNode;
 }) {
+  const verb = busy ? (isEmpty ? "Generating" : "Regenerating") : isEmpty ? "Generate" : "Regenerate";
   return (
-    <Field label={label} htmlFor={field} tip={tip}>
-      {children}
-      <div className="flex items-center justify-between text-xs">
-        {!readOnly ? (
-          <button type="button" onClick={() => onRegen([field])} disabled={busy} className="inline-flex items-center gap-1 font-medium text-muted hover:text-primary disabled:opacity-60">
-            <RefreshCw className={cn("size-3", busy && "animate-spin")} /> {busy ? "Regenerating…" : `Regenerate ${label.toLowerCase()}`}
+    <div className="space-y-1.5">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5">
+          <Label htmlFor={field}>{label}</Label>
+          {tip && <InfoTip>{tip}</InfoTip>}
+        </span>
+        {!readOnly && hasDraft && (
+          <button
+            type="button"
+            onClick={() => onRegen([field])}
+            disabled={busy}
+            aria-label={`${verb} ${label.toLowerCase()}`}
+            className="-my-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted hover:bg-hover hover:text-primary disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden /> {busy ? `${verb}…` : verb}
           </button>
-        ) : (
-          <span />
         )}
-        {counter}
       </div>
-    </Field>
+      {children}
+      {counter && <div className="flex justify-end text-right text-xs">{counter}</div>}
+    </div>
   );
 }
 
@@ -660,7 +803,9 @@ function MediaCard({
   readOnly,
   onChange,
   onUploaded,
+  uploadsEnabled,
 }: {
+  uploadsEnabled: boolean;
   selected: MediaItem[];
   library: MediaItem[];
   readOnly: boolean;
@@ -669,6 +814,10 @@ function MediaCard({
 }) {
   const [open, setOpen] = React.useState(false);
   const [picked, setPicked] = React.useState<string[]>([]);
+  const openPicker = () => {
+    setPicked(selected.map((s) => s.id));
+    setOpen(true);
+  };
   return (
     <Card>
       <CardHeader
@@ -676,7 +825,7 @@ function MediaCard({
         description="Images or video for this post. The first item is the cover."
         action={
           !readOnly && (
-            <Button size="sm" variant="secondary" onClick={() => { setPicked(selected.map((s) => s.id)); setOpen(true); }}>
+            <Button size="sm" variant="secondary" onClick={openPicker}>
               <ImagePlus /> Add media
             </Button>
           )
@@ -684,7 +833,21 @@ function MediaCard({
       />
       <CardBody>
         {selected.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted">No media attached.</p>
+          readOnly ? (
+            <p className="rounded-lg border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted">No media attached.</p>
+          ) : (
+            <button
+              type="button"
+              onClick={openPicker}
+              className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong px-4 py-6 text-center transition-colors hover:border-primary hover:bg-subtle"
+            >
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <ImagePlus className="size-4" />
+              </span>
+              <span className="text-sm font-medium text-fg">Add images or video</span>
+              <span className="text-xs text-muted">{uploadsEnabled ? "Choose from your library or upload new files" : "Choose from your media library"}</span>
+            </button>
+          )
         ) : (
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {selected.map((m, i) => (
@@ -696,7 +859,7 @@ function MediaCard({
                     type="button"
                     aria-label={`Remove ${m.fileName}`}
                     onClick={() => onChange(selected.filter((s) => s.id !== m.id).map((s) => s.id))}
-                    className="absolute top-1.5 right-1.5 rounded-full bg-zinc-900/75 p-1 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100"
+                    className="absolute top-1.5 right-1.5 rounded-full bg-zinc-900/75 p-1.5 text-white opacity-100 transition pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <X className="size-3" />
                   </button>
@@ -722,7 +885,7 @@ function MediaCard({
             </>
           }
         >
-          <MediaUploader compact onUploaded={(m) => { onUploaded(m); setPicked((p) => [...p, m.id]); }} />
+          <MediaUploader compact disabled={!uploadsEnabled} onUploaded={(m) => { onUploaded(m); setPicked((p) => [...p, m.id]); }} />
           {library.length > 0 && (
             <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
               {library.map((m) => {
@@ -773,20 +936,18 @@ function PublishPanel({
   persist: () => Promise<string | null>;
   text: string;
 }) {
-  const router = useRouter();
   const tz = account?.timezone ?? options.timezone;
-  const refresh = () => router.refresh();
   const [when, setWhen] = React.useState(item?.scheduledAt ? utcToZonedWallTime(new Date(item.scheduledAt), tz) : "");
   const [rejectOpen, setRejectOpen] = React.useState(false);
   const [publishedOpen, setPublishedOpen] = React.useState(false);
-  const submit = useAction(submitForReview, { onSuccess: refresh });
-  const approve = useAction(approveContent, { onSuccess: refresh });
-  const reject = useAction(rejectContent, { onSuccess: () => { setRejectOpen(false); refresh(); } });
-  const schedule = useAction(scheduleContent, { onSuccess: refresh });
-  const now = useAction(publishNow, { onSuccess: refresh });
-  const unschedule = useAction(unscheduleContent, { onSuccess: refresh });
-  const retry = useAction(retryPublish, { onSuccess: refresh });
-  const mark = useAction(markPublished, { onSuccess: () => { setPublishedOpen(false); refresh(); } });
+  const submit = useAction(submitForReview);
+  const approve = useAction(approveContent);
+  const reject = useAction(rejectContent, { onSuccess: () => setRejectOpen(false) });
+  const schedule = useAction(scheduleContent);
+  const now = useAction(publishNow);
+  const unschedule = useAction(unscheduleContent);
+  const retry = useAction(retryPublish);
+  const mark = useAction(markPublished, { onSuccess: () => setPublishedOpen(false) });
   const status = item?.status ?? "draft";
   const needsApproval = options.requireApproval && !["approved", "scheduled"].includes(status) && !(status === "failed");
   const blockedReason =
@@ -869,6 +1030,7 @@ function PublishPanel({
             {needsApproval && options.can.create ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted">This workspace requires approval before scheduling.</p>
+                {blockedReason && blockedReason !== "Choose an account in the brief." && <BlockedReason>{blockedReason}</BlockedReason>}
                 <Button className="w-full" loading={submit.pending || false} disabled={!!blockedReason && blockedReason !== "Choose an account in the brief."} onClick={() => withSave((id) => submit.run({ id }))}>
                   <Send /> Submit for approval
                 </Button>
@@ -890,7 +1052,7 @@ function PublishPanel({
                     ))}
                   </div>
                 )}
-                {blockedReason && <p className="text-xs text-warning">{blockedReason}</p>}
+                {blockedReason && <BlockedReason>{blockedReason}</BlockedReason>}
                 <div className="flex gap-2">
                   <Button
                     className="flex-1"
@@ -977,41 +1139,94 @@ function PublishPanel({
   );
 }
 
+function BlockedReason({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-warning">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" /> {children}
+    </p>
+  );
+}
+
 function ItemMenu({ item }: { item: StudioItem }) {
   const router = useRouter();
   const dup = useAction(duplicateContent, { onSuccess: (r) => router.push(`/app/studio/${(r.data as { id: string }).id}`) });
-  const cancel = useAction(cancelContent, { onSuccess: () => router.refresh() });
+  const cancel = useAction(cancelContent);
   const del = useAction(deleteContent, { onSuccess: () => router.push("/app/calendar?view=list") });
+  const [confirm, setConfirm] = React.useState<"delete" | "cancel" | null>(null);
+  const moreRef = React.useRef<HTMLButtonElement>(null);
+  // Opened from a menu item, so there's no DialogTrigger to return focus to.
+  const refocus = (e: Event) => {
+    e.preventDefault();
+    moreRef.current?.focus();
+  };
+  const close = (o: boolean) => {
+    if (!o) setConfirm(null);
+  };
   return (
-    <Menu>
-      <MenuTrigger asChild>
-        <Button variant="secondary" size="icon" aria-label="More actions">
-          <MoreHorizontal />
-        </Button>
-      </MenuTrigger>
-      <MenuContent>
-        <MenuItem onSelect={() => dup.run({ id: item.id })}>
-          <CopyPlus /> Duplicate
-        </MenuItem>
-        {!["published", "publishing", "cancelled"].includes(item.status) && (
-          <MenuItem onSelect={() => cancel.run({ id: item.id })}>
-            <Ban /> Cancel post
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <Button ref={moreRef} variant="secondary" size="icon" aria-label="More actions">
+            <MoreHorizontal />
+          </Button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => dup.run({ id: item.id })}>
+            <CopyPlus /> Duplicate
           </MenuItem>
-        )}
-        <MenuSeparator />
-        <ConfirmDialog
-          trigger={
-            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-danger hover:bg-danger-soft">
-              <Trash2 className="size-4" /> Delete
-            </button>
-          }
+          {!["published", "publishing", "cancelled"].includes(item.status) && (
+            <MenuItem onSelect={() => setConfirm("cancel")}>
+              <Ban /> Cancel post…
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          <MenuItem destructive onSelect={() => setConfirm("delete")}>
+            <Trash2 /> Delete…
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      <Dialog open={confirm === "delete"} onOpenChange={close}>
+        <DialogContent
           title="Delete this post?"
           description={item.status === "published" ? "This removes it from RF Media only. It stays live on the platform." : "This deletes the post, its versions and history. This can't be undone."}
-          confirmLabel="Delete"
-          onConfirm={() => del.run({ id: item.id })}
+          onCloseAutoFocus={refocus}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setConfirm(null)} disabled={del.pending}>
+                Keep post
+              </Button>
+              <Button variant="danger" loading={del.pending} onClick={() => del.run({ id: item.id })}>
+                Delete post
+              </Button>
+            </>
+          }
         />
-      </MenuContent>
-    </Menu>
+      </Dialog>
+      <Dialog open={confirm === "cancel"} onOpenChange={close}>
+        <DialogContent
+          title="Cancel this post?"
+          description="It's removed from the schedule and marked Cancelled, so it won't be published."
+          onCloseAutoFocus={refocus}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setConfirm(null)} disabled={cancel.pending}>
+                Keep post
+              </Button>
+              <Button
+                variant="danger"
+                loading={cancel.pending}
+                onClick={async () => {
+                  const r = await cancel.run({ id: item.id });
+                  if (r?.ok) setConfirm(null);
+                }}
+              >
+                Cancel post
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
+    </>
   );
 }
 
@@ -1030,9 +1245,8 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 function HistoryCard({ item, readOnly }: { item: StudioItem; readOnly: boolean }) {
-  const router = useRouter();
-  const restore = useAction(restoreVersion, { onSuccess: () => router.refresh() });
-  const comment = useAction(addComment, { onSuccess: () => router.refresh() });
+  const restore = useAction(restoreVersion);
+  const comment = useAction(addComment);
   const [note, setNote] = React.useState("");
   return (
     <Card>
@@ -1056,11 +1270,12 @@ function HistoryCard({ item, readOnly }: { item: StudioItem; readOnly: boolean }
             }}
             className="mb-3 flex gap-2"
           >
-            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a comment for your team" aria-label="Comment" />
+            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a comment" aria-label="Comment" className="min-w-0" />
             <Button type="submit" variant="secondary" loading={comment.pending}>
-              Post
+              Comment
             </Button>
           </form>
+          {item.activities.length === 0 && <p className="text-[13px] text-muted">No activity yet. Comments, approvals and schedule changes will show here.</p>}
           <ol className="max-h-72 space-y-3 overflow-y-auto scrollbar-thin">
             {item.activities.map((a) => (
               <li key={a.id} className="text-[13px]">
@@ -1091,9 +1306,18 @@ function HistoryCard({ item, readOnly }: { item: StudioItem; readOnly: boolean }
                     <Badge>Current</Badge>
                   ) : (
                     !readOnly && (
-                      <Button size="sm" variant="ghost" loading={restore.pending} onClick={() => restore.run({ id: item.id, versionNumber: v.versionNumber })}>
-                        Restore
-                      </Button>
+                      <ConfirmDialog
+                        trigger={
+                          <Button size="sm" variant="ghost">
+                            Restore
+                          </Button>
+                        }
+                        title={`Restore v${v.versionNumber}?`}
+                        description="This replaces the saved title, hook, caption, script, call to action, hashtags and alt text with this version. Other versions stay in history."
+                        destructive={false}
+                        confirmLabel="Restore"
+                        onConfirm={() => restore.run({ id: item.id, versionNumber: v.versionNumber })}
+                      />
                     )
                   )}
                 </li>

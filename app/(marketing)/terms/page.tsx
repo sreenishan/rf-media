@@ -65,7 +65,8 @@ export default function TermsPage() {
 
       <h2>Contact</h2>
       <p>
-        <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a>
+        Questions about these terms? Email <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a> or use our{" "}
+        <Link href="/contact">contact form</Link>.
       </p>
     </LegalPage>
   );

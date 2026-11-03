@@ -1,0 +1,101 @@
+# Deploying RF Media (staging & production)
+
+Local development uses SQLite and local files. Hosted environments use **PostgreSQL** and **S3-compatible storage**. The app refuses to start in `staging`/`production` if it's configured with local-only settings, and tells you what's wrong.
+
+Staging and production should be **separate**: separate databases, buckets, secrets, and OAuth apps or redirect URLs.
+
+## What you need
+
+| Piece | Recommended (low cost) | Alternatives |
+|---|---|---|
+| App hosting | **Vercel** (Option A) or **Railway** (Option B) | Render, Fly.io, any VPS with Docker |
+| PostgreSQL | **Neon** (free tier, Singapore region) | Supabase, Railway Postgres, AWS RDS |
+| File storage | **Cloudflare R2** (free 10 GB, no egress fees) | AWS S3, Backblaze B2 |
+| Scheduler (every minute) | Vercel Cron (Pro) / Railway worker | cron-job.org (free) |
+| Email (optional) | Resend | — |
+
+## Environment variables
+
+Start from `.env.example`. For staging, set:
+
+```bash
+APP_ENV=staging
+APP_URL=https://staging.yourdomain.com          # must be https
+DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
+ENCRYPTION_KEY=...   # node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+CRON_SECRET=...      # node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+STORAGE_DRIVER=s3
+S3_BUCKET=rf-media-staging
+S3_REGION=auto
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com   # R2; leave empty for AWS S3
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+# Optional
+ANTHROPIC_API_KEY=...
+RESEND_API_KEY=...
+EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
+```
+
+- **Never reuse** `ENCRYPTION_KEY` between staging and production. Never change it once real accounts are connected: stored LinkedIn/Meta tokens can't be decrypted with a new key, and users would need to reconnect.
+- In **staging**, demo accounts, simulated publishing and simulated checkout stay available (labelled). In **production** they are disabled.
+
+## Option A — Vercel + Neon + Cloudflare R2 (no Docker)
+
+1. **Database:** create a Neon project (region: Singapore, closest to India) and copy the connection string.
+2. **Storage:** in Cloudflare → R2, create a bucket (`rf-media-staging`), then an API token with *Object Read & Write* for that bucket. Note the account ID, access key and secret.
+3. **Push the code to GitHub.** The included CI workflow runs tests on SQLite and PostgreSQL on every push.
+4. **Vercel → New Project →** import the repo. `vercel.json` pins functions to Singapore (`sin1`), next to the Neon database. Keep the app and database in the same region: every page makes many queries, and a cross-ocean round trip on each makes the app feel slow. `vercel.json` already sets the build command (`npm run build:pg && npm run db:pg:deploy`, which builds against Postgres and applies migrations). Add the environment variables above.
+5. **Scheduler:** `vercel.json` runs `/api/jobs/run` once a day (daily analytics sync; allowed on every Vercel plan). Vercel adds `Authorization: Bearer $CRON_SECRET` automatically. Scheduled posts need it **every minute** — either upgrade to Vercel Pro and change the schedule to `* * * * *`, or create a free job at cron-job.org:
+   - URL: `https://staging.yourdomain.com/api/jobs/run`
+   - Method: GET, every minute
+   - Header: `Authorization: Bearer <CRON_SECRET>`
+6. Deploy, then open `https://staging.yourdomain.com/api/health`. It should return `{"ok":true,"env":"staging"}`.
+
+## Option B — Railway with Docker (web + worker + Postgres)
+
+1. Create a Railway project and add a **PostgreSQL** database.
+2. Add a service from your GitHub repo. Railway detects the `Dockerfile`. Set the environment variables, using `DATABASE_URL=${{Postgres.DATABASE_URL}}`. Migrations run automatically on start.
+3. Add a second service from the same repo, the **worker**:
+   - start command: `node scripts/worker.mjs`
+   - variables: `APP_URL` (the web service's URL), `CRON_SECRET`, `SKIP_MIGRATIONS=1`
+4. Health check path: `/api/health`.
+
+The same image works anywhere Docker runs:
+
+```bash
+docker build -t rf-media .
+docker run --env-file .env.staging -p 3000:3000 rf-media              # web (applies migrations)
+docker run --env-file .env.staging -e SKIP_MIGRATIONS=1 rf-media node scripts/worker.mjs
+```
+
+To try the whole production-like stack locally (Docker Desktop needed): copy `.env.example` to `.env.compose`, fill in `ENCRYPTION_KEY` and `CRON_SECRET`, and run `docker compose up --build`.
+
+## First deploy checklist
+
+- [ ] `/api/health` returns ok
+- [ ] Sign up, verify email (via Resend, or check the logs), and complete onboarding
+- [ ] Upload an image in the Media library, then reload — it should still be there (confirms S3)
+- [ ] Optional demo data (staging only): `DATABASE_URL=... npm run db:pg:seed`
+- [ ] Schedule a post on a demo account 2 minutes ahead; it publishes (simulated) on time (confirms the scheduler)
+- [ ] Register `https://staging.yourdomain.com/api/oauth/<platform>/callback` with each OAuth app you use
+
+## Changing the database schema
+
+`prisma/schema.prisma` is the single source of truth.
+
+1. Edit it, then create the local migration: `npx prisma migrate dev --name <change>`.
+2. Regenerate the Postgres schema: `npm run db:pg:schema`.
+3. Create the Postgres migration. You need any empty Postgres to use as a "shadow" database (e.g. a Neon branch):
+   ```bash
+   mkdir prisma/postgres/migrations/<timestamp>_<change>
+   npx prisma migrate diff --from-migrations prisma/postgres/migrations --to-schema-datamodel prisma/postgres/schema.prisma \
+     --shadow-database-url <empty-postgres-url> --script > prisma/postgres/migrations/<timestamp>_<change>/migration.sql
+   ```
+4. Commit. CI fails if the Postgres schema is out of date or a migration is missing.
+
+## Operations
+
+- **Backups:** Neon, Supabase and Railway take automatic backups. Test a restore before launch.
+- **Logs:** start-up prints `[startup] RF Media <env> · storage=… · ai=…`. Job results are returned by `/api/jobs/run`.
+- **Rolling back:** redeploy the previous build. Migrations are additive; avoid destructive schema changes without a two-step deploy.
+- **Monitoring:** point an uptime monitor at `/api/health`. Adding an error tracker (e.g. Sentry) is recommended before production.

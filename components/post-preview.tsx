@@ -45,13 +45,27 @@ function Media({ media, ratio, format }: { media: Props["media"]; ratio: string;
 
 function Truncated({ text, lines = 3 }: { text: string; lines?: number }) {
   const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const [clamped, setClamped] = React.useState(false);
+  // Measure real overflow: short posts with several paragraphs get clamped too. Hooks stay above the early return.
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setClamped(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, lines, open]);
   if (!text) return <span className="text-faint">Your caption will appear here.</span>;
   return (
     <span>
-      <span className={cn("whitespace-pre-line", !open && (lines === 3 ? "line-clamp-3" : "line-clamp-5"))}>{text}</span>
-      {!open && text.length > 140 && (
-        <button type="button" onClick={() => setOpen(true)} className="text-zinc-500">
-          more
+      <span ref={ref} className={cn("whitespace-pre-line", !open && (lines === 3 ? "line-clamp-3" : "line-clamp-5"))}>
+        {text}
+      </span>
+      {(clamped || open) && (
+        <button type="button" onClick={() => setOpen(!open)} className="rounded-sm font-medium text-zinc-500 hover:underline">
+          {open ? "less" : "more"}
         </button>
       )}
     </span>

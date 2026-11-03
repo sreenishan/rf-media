@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CheckCheck, ShieldAlert } from "lucide-react";
+import { CalendarClock, CheckCheck, Info, ShieldAlert } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { stringList } from "@/lib/json";
@@ -7,11 +7,11 @@ import { composeCaption } from "@/lib/ai/review";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
 import { formatInZone } from "@/lib/time";
 import { relativeTime } from "@/lib/utils";
-import { PageHeader, EmptyState } from "@/components/ui/misc";
+import { PageHeader, EmptyState, Notice } from "@/components/ui/misc";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PlatformIcon, StatusBadge } from "@/components/domain";
-import { ApprovalActions } from "./actions-client";
+import { ApprovalActions, CaptionPreview } from "./actions-client";
 
 export const metadata = { title: "Approvals" };
 
@@ -56,6 +56,11 @@ export default async function ApprovalsPage() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
+          {!canApprove && pending.length > 0 && (
+            <Notice tone="info" icon={Info} className="mb-0">
+              You can view posts waiting for approval, but your role can&apos;t approve them.
+            </Notice>
+          )}
           {pending.length === 0 ? (
             <Card>
               <EmptyState icon={CheckCheck} title="Nothing waiting for approval" description="When someone submits a post for review, it appears here with a preview and quick approve or request-changes actions." />
@@ -78,9 +83,13 @@ export default async function ApprovalsPage() {
                       <p className="mt-1 text-xs text-muted">
                         {name(p.createdById)} · submitted {relativeTime(p.updatedAt)} · {FORMAT_LABELS[p.format as Format] ?? p.format}
                         {p.socialAccount && ` · ${p.socialAccount.displayName}`}
-                        {p.scheduledAt && ` · planned ${formatInZone(p.scheduledAt, ctx.workspace.timezone)}`}
                       </p>
-                      <p className="mt-3 line-clamp-4 rounded-lg bg-subtle px-3 py-2.5 text-[13px] whitespace-pre-line text-fg-2">{text || "No caption yet."}</p>
+                      {p.scheduledAt && (
+                        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs font-medium text-fg-2">
+                          <CalendarClock className="size-3.5 text-muted" aria-hidden /> Planned for <span className="whitespace-nowrap">{formatInZone(p.scheduledAt, ctx.workspace.timezone)}</span>
+                        </p>
+                      )}
+                      <CaptionPreview text={text} href={`/app/studio/${p.id}`} />
                       {flags.length > 0 && (
                         <div className="mt-3 rounded-lg border border-warning/25 bg-warning-soft px-3 py-2 text-xs text-fg-2">
                           <p className="mb-1 flex items-center gap-1.5 font-medium text-warning">
@@ -100,7 +109,6 @@ export default async function ApprovalsPage() {
               );
             })
           )}
-          {!canApprove && pending.length > 0 && <p className="text-sm text-muted">Your role can view these posts but can't approve them.</p>}
         </div>
 
         <div className="space-y-6">

@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { MoreHorizontal, RefreshCw, UserPlus, UserMinus, X } from "lucide-react";
+import { AlertTriangle, MoreHorizontal, RefreshCw, UserPlus, UserMinus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger, ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { Notice } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/tabs";
 import { useAction } from "@/components/use-action";
 import { ROLE_LABELS, type Role } from "@/lib/permissions";
@@ -50,7 +51,9 @@ export function InviteDialog({ roles, verified }: { roles: Role[]; verified: boo
           }}
         >
           {!verified && (
-            <p className="rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning">Verify your email address before inviting teammates.</p>
+            <Notice compact tone="warning" icon={AlertTriangle}>
+              Verify your email address before inviting teammates.
+            </Notice>
           )}
           <Field label="Email" htmlFor="inv-email" error={fieldErrors.email}>
             <Input id="inv-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
@@ -156,7 +159,7 @@ export function ApprovalToggle({ enabled, canEdit }: { enabled: boolean; canEdit
         <p className="mt-1 text-[13px] text-muted">
           {on ? "Posts must be approved by an approver, admin, owner or client before they can be scheduled." : "Anyone who can publish can schedule posts directly."}
         </p>
-        {!canEdit && <p className="mt-2 text-xs text-faint">Only owners and admins can change this.</p>}
+        {!canEdit && <p className="mt-2 text-xs text-muted">Only owners and admins can change this.</p>}
       </div>
       <Switch
         checked={on}

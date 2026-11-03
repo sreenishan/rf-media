@@ -5,6 +5,7 @@ import { getPlatform } from "@/lib/platforms";
 import { statusMeta } from "@/lib/content";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Notice } from "@/components/ui/misc";
 
 /** Platform monogram. Brand logos are not bundled; colours identify platforms at a glance. */
 export function PlatformIcon({ platform, size = "md", className }: { platform: string; size?: "sm" | "md" | "lg"; className?: string }) {
@@ -15,6 +16,7 @@ export function PlatformIcon({ platform, size = "md", className }: { platform: s
       className={cn("inline-flex shrink-0 items-center justify-center font-bold text-white", dims, className)}
       style={{ backgroundColor: p.color }}
       title={p.name}
+      role="img"
       aria-label={p.name}
     >
       {p.monogram}
@@ -49,15 +51,11 @@ export function DemoBadge({ className }: { className?: string }) {
 }
 
 /** Banner shown above any screen whose numbers include demo data. */
-export function DemoNotice({ children }: { children?: React.ReactNode }) {
+export function DemoNotice({ children, className }: { children?: React.ReactNode; className?: string }) {
   return (
-    <div className="mb-5 flex items-start gap-3 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
-      <FlaskConical className="mt-0.5 size-4 shrink-0" />
-      <p>
-        <span className="font-medium">You're viewing demo data.</span>{" "}
-        {children ?? "Numbers on this page come from a sample account and are not real results. Connect an account to see your own data."}
-      </p>
-    </div>
+    <Notice tone="warning" icon={FlaskConical} title="Demo data." className={className}>
+      {children ?? "Numbers on this page come from a sample account, not real results. Connect an account to see your own data."}
+    </Notice>
   );
 }
 
@@ -97,7 +95,7 @@ export function ConfidenceBadge({ level }: { level: string }) {
   const tone = level === "high" ? "success" : level === "medium" ? "info" : "neutral";
   return (
     <Tooltip content="How strongly the available data supports this. Low confidence means a small sample or limited data — treat it as a hypothesis to test.">
-      <span>
+      <span className="inline-flex">
         <Badge tone={tone}>{level[0]!.toUpperCase() + level.slice(1)} confidence</Badge>
       </span>
     </Tooltip>
@@ -107,4 +105,8 @@ export function ConfidenceBadge({ level }: { level: string }) {
 export function PriorityBadge({ level }: { level: string }) {
   const tone = level === "high" ? "danger" : level === "medium" ? "warning" : "neutral";
   return <Badge tone={tone}>{level[0]!.toUpperCase() + level.slice(1)} priority</Badge>;
+}
+
+export function EffortBadge({ level }: { level: string }) {
+  return <Badge tone="neutral">{level.charAt(0).toUpperCase() + level.slice(1)} effort</Badge>;
 }

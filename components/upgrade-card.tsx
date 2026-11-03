@@ -7,7 +7,8 @@ export function UpgradeCard({ feature, description }: { feature: Feature; descri
   const info = FEATURE_LABELS[feature];
   const plan = PLANS[info.plan];
   return (
-    <div className="mb-6 flex flex-col gap-4 rounded-xl border border-primary/20 bg-primary-soft/60 p-5 sm:flex-row sm:items-center">
+    // Phones: icon stays beside the title and the button takes its own full-width row.
+    <div className="mb-6 flex flex-wrap items-start gap-x-4 gap-y-3 rounded-xl border border-primary/20 bg-primary-soft/60 p-5 sm:flex-nowrap sm:items-center">
       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface text-primary shadow-[var(--shadow-card)]">
         <Sparkles className="size-5" />
       </div>
@@ -19,7 +20,7 @@ export function UpgradeCard({ feature, description }: { feature: Feature; descri
           {description ?? `Upgrade to ${plan.name} (${plan.tier}) to use this feature. Anything you've already created stays visible.`}
         </p>
       </div>
-      <ButtonLink href="/app/billing" size="md">
+      <ButtonLink href="/app/billing" size="md" className="w-full sm:w-auto">
         View plans
       </ButtonLink>
     </div>

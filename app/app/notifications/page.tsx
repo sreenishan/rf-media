@@ -1,31 +1,46 @@
 import Link from "next/link";
-import { Bell } from "lucide-react";
+import type { ComponentType } from "react";
+import {
+  AlertTriangle, Bell, BellRing, CheckCheck, CheckCircle2, CreditCard, FileText, Gauge, MessageSquareWarning, Plug, Send, Users,
+} from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { formatDateTime, relativeTime, cn } from "@/lib/utils";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { MarkAllRead, MarkRead } from "./client";
 
 export const metadata = { title: "Notifications" };
 
-const TYPE_LABELS: Record<string, string> = {
-  approval: "Approval",
-  publishing: "Publishing",
-  account: "Account",
-  report: "Report",
-  usage: "Usage",
-  billing: "Billing",
-  team: "Team",
-  approval_requested: "Approval",
-  approved: "Approval",
-  rejected: "Approval",
-  published: "Publishing",
-  publish_failed: "Publishing",
-  publish_reminder: "Publishing",
-  account_reconnect: "Account",
+type TypeMeta = { label: string; icon: ComponentType<{ className?: string }>; chip: string; cta: string };
+
+// Presentation only. Colour is reserved for rows that need attention; the icon,
+// title and category label carry the meaning on their own. Literal class strings
+// so Tailwind generates them.
+const NEUTRAL = "bg-subtle text-muted";
+const TYPE_META: Record<string, TypeMeta> = {
+  approval_requested: { label: "Approval", icon: CheckCheck, chip: "bg-primary-soft text-primary", cta: "Review" },
+  approved: { label: "Approval", icon: CheckCircle2, chip: NEUTRAL, cta: "Open post" },
+  rejected: { label: "Approval", icon: MessageSquareWarning, chip: "bg-warning-soft text-warning", cta: "Open post" },
+  published: { label: "Publishing", icon: Send, chip: NEUTRAL, cta: "Open post" },
+  publish_reminder: { label: "Publishing", icon: BellRing, chip: "bg-primary-soft text-primary", cta: "Open post" },
+  publish_failed: { label: "Publishing", icon: AlertTriangle, chip: "bg-danger-soft text-danger", cta: "View failed posts" },
+  account_reconnect: { label: "Account", icon: Plug, chip: "bg-warning-soft text-warning", cta: "Reconnect" },
+  billing: { label: "Billing", icon: CreditCard, chip: NEUTRAL, cta: "View billing" },
+  team: { label: "Team", icon: Users, chip: NEUTRAL, cta: "View team" },
+  usage: { label: "Usage", icon: Gauge, chip: NEUTRAL, cta: "View" },
+  report: { label: "Report", icon: FileText, chip: NEUTRAL, cta: "View" },
+  // Legacy types.
+  approval: { label: "Approval", icon: Bell, chip: NEUTRAL, cta: "View" },
+  publishing: { label: "Publishing", icon: Bell, chip: NEUTRAL, cta: "View" },
+  account: { label: "Account", icon: Bell, chip: NEUTRAL, cta: "View" },
 };
+
+function metaFor(type: string): TypeMeta {
+  return TYPE_META[type] ?? { label: type, icon: Bell, chip: NEUTRAL, cta: "View" };
+}
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
   const ctx = await requireWorkspace("view");
@@ -47,53 +62,85 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         description="Approvals, publishing results, account connection issues, usage and billing updates."
         actions={unread > 0 ? <MarkAllRead /> : null}
       />
-      <div className="mb-4 flex gap-1" role="tablist" aria-label="Filter notifications">
-        {[
-          { key: "all", label: "All", href: "/app/notifications" },
-          { key: "unread", label: `Unread${unread ? ` (${unread})` : ""}`, href: "/app/notifications?filter=unread" },
-        ].map((t) => {
-          const active = (t.key === "unread") === unreadOnly;
-          return (
-            <Link
-              key={t.key}
-              href={t.href}
-              role="tab"
-              aria-selected={active}
-              className={cn("rounded-md px-3 py-1.5 text-[13px] font-medium", active ? "bg-surface text-fg shadow-[var(--shadow-card)] ring-1 ring-border" : "text-muted hover:text-fg")}
-            >
-              {t.label}
-            </Link>
-          );
-        })}
+      <div className="mb-4">
+        <div role="group" aria-label="Filter notifications" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5">
+          {[
+            { key: "all", label: "All", href: "/app/notifications" },
+            { key: "unread", label: "Unread", href: "/app/notifications?filter=unread" },
+          ].map((t) => {
+            const active = (t.key === "unread") === unreadOnly;
+            return (
+              <Link
+                key={t.key}
+                href={t.href}
+                aria-current={active ? "true" : undefined}
+                className={cn(
+                  "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors",
+                  active ? "bg-surface text-fg shadow-[var(--shadow-card)]" : "text-muted hover:text-fg",
+                )}
+              >
+                {t.label}
+                {t.key === "unread" && unread > 0 && (
+                  <>
+                    {" "}
+                    <span className="min-w-5 rounded-full bg-primary-soft px-1.5 text-center text-[11px] leading-5 font-semibold text-primary tabular">{unread}</span>
+                  </>
+                )}
+              </Link>
+            );
+          })}
+        </div>
       </div>
       <Card>
         {items.length === 0 ? (
-          <EmptyState icon={Bell} title={unreadOnly ? "No unread notifications" : "No notifications yet"} description="We'll let you know when posts publish or fail, approvals are needed, or an account needs reconnecting." />
+          <EmptyState
+            icon={Bell}
+            title={unreadOnly ? "You're all caught up" : "No notifications yet"}
+            description="We'll let you know when posts publish or fail, approvals are needed, or an account needs reconnecting."
+            action={
+              unreadOnly ? (
+                <ButtonLink href="/app/notifications" variant="secondary" size="sm">
+                  View all notifications
+                </ButtonLink>
+              ) : undefined
+            }
+          />
         ) : (
           <ul className="divide-y divide-border">
-            {items.map((n) => (
-              <li key={n.id} className={cn("flex gap-4 px-5 py-4", !n.readAt && "bg-primary-soft/30")}>
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.readAt ? "bg-transparent" : "bg-primary")} aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium text-fg">{n.title}</p>
-                    <Badge>{TYPE_LABELS[n.type] ?? n.type}</Badge>
+            {items.map((n) => {
+              const meta = metaFor(n.type);
+              return (
+                <li key={n.id} className={cn("flex gap-3 px-4 py-4 sm:px-5", !n.readAt && "bg-primary-soft/30")}>
+                  <span className={cn("mt-3 size-2 shrink-0 rounded-full", n.readAt ? "bg-transparent" : "bg-primary")} aria-hidden />
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", meta.chip)} aria-hidden>
+                    <meta.icon className="size-4" />
+                  </span>
+                  {/* Actions sit under the text on phones and to the right from sm up. */}
+                  <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="text-sm font-medium break-words text-fg">{n.title}</p>
+                        <Badge>{meta.label}</Badge>
+                      </div>
+                      {n.body && <p className="mt-1 text-sm break-words text-muted">{n.body}</p>}
+                      <p className="mt-1.5 text-xs text-faint" title={formatDateTime(n.createdAt, ctx.workspace.timezone)}>
+                        {relativeTime(n.createdAt)}
+                      </p>
+                    </div>
+                    {(n.link || !n.readAt) && (
+                      <div className="flex shrink-0 items-center gap-4 sm:items-start sm:pt-0.5">
+                        {n.link && (
+                          <ButtonLink href={n.link} variant="link" size="sm">
+                            {meta.cta}
+                          </ButtonLink>
+                        )}
+                        {!n.readAt && <MarkRead id={n.id} />}
+                      </div>
+                    )}
                   </div>
-                  {n.body && <p className="mt-1 text-sm text-muted">{n.body}</p>}
-                  <p className="mt-1.5 text-xs text-faint" title={formatDateTime(n.createdAt, ctx.workspace.timezone)}>
-                    {relativeTime(n.createdAt)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-start gap-2">
-                  {n.link && (
-                    <Link href={n.link} className="text-[13px] font-medium text-primary hover:underline">
-                      View
-                    </Link>
-                  )}
-                  {!n.readAt && <MarkRead id={n.id} />}
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>

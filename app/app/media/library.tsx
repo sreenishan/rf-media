@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, Folder, ImageIcon, Search, Trash2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -42,14 +41,28 @@ function compatibility(a: MediaItem) {
   });
 }
 
-export function MediaLibrary({ initial, canManage, usage }: { initial: MediaItem[]; canManage: boolean; usage: Record<string, { id: string; title: string; status: string }[]> }) {
-  const router = useRouter();
+export function MediaLibrary({ initial, canManage, usage, uploadsEnabled = true }: { initial: MediaItem[]; canManage: boolean; usage: Record<string, { id: string; title: string; status: string }[]>; uploadsEnabled?: boolean }) {
   const [assets, setAssets] = React.useState(initial);
   const [folder, setFolder] = React.useState("all");
   const [kind, setKind] = React.useState<"all" | "image" | "video">("all");
   const [q, setQ] = React.useState("");
   const [selected, setSelected] = React.useState<MediaItem | null>(null);
   React.useEffect(() => setAssets(initial), [initial]);
+
+  const empty = assets.length === 0;
+  // The toolbar hides while the library is empty, so drop any filters left over from the last file
+  // (otherwise a stale, invisible folder filter would decide where the next upload goes).
+  React.useEffect(() => {
+    if (!empty) return;
+    setQ("");
+    setFolder("all");
+    setKind("all");
+  }, [empty]);
+  const clearFilters = () => {
+    setQ("");
+    setFolder("all");
+    setKind("all");
+  };
 
   const folders = [...new Set(assets.map((a) => a.folder))].sort();
   const filtered = assets.filter(
@@ -61,31 +74,63 @@ export function MediaLibrary({ initial, canManage, usage }: { initial: MediaItem
 
   return (
     <div className="space-y-5">
-      {canManage && <MediaUploader folder={folder !== "all" ? folder : undefined} onUploaded={(a) => setAssets((s) => (s.some((x) => x.id === a.id) ? s : [a, ...s]))} />}
+      {/* Full-size dropzone while the library is empty (it is the empty state); compact once files exist. */}
+      {canManage && (
+        <MediaUploader
+          compact={!empty}
+          disabled={!uploadsEnabled}
+          folder={!empty && folder !== "all" ? folder : undefined}
+          onUploaded={(a) => setAssets((s) => (s.some((x) => x.id === a.id) ? s : [a, ...s]))}
+        />
+      )}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-faint" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or tag" className="pl-9" aria-label="Search media" />
+      {!empty && (
+        <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:gap-3">
+          <div className="relative w-full md:w-auto md:max-w-xs md:flex-1">
+            <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-faint" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or tag" className="pl-9" aria-label="Search media" />
+          </div>
+          <Select value={folder} onChange={(e) => setFolder(e.target.value)} className="min-w-0 flex-1 md:w-48 md:flex-none" aria-label="Folder">
+            <option value="all">All folders</option>
+            {folders.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </Select>
+          <Segmented
+            label="File type"
+            className="shrink-0"
+            value={kind}
+            onChange={setKind}
+            options={[{ value: "all", label: "All" }, { value: "image", label: "Images" }, { value: "video", label: "Videos" }]}
+          />
+          <p className="ml-auto shrink-0 text-xs text-muted tabular" aria-live="polite">
+            {filtered.length} files
+          </p>
         </div>
-        <Select value={folder} onChange={(e) => setFolder(e.target.value)} className="sm:w-48" aria-label="Folder">
-          <option value="all">All folders</option>
-          {folders.map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </Select>
-        <Segmented value={kind} onChange={setKind} options={[{ value: "all", label: "All" }, { value: "image", label: "Images" }, { value: "video", label: "Videos" }]} />
-        <p className="text-xs text-muted sm:ml-auto">{filtered.length} files</p>
-      </div>
+      )}
 
       {filtered.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={ImageIcon}
-            title={assets.length ? "No files match these filters" : "Your library is empty"}
-            description={assets.length ? "Try a different folder, type or search." : "Upload logos, product photos and videos to reuse them across posts."}
-          />
-        </Card>
+        empty ? (
+          // With upload rights the dropzone above already is the empty state.
+          !canManage && (
+            <Card>
+              <EmptyState icon={ImageIcon} title="Your library is empty" description="Files your team uploads will appear here." />
+            </Card>
+          )
+        ) : (
+          <Card>
+            <EmptyState
+              icon={ImageIcon}
+              title="No files match these filters"
+              description="Try a different folder, type or search."
+              action={
+                <Button variant="secondary" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              }
+            />
+          </Card>
+        )
       ) : (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filtered.map((a) => (
@@ -111,7 +156,6 @@ export function MediaLibrary({ initial, canManage, usage }: { initial: MediaItem
           onChanged={(a) => {
             setAssets((s) => (a ? s.map((x) => (x.id === a.id ? a : x)) : s.filter((x) => x.id !== selected.id)));
             setSelected(a);
-            router.refresh();
           }}
         />
       )}

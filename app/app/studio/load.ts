@@ -5,6 +5,7 @@ import { stringList, parseJson } from "@/lib/json";
 import { integrationStatus } from "@/lib/integrations/oauth";
 import { getPlatform } from "@/lib/platforms";
 import { env } from "@/lib/env";
+import { uploadsEnabled } from "@/lib/media";
 import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlements";
 import { bestTimeFor } from "@/lib/analytics/queries";
 import { WINDOWS } from "@/lib/analytics/best-time";
@@ -12,7 +13,7 @@ import type { StudioOptions, StudioItem } from "./studio";
 
 export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOptions> {
   const ws = ctx.workspace.id;
-  const [accounts, pillars, campaigns, brand, media, ent, used] = await Promise.all([
+  const [accounts, pillars, campaigns, brand, media, ent, used, best] = await Promise.all([
     db.socialAccount.findMany({ where: { workspaceId: ws, connectionStatus: { not: "disconnected" } }, orderBy: { createdAt: "asc" } }),
     db.contentPillar.findMany({ where: { workspaceId: ws, active: true }, orderBy: { createdAt: "asc" } }),
     db.campaign.findMany({ where: { workspaceId: ws, status: { in: ["planned", "active"] } }, orderBy: { createdAt: "desc" } }),
@@ -20,8 +21,8 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
     db.mediaAsset.findMany({ where: { workspaceId: ws }, orderBy: { createdAt: "desc" }, take: 200 }),
     getEntitlements(ws),
     usageThisMonth(ws, "ai_generation"),
+    bestTimeFor(ws, { timeZone: ctx.workspace.timezone }),
   ]);
-  const best = accounts.length ? await bestTimeFor(ws, { timeZone: ctx.workspace.timezone }) : null;
   return {
     accounts: accounts.map((a) => ({
       id: a.id,
@@ -53,6 +54,7 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
       tags: stringList(m.tags),
       createdAt: m.createdAt.toISOString(),
     })),
+    uploadsEnabled,
     timezone: ctx.workspace.timezone,
     requireApproval: ctx.workspace.requireApproval,
     can: { create: ctx.can("content.create"), approve: ctx.can("content.approve"), publish: ctx.can("content.publish") },

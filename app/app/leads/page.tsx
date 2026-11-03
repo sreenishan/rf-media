@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { Download, Info, Users } from "lucide-react";
 import type { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, searchText } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { formatCurrency, formatDate, formatNumber, formatPercent } from "@/lib/utils";
@@ -11,11 +10,20 @@ import { ButtonLink } from "@/components/ui/button";
 import { UpgradeCard } from "@/components/upgrade-card";
 import { InfoTip } from "@/components/ui/tooltip";
 import { DemoBadge } from "@/components/domain";
+import { RangeLinks } from "@/components/range-links";
 import { LeadDialog, LeadRowActions, LeadFilters, LeadStatusSelect } from "./client";
 
 export const metadata = { title: "Leads & revenue" };
 
 const RANGES = { "30": 30, "90": 90, "365": 365 } as const;
+
+// Kept in sync with the copy in ./client.tsx (a helper exported from a "use client" module can't run on the server).
+const SOURCE_LABELS: Record<string, string> = { tracked_link: "Tracked link", whatsapp: "WhatsApp", linkedin: "LinkedIn", youtube: "YouTube" };
+function sourceLabel(source: string) {
+  if (SOURCE_LABELS[source]) return SOURCE_LABELS[source];
+  const s = source.replace(/_/g, " ");
+  return s ? s[0]!.toUpperCase() + s.slice(1) : s;
+}
 
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; range?: string }> }) {
   const ctx = await requireWorkspace("revenue.manage");
@@ -29,7 +37,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const where: Prisma.LeadWhereInput = {
     workspaceId: wsId,
     ...(sp.status && { status: sp.status }),
-    ...(sp.q && { OR: [{ name: { contains: sp.q } }, { contact: { contains: sp.q } }, { notes: { contains: sp.q } }] }),
+    ...(sp.q && { OR: [{ name: searchText(sp.q) }, { contact: searchText(sp.q) }, { notes: searchText(sp.q) }] }),
   };
 
   const [leads, campaigns, links, reachAgg, demoPosts, clicks, rangeLeads] = await Promise.all([
@@ -48,13 +56,21 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const won = rangeLeads.filter((l) => l.status === "won");
   const revenue = won.reduce((s, l) => s + (l.valueAmount ?? 0), 0);
 
-  const steps = [
+  // rateOf names the previous step, so each conversion line reads on its own ("8.5% of link clicks").
+  const steps: { label: string; value: number; hint: string; rateOf?: string; sub?: string; demo?: boolean }[] = [
     { label: "Reach", value: reach, hint: "Accounts reached by posts (platform-reported)", demo: demoPosts > 0 },
-    { label: "Link clicks", value: clicks, hint: "Clicks on your tracked short links" },
-    { label: "Leads", value: leadCount, hint: "Leads recorded in this period" },
-    { label: "Qualified", value: qualified, hint: "Leads marked Qualified or Won" },
-    { label: "Won", value: won.length, hint: formatCurrency(revenue) + " revenue entered" },
+    { label: "Link clicks", value: clicks, hint: "Clicks on your tracked short links", rateOf: "of reach" },
+    { label: "Leads", value: leadCount, hint: "Leads recorded in this period", rateOf: "of link clicks" },
+    { label: "Qualified", value: qualified, hint: "Leads marked Qualified or Won", rateOf: "of leads" },
+    {
+      label: "Won",
+      value: won.length,
+      hint: "Leads marked Won. Revenue is the value your team entered, not verified payments.",
+      rateOf: "of qualified leads",
+      sub: `${formatCurrency(revenue)} won revenue`,
+    },
   ];
+  const filtered = Boolean(sp.q || sp.status);
 
   const exportHref = `/app/leads/export${sp.status ? `?status=${encodeURIComponent(sp.status)}` : ""}`;
 
@@ -79,34 +95,38 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           title="Funnel"
           description={`Last ${RANGES[rangeKey]} days`}
           tip="Each step uses a different data source, so conversion rates are indicative, not exact."
-          action={
-            <div className="flex gap-1">
-              {Object.keys(RANGES).map((r) => (
-                <Link
-                  key={r}
-                  href={`/app/leads?range=${r}`}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${r === rangeKey ? "bg-primary-soft text-primary" : "text-muted hover:bg-hover"}`}
-                >
-                  {r}d
-                </Link>
-              ))}
-            </div>
-          }
+          action={<RangeLinks current={RANGES[rangeKey]} options={[30, 90, 365]} size="sm" />}
         />
         <CardBody>
-          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             {steps.map((s, i) => {
               const prev = i > 0 ? steps[i - 1]!.value : null;
               const rate = prev ? (s.value / prev) * 100 : null;
               return (
-                <li key={s.label} className="rounded-lg border border-border bg-subtle/50 p-3">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
+                <li key={s.label} className="min-w-0 rounded-lg border border-border bg-subtle/50 p-3 max-sm:last:col-span-2">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-medium text-muted">
                     {s.label}
                     <InfoTip>{s.hint}</InfoTip>
-                    {s.demo && <DemoBadge />}
                   </div>
                   <p className="mt-1.5 text-xl font-semibold tabular">{formatNumber(s.value)}</p>
-                  {rate !== null && <p className="mt-0.5 text-xs text-muted tabular">{prev ? `${formatPercent(rate)} of previous` : "—"}</p>}
+                  {s.sub && <p className="mt-1 text-[13px] font-semibold text-fg tabular">{s.sub}</p>}
+                  {rate !== null ? (
+                    <p className="mt-0.5 text-xs text-muted tabular">
+                      {rate > 0 && rate < 0.1 ? "<0.1%" : formatPercent(rate)} {s.rateOf}
+                    </p>
+                  ) : (
+                    i > 0 && (
+                      <p aria-hidden className="mt-0.5 text-xs text-faint">
+                        —
+                      </p>
+                    )
+                  )}
+                  {/* Reach has no conversion line, so the demo label sits right under the number it qualifies. */}
+                  {s.demo && (
+                    <div className="mt-1.5">
+                      <DemoBadge />
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -120,68 +140,121 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       </Card>
 
       <Card>
-        <CardHeader title="Leads" description={`${formatNumber(leads.length)} shown`} action={<LeadFilters q={sp.q ?? ""} status={sp.status ?? ""} />} />
+        <CardHeader
+          title="Leads"
+          description={`${formatNumber(leads.length)} shown`}
+          className="max-sm:*:w-full"
+          action={<LeadFilters q={sp.q ?? ""} status={sp.status ?? ""} />}
+        />
         {leads.length === 0 ? (
           <EmptyState
             icon={Users}
-            title={sp.q || sp.status ? "No leads match these filters" : "No leads yet"}
+            title={filtered ? "No leads match these filters" : "No leads yet"}
             description={
-              sp.q || sp.status
+              filtered
                 ? "Try clearing the search or status filter."
                 : "Add enquiries from DMs, calls or forms. Link them to a campaign to see which content brings in business."
             }
-            action={canCreate && !sp.q && !sp.status ? <LeadDialog campaigns={campaigns} links={links} /> : undefined}
+            action={
+              filtered ? (
+                <ButtonLink variant="secondary" href={`/app/leads${sp.range ? `?range=${rangeKey}` : ""}`}>
+                  Clear filters
+                </ButtonLink>
+              ) : canCreate ? (
+                <LeadDialog campaigns={campaigns} links={links} />
+              ) : undefined
+            }
           />
         ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Lead</Th>
-                <Th>Source</Th>
-                <Th>Campaign</Th>
-                <Th>Status</Th>
-                <Th className="text-right">Value</Th>
-                <Th>Added</Th>
-                <Th className="w-10" />
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <div className="hidden md:block">
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Lead</Th>
+                    <Th>Source</Th>
+                    <Th>Campaign</Th>
+                    <Th>Status</Th>
+                    <Th className="text-right">Value</Th>
+                    <Th>Added</Th>
+                    <Th className="w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {leads.map((l) => (
+                    <tr key={l.id} className="hover:bg-subtle/50">
+                      <Td>
+                        <p className="font-medium text-fg">{l.name}</p>
+                        {l.contact && <p className="text-xs text-muted">{l.contact}</p>}
+                      </Td>
+                      <Td>{sourceLabel(l.source)}</Td>
+                      <Td>{l.campaign?.name ?? <span className="text-faint">—</span>}</Td>
+                      <Td>
+                        <LeadStatusSelect id={l.id} status={l.status} name={l.name} />
+                      </Td>
+                      <Td className="text-right tabular">{formatCurrency(l.valueAmount, l.currency)}</Td>
+                      <Td className="whitespace-nowrap text-xs">{formatDate(l.createdAt)}</Td>
+                      <Td>
+                        <LeadRowActions lead={toLeadForm(l)} campaigns={campaigns} links={links} />
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+            {/* Phones: one stacked item per lead, so status and actions are reachable without a sideways scroll. */}
+            <ul className="divide-y divide-border border-t border-border md:hidden">
               {leads.map((l) => (
-                <tr key={l.id} className="hover:bg-subtle/50">
-                  <Td>
-                    <p className="font-medium text-fg">{l.name}</p>
-                    {l.contact && <p className="text-xs text-muted">{l.contact}</p>}
-                  </Td>
-                  <Td className="capitalize">{l.source}</Td>
-                  <Td>{l.campaign?.name ?? <span className="text-faint">—</span>}</Td>
-                  <Td>
-                    <LeadStatusSelect id={l.id} status={l.status} />
-                  </Td>
-                  <Td className="text-right tabular">{formatCurrency(l.valueAmount, l.currency)}</Td>
-                  <Td className="whitespace-nowrap text-xs">{formatDate(l.createdAt)}</Td>
-                  <Td>
-                    <LeadRowActions
-                      lead={{
-                        id: l.id,
-                        name: l.name,
-                        contact: l.contact,
-                        source: l.source,
-                        campaignId: l.campaignId ?? "",
-                        trackedLinkId: l.trackedLinkId ?? "",
-                        status: l.status,
-                        valueAmount: l.valueAmount?.toString() ?? "",
-                        notes: l.notes,
-                      }}
-                      campaigns={campaigns}
-                      links={links}
-                    />
-                  </Td>
-                </tr>
+                <li key={l.id} className="space-y-2.5 px-5 py-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-fg">{l.name}</p>
+                      {l.contact && <p className="truncate text-xs text-muted">{l.contact}</p>}
+                    </div>
+                    {l.valueAmount != null ? (
+                      <p className="shrink-0 text-sm font-medium text-fg tabular">{formatCurrency(l.valueAmount, l.currency)}</p>
+                    ) : (
+                      <p className="shrink-0 text-sm text-faint">
+                        <span aria-hidden>—</span>
+                        <span className="sr-only">No value</span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <LeadStatusSelect id={l.id} status={l.status} name={l.name} className="h-9" />
+                    <LeadRowActions lead={toLeadForm(l)} campaigns={campaigns} links={links} />
+                  </div>
+                  <p className="text-xs text-muted">{[sourceLabel(l.source), l.campaign?.name, formatDate(l.createdAt)].filter(Boolean).join(" · ")}</p>
+                </li>
               ))}
-            </tbody>
-          </Table>
+            </ul>
+          </>
         )}
       </Card>
     </>
   );
+}
+
+function toLeadForm(l: {
+  id: string;
+  name: string;
+  contact: string;
+  source: string;
+  campaignId: string | null;
+  trackedLinkId: string | null;
+  status: string;
+  valueAmount: number | null;
+  notes: string;
+}) {
+  return {
+    id: l.id,
+    name: l.name,
+    contact: l.contact,
+    source: l.source,
+    campaignId: l.campaignId ?? "",
+    trackedLinkId: l.trackedLinkId ?? "",
+    status: l.status,
+    valueAmount: l.valueAmount?.toString() ?? "",
+    notes: l.notes,
+  };
 }

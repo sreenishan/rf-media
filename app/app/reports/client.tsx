@@ -10,12 +10,23 @@ import { Segmented } from "@/components/ui/tabs";
 import { useAction } from "@/components/use-action";
 import { createReport, deleteReport } from "./actions";
 
-export function NewReport() {
+/** Default title that names the selected period, e.g. "Performance report — 4 Oct – 3 Nov 2026". */
+function suggestedTitle(days: number, timeZone?: string) {
+  const end = new Date();
+  // Same rule as the server's rangeFromParam: the period counts back from now.
+  const start = new Date(end.getTime() - days * 86_400_000);
+  const year = (d: Date) => new Intl.DateTimeFormat("en-IN", { year: "numeric", timeZone }).format(d);
+  const fmt = (d: Date, withYear: boolean) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", ...(withYear && { year: "numeric" }), timeZone }).format(d);
+  return `Performance report — ${fmt(start, year(start) !== year(end))} – ${fmt(end, true)}`;
+}
+
+export function NewReport({ timeZone }: { timeZone?: string }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [days, setDays] = React.useState<"7" | "30" | "90">("30");
+  // null until the user types, so the suggested title keeps following the selected period.
+  const [title, setTitle] = React.useState<string | null>(null);
   const create = useAction(createReport, { onSuccess: (r) => router.push(`/app/reports/${(r.data as { id: string }).id}`) });
-  const month = new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" });
   return (
     <>
       <Button onClick={() => setOpen(true)}>
@@ -32,10 +43,10 @@ export function NewReport() {
             }}
           >
             <Field label="Title" htmlFor="rtitle" error={create.fieldErrors.title}>
-              <Input id="rtitle" name="title" defaultValue={`Performance report — ${month}`} />
+              <Input id="rtitle" name="title" value={title ?? suggestedTitle(Number(days), timeZone)} onChange={(e) => setTitle(e.target.value)} />
             </Field>
             <Field label="Period">
-              <Segmented value={days} onChange={setDays} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }]} />
+              <Segmented label="Report period" value={days} onChange={setDays} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }]} />
             </Field>
             <Field label="Summary notes" htmlFor="rnotes" optional hint="Add context for readers, e.g. a campaign that ran or a holiday.">
               <Textarea id="rnotes" name="notes" className="min-h-20" />
@@ -53,12 +64,11 @@ export function NewReport() {
 }
 
 export function ReportRowActions({ id }: { id: string }) {
-  const router = useRouter();
-  const del = useAction(deleteReport, { onSuccess: () => router.refresh() });
+  const del = useAction(deleteReport);
   return (
     <ConfirmDialog
       trigger={
-        <Button size="icon-sm" variant="ghost" aria-label="Delete report">
+        <Button size="icon-sm" variant="ghost" aria-label="Delete report" className="text-muted hover:bg-danger-soft hover:text-danger">
           <Trash2 />
         </Button>
       }
@@ -72,7 +82,7 @@ export function ReportRowActions({ id }: { id: string }) {
 
 export function PrintButton() {
   return (
-    <Button variant="secondary" onClick={() => window.print()}>
+    <Button onClick={() => window.print()}>
       <Printer /> Print / Save as PDF
     </Button>
   );

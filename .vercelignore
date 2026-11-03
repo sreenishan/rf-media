@@ -1,0 +1,13 @@
+# Never upload local secrets, databases or uploaded files.
+.env
+.env.*
+!.env.example
+prisma/*.db
+prisma/*.db-journal
+prisma/test.db*
+storage
+.next
+node_modules
+tests
+.claude
+*.tsbuildinfo

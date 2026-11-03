@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarPlus, Lightbulb, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, ArrowUp, CalendarPlus, Check, Layers, Lightbulb, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/ui/misc";
 import { PlatformIcon } from "@/components/domain";
 import { useAction } from "@/components/use-action";
+import { FORMULAS } from "@/lib/analytics/metrics";
 import { GOALS } from "@/lib/content";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
 import type { ProposedItem } from "@/lib/strategy";
@@ -23,9 +24,22 @@ type Pillar = { id: string; name: string; description: string; objective: string
 const COLORS = ["#4f46e5", "#0284c7", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#db2777", "#0d9488"];
 const fmtDay = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
+/** A pillar's rate, marked with an arrow (not only green) when it beats the overall average. */
+function PillarRate({ pillar, overall }: { pillar: Pillar; overall: number | null }) {
+  const above = pillar.posts > 0 && pillar.engagementRate !== null && overall !== null && pillar.engagementRate > overall;
+  return (
+    <span className={cn("font-medium tabular", above ? "text-success" : "text-fg")}>
+      {above && <ArrowUp className="mr-0.5 inline size-3 align-[-1px]" aria-hidden />}
+      {pillar.posts ? formatPercent(pillar.engagementRate) : "—"}
+      {above && <span className="sr-only">, above your average</span>}
+    </span>
+  );
+}
+
 export function StrategyClient({
   pillars,
   overall,
+  pillarsFooter,
   insights,
   accounts,
   defaultWeekStart,
@@ -34,6 +48,8 @@ export function StrategyClient({
 }: {
   pillars: Pillar[];
   overall: number | null;
+  /** Source / last-synced / sample line, rendered on the server. */
+  pillarsFooter?: React.ReactNode;
   insights: { title: string; detail: string }[];
   accounts: { id: string; label: string; platform: string }[];
   defaultWeekStart: string;
@@ -41,64 +57,105 @@ export function StrategyClient({
   canEdit: boolean;
 }) {
   const [editing, setEditing] = React.useState<Partial<Pillar> | null>(null);
+  const addPillar = () => setEditing({ objective: "engagement", color: COLORS[pillars.length % COLORS.length], active: true });
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card>
+      {/* grid-cols-1 keeps the single column at viewport width; without it nowrap descriptions widen the track on phones. */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Card className="min-w-0">
           <CardHeader
             title="Content pillars"
-            description="Engagement rate over the last 90 days. Your overall average is shown for comparison."
+            tip={FORMULAS.engagementRate}
+            description={
+              <>
+                Engagement rate over the last 90 days
+                {overall !== null && (
+                  <>
+                    {" "}
+                    · your average <span className="font-medium tabular text-fg-2">{formatPercent(overall)}</span>
+                  </>
+                )}
+                . Pillars above your average are marked in green.
+              </>
+            }
             action={
               canEdit && (
-                <Button size="sm" variant="secondary" onClick={() => setEditing({ objective: "engagement", color: COLORS[pillars.length % COLORS.length], active: true })}>
+                <Button size="sm" variant="secondary" onClick={addPillar}>
                   <Plus /> Add pillar
                 </Button>
               )
             }
           />
           {pillars.length === 0 ? (
-            <EmptyState title="No pillars yet" description="Add 3–6 recurring themes, e.g. education, behind the scenes, offers." className="border-t border-border" />
+            <EmptyState
+              icon={Layers}
+              title="No pillars yet"
+              description="Add 3–6 recurring themes, e.g. education, behind the scenes, offers."
+              action={
+                canEdit && (
+                  <Button size="sm" onClick={addPillar}>
+                    <Plus /> Add pillar
+                  </Button>
+                )
+              }
+              className="border-t border-border"
+            />
           ) : (
-            <ul className="divide-y divide-border border-t border-border">
-              {pillars.map((p) => (
-                <li key={p.id} className={cn("flex items-center gap-4 px-5 py-3.5", !p.active && "opacity-60")}>
-                  <span className="size-3 shrink-0 rounded-full" style={{ background: p.color }} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      {p.name}
-                      <Badge>{GOALS.find((g) => g.value === p.objective)?.label ?? p.objective}</Badge>
-                      {!p.active && <Badge tone="neutral">Paused</Badge>}
-                    </p>
-                    {p.description && <p className="mt-0.5 truncate text-xs text-muted">{p.description}</p>}
-                  </div>
-                  <div className="hidden w-40 text-right text-xs sm:block">
-                    <p className={cn("font-medium tabular", p.engagementRate !== null && overall !== null && p.engagementRate > overall ? "text-success" : "text-fg")}>
-                      {p.posts ? formatPercent(p.engagementRate) : "—"}
-                    </p>
-                    <p className="text-muted">{p.posts} posts</p>
-                  </div>
-                  {canEdit && (
-                    <Button size="icon-sm" variant="ghost" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
-                      <Pencil />
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <>
+              {/* Column labels, laid out like the rows so "Engagement rate" sits over the numbers. */}
+              <div className="flex items-center gap-4 border-y border-border bg-subtle/60 px-5 py-2 text-xs font-medium text-muted" aria-hidden>
+                <span className="size-3 shrink-0" />
+                <span className="min-w-0 flex-1">Pillar</span>
+                <span className="hidden w-28 shrink-0 whitespace-nowrap text-right sm:block">Engagement rate</span>
+                {canEdit && <span className="w-8 shrink-0" />}
+              </div>
+              <ul className="divide-y divide-border">
+                {pillars.map((p) => (
+                  <li key={p.id} className="flex items-center gap-4 px-5 py-3.5">
+                    <span className={cn("size-3 shrink-0 rounded-full", !p.active && "opacity-40")} style={{ background: p.color }} />
+                    <div className="min-w-0 flex-1">
+                      <p className={cn("flex flex-wrap items-center gap-2 text-sm font-medium", !p.active && "text-muted")}>
+                        {p.name}
+                        <Badge>{GOALS.find((g) => g.value === p.objective)?.label ?? p.objective}</Badge>
+                        {!p.active && <Badge tone="neutral">Paused</Badge>}
+                      </p>
+                      {p.description && <p className="mt-0.5 truncate text-xs text-muted">{p.description}</p>}
+                      <p className="mt-1 text-xs text-muted sm:hidden">
+                        <PillarRate pillar={p} overall={overall} /> · {p.posts} posts
+                      </p>
+                    </div>
+                    <div className="hidden w-28 shrink-0 text-right text-xs sm:block">
+                      <p>
+                        <PillarRate pillar={p} overall={overall} />
+                      </p>
+                      <p className="text-muted">{p.posts} posts</p>
+                    </div>
+                    {canEdit && (
+                      <Button size="icon-sm" variant="ghost" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
+                        <Pencil />
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {pillarsFooter}
+            </>
           )}
         </Card>
 
-        <Card>
+        <Card className="min-w-0 xl:self-start">
           <CardHeader title="Recommendations" description="Based on your goals and recent results." />
           <CardBody>
             {insights.length === 0 ? (
               <p className="text-sm text-muted">Your pillar mix looks balanced for the data available. Keep tagging posts so this stays accurate.</p>
             ) : (
-              <ul className="space-y-3">
+              <ul className="divide-y divide-border">
                 {insights.map((i) => (
-                  <li key={i.title} className="flex gap-2.5 rounded-lg border border-border p-3">
-                    <Lightbulb className="mt-0.5 size-4 shrink-0 text-warning" />
-                    <div>
+                  <li key={i.title} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-warning-soft text-warning" aria-hidden>
+                      <Lightbulb className="size-3.5" />
+                    </span>
+                    <div className="min-w-0">
                       <p className="text-sm font-medium">{i.title}</p>
                       <p className="mt-0.5 text-xs text-muted">{i.detail}</p>
                     </div>
@@ -110,18 +167,25 @@ export function StrategyClient({
         </Card>
       </div>
 
-      {canEdit && <WeeklyPlanner accounts={accounts} defaultWeekStart={defaultWeekStart} timezone={timezone} hasPillars={pillars.some((p) => p.active)} />}
+      {canEdit && (
+        <WeeklyPlanner
+          accounts={accounts}
+          defaultWeekStart={defaultWeekStart}
+          timezone={timezone}
+          hasPillars={pillars.some((p) => p.active)}
+          hasAnyPillars={pillars.length > 0}
+          onAddPillar={addPillar}
+        />
+      )}
       {editing && <PillarDialog pillar={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 function PillarDialog({ pillar, onClose }: { pillar: Partial<Pillar>; onClose: () => void }) {
-  const router = useRouter();
   const [v, setV] = React.useState({ name: pillar.name ?? "", description: pillar.description ?? "", objective: pillar.objective ?? "engagement", color: pillar.color ?? COLORS[0]!, active: pillar.active ?? true });
   const done = () => {
     onClose();
-    router.refresh();
   };
   const save = useAction(savePillar, { onSuccess: done });
   const del = useAction(deletePillar, { onSuccess: done });
@@ -200,7 +264,21 @@ function PillarDialog({ pillar, onClose }: { pillar: Partial<Pillar>; onClose: (
   );
 }
 
-function WeeklyPlanner({ accounts, defaultWeekStart, timezone, hasPillars }: { accounts: { id: string; label: string; platform: string }[]; defaultWeekStart: string; timezone: string; hasPillars: boolean }) {
+function WeeklyPlanner({
+  accounts,
+  defaultWeekStart,
+  timezone,
+  hasPillars,
+  hasAnyPillars,
+  onAddPillar,
+}: {
+  accounts: { id: string; label: string; platform: string }[];
+  defaultWeekStart: string;
+  timezone: string;
+  hasPillars: boolean;
+  hasAnyPillars: boolean;
+  onAddPillar: () => void;
+}) {
   const router = useRouter();
   const [weekStart, setWeekStart] = React.useState(defaultWeekStart);
   const [perWeek, setPerWeek] = React.useState(3);
@@ -208,29 +286,59 @@ function WeeklyPlanner({ accounts, defaultWeekStart, timezone, hasPillars }: { a
   const [items, setItems] = React.useState<ProposedItem[] | null>(null);
   const propose = useAction(proposeWeek, { onSuccess: (r) => setItems((r.data as { items: ProposedItem[] }).items) });
   const add = useAction(addPlanToCalendar, { onSuccess: () => { setItems(null); router.push(`/app/calendar?view=week&week=${weekStart}`); } });
+  // Once ideas exist, "Add to calendar" is the one primary action.
+  const hasIdeas = !!items && items.length > 0;
 
   return (
     <Card>
       <CardHeader title="Plan a week" description={`Generates a balanced set of ideas across your pillars and best times (${timezone.replace(/_/g, " ")}). You review everything before it's added.`} />
       <CardBody className="space-y-5">
-        {accounts.length === 0 || !hasPillars ? (
-          <p className="text-sm text-muted">{accounts.length === 0 ? "Connect an account to plan a week." : "Add an active pillar to plan a week."}</p>
+        {accounts.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="text-sm text-muted">Planning needs at least one connected account.</p>
+            <ButtonLink href="/app/accounts" variant="secondary" size="sm">
+              Connect an account
+            </ButtonLink>
+          </div>
+        ) : !hasPillars ? (
+          hasAnyPillars ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="text-sm text-muted">All pillars are paused. Resume one or add a new one to plan a week.</p>
+              <Button variant="secondary" size="sm" onClick={onAddPillar}>
+                <Plus /> Add pillar
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted">Add a pillar above to start planning.</p>
+          )
         ) : (
           <>
             <div className="space-y-4">
-              <Field label="Accounts">
-                <div className="flex flex-wrap gap-2">
-                  {accounts.map((a) => (
-                    <label key={a.id} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[13px]", selected.includes(a.id) ? "border-primary bg-primary-soft text-primary" : "border-border")}>
-                      <input
-                        type="checkbox"
-                        className="sr-only"
-                        checked={selected.includes(a.id)}
-                        onChange={(e) => setSelected((s) => (e.target.checked ? [...s, a.id] : s.filter((x) => x !== a.id)))}
-                      />
-                      <PlatformIcon platform={a.platform} size="sm" /> {a.label}
-                    </label>
-                  ))}
+              <Field label="Accounts" hint={selected.length === 0 ? "Select at least one account." : undefined}>
+                <div role="group" aria-label="Accounts" className="flex flex-wrap gap-2">
+                  {accounts.map((a) => {
+                    const on = selected.includes(a.id);
+                    return (
+                      <label
+                        key={a.id}
+                        className={cn(
+                          "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[13px] transition-colors",
+                          // The checkbox is sr-only, so show its keyboard focus on the chip.
+                          "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+                          on ? "border-primary bg-primary-soft text-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:bg-subtle",
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          className="sr-only"
+                          checked={on}
+                          onChange={(e) => setSelected((s) => (e.target.checked ? [...s, a.id] : s.filter((x) => x !== a.id)))}
+                        />
+                        {on ? <Check className="size-3.5 shrink-0" aria-hidden /> : <span className="size-3.5 shrink-0 rounded-full border border-border-strong" aria-hidden />}
+                        <PlatformIcon platform={a.platform} size="sm" /> {a.label}
+                      </label>
+                    );
+                  })}
                 </div>
               </Field>
               <div className="grid gap-4 sm:grid-cols-[200px_160px_auto] sm:items-end">
@@ -246,7 +354,13 @@ function WeeklyPlanner({ accounts, defaultWeekStart, timezone, hasPillars }: { a
                     ))}
                   </Select>
                 </Field>
-                <Button className="sm:justify-self-start" loading={propose.pending} onClick={() => propose.run({ weekStart, postsPerWeek: perWeek, accountIds: selected })}>
+                <Button
+                  className="sm:justify-self-start"
+                  variant={hasIdeas ? "secondary" : "primary"}
+                  loading={propose.pending}
+                  disabled={selected.length === 0}
+                  onClick={() => propose.run({ weekStart, postsPerWeek: perWeek, accountIds: selected })}
+                >
                   <Sparkles /> Propose plan
                 </Button>
               </div>
@@ -291,10 +405,14 @@ function WeeklyPlanner({ accounts, defaultWeekStart, timezone, hasPillars }: { a
                   </ul>
                 )}
                 {items.length > 0 && (
-                  <div className="flex justify-end gap-2">
-                    <Button variant="ghost" onClick={() => setItems(null)}>
-                      Discard
-                    </Button>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <ConfirmDialog
+                      trigger={<Button variant="ghost">Discard</Button>}
+                      title="Discard these ideas?"
+                      description="Your edits to these ideas will be lost."
+                      confirmLabel="Discard"
+                      onConfirm={() => setItems(null)}
+                    />
                     <Button loading={add.pending} onClick={() => add.run({ items: items.map((i) => ({ ...i, format: i.format as Format })) })}>
                       <CalendarPlus /> Add {items.length} ideas to calendar
                     </Button>

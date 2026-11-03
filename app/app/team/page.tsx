@@ -54,15 +54,22 @@ export default async function TeamPage() {
       />
       {canManage && !hasTeam && <UpgradeCard feature="team" description="Invite teammates, approvers and clients on the Growth plan or above." />}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader title="Members" description={`${seatsUsed} of ${ent.plan.limits.seats} seats used (including pending invitations)`} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader
+            title="Members"
+            description={
+              canManage
+                ? `${seatsUsed} of ${ent.plan.limits.seats} seats used (including pending invitations)`
+                : `${seatsUsed} of ${ent.plan.limits.seats} seats used · Only owners and admins can invite people or change roles.`
+            }
+          />
           <Table>
             <thead>
               <tr>
                 <Th>Member</Th>
                 <Th>Role</Th>
-                <Th>Joined</Th>
+                <Th className="hidden sm:table-cell">Joined</Th>
                 <Th className="w-10" />
               </tr>
             </thead>
@@ -86,7 +93,7 @@ export default async function TeamPage() {
                     <Td>
                       <Badge tone={m.role === "owner" ? "primary" : "neutral"}>{ROLE_LABELS[m.role as Role]?.label ?? m.role}</Badge>
                     </Td>
-                    <Td className="whitespace-nowrap text-xs">{formatDate(m.createdAt)}</Td>
+                    <Td className="hidden whitespace-nowrap text-xs sm:table-cell">{formatDate(m.createdAt)}</Td>
                     <Td>{manageable && <MemberActions memberId={m.id} name={m.user.name} role={m.role} roles={assignable} />}</Td>
                   </tr>
                 );

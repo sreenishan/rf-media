@@ -28,46 +28,60 @@ export default function PricingPage() {
 
       <div className="border-y border-border bg-surface">
         <Section className="py-14 sm:py-20">
-          <SectionHeading title="Compare plans" />
+          <SectionHeading size="sm" title="Compare plans" />
+          {/* Fixed layout so all three plans fit side by side on phones; overflow-x-auto stays as a safety net. */}
           <div className="mt-10 overflow-x-auto rounded-xl border border-border scrollbar-thin">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full table-fixed text-[13px] sm:text-sm">
+              <caption className="sr-only">Plan comparison</caption>
+              <colgroup>
+                <col className="w-[34%]" />
+                <col />
+                <col />
+                <col />
+              </colgroup>
               <thead>
                 <tr className="bg-subtle">
-                  <th className="px-4 py-3 text-left font-medium text-muted sm:px-5">&nbsp;</th>
+                  <th scope="col" className="px-2.5 py-3 text-left font-medium text-muted sm:px-5">
+                    <span className="sr-only">Feature</span>
+                  </th>
                   {PLAN_LIST.map((p) => (
-                    <th key={p.id} className="px-4 py-3 text-left font-semibold text-fg sm:px-5">
+                    <th key={p.id} scope="col" className="px-2.5 py-3 text-left font-semibold text-fg sm:px-5">
                       {p.name}
-                      <span className="block text-xs font-normal text-muted">{p.tier}</span>
+                      <span className="hidden text-xs font-normal text-muted sm:block">{p.tier}</span>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td colSpan={4} className="border-t border-border bg-bg px-4 py-2 text-xs font-medium tracking-wide text-faint uppercase sm:px-5">
+                  <td colSpan={4} className="border-t border-border bg-bg px-2.5 py-2 text-xs font-medium tracking-wide text-muted uppercase sm:px-5">
                     Limits
                   </td>
                 </tr>
                 {limitRows.map((row) => (
                   <tr key={row.key} className="border-t border-border">
-                    <td className="px-4 py-3 text-fg-2 sm:px-5">{row.label}</td>
+                    <th scope="row" className="px-2.5 py-3 text-left font-normal text-fg-2 sm:px-5">
+                      {row.label}
+                    </th>
                     {PLAN_LIST.map((p) => (
-                      <td key={p.id} className="px-4 py-3 text-fg tabular sm:px-5">
-                        {p.limits[row.key] === 0 ? <Minus className="size-4 text-faint" aria-label="Not included" /> : `${formatNumber(p.limits[row.key])}${row.suffix ?? ""}`}
+                      <td key={p.id} className="px-2.5 py-3 text-fg tabular sm:px-5">
+                        {p.limits[row.key] === 0 ? <Minus className="size-4 text-muted" aria-label="Not included" /> : `${formatNumber(p.limits[row.key])}${row.suffix ?? ""}`}
                       </td>
                     ))}
                   </tr>
                 ))}
                 <tr>
-                  <td colSpan={4} className="border-t border-border bg-bg px-4 py-2 text-xs font-medium tracking-wide text-faint uppercase sm:px-5">
+                  <td colSpan={4} className="border-t border-border bg-bg px-2.5 py-2 text-xs font-medium tracking-wide text-muted uppercase sm:px-5">
                     Features
                   </td>
                 </tr>
                 {baseRows.map((label) => (
                   <tr key={label} className="border-t border-border">
-                    <td className="px-4 py-3 text-fg-2 sm:px-5">{label}</td>
+                    <th scope="row" className="px-2.5 py-3 text-left font-normal text-fg-2 sm:px-5">
+                      {label}
+                    </th>
                     {PLAN_LIST.map((p) => (
-                      <td key={p.id} className="px-4 py-3 sm:px-5">
+                      <td key={p.id} className="px-2.5 py-3 sm:px-5">
                         <Check className="size-4 text-primary" aria-label="Included" />
                       </td>
                     ))}
@@ -75,13 +89,15 @@ export default function PricingPage() {
                 ))}
                 {(Object.keys(FEATURE_LABELS) as Feature[]).map((f) => (
                   <tr key={f} className="border-t border-border">
-                    <td className="px-4 py-3 text-fg-2 sm:px-5">{FEATURE_LABELS[f].label}</td>
+                    <th scope="row" className="px-2.5 py-3 text-left font-normal text-fg-2 sm:px-5">
+                      {FEATURE_LABELS[f].label}
+                    </th>
                     {PLAN_LIST.map((p) => (
-                      <td key={p.id} className="px-4 py-3 sm:px-5">
+                      <td key={p.id} className="px-2.5 py-3 sm:px-5">
                         {p.features.includes(f) ? (
                           <Check className="size-4 text-primary" aria-label="Included" />
                         ) : (
-                          <Minus className="size-4 text-faint" aria-label="Not included" />
+                          <Minus className="size-4 text-muted" aria-label="Not included" />
                         )}
                       </td>
                     ))}

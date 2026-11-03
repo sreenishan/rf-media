@@ -12,6 +12,8 @@ export function TagInput({
   placeholder,
   max = 30,
   prefix,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
 }: {
   id?: string;
   value: string[];
@@ -19,6 +21,9 @@ export function TagInput({
   placeholder?: string;
   max?: number;
   prefix?: string;
+  /** Forwarded to the text input (Field wires these automatically when its htmlFor matches `id`). */
+  "aria-describedby"?: string;
+  "aria-invalid"?: React.AriaAttributes["aria-invalid"];
 }) {
   const [draft, setDraft] = React.useState("");
   const add = (raw: string) => {
@@ -35,19 +40,22 @@ export function TagInput({
     <div
       className={cn(
         "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1.5 shadow-[var(--shadow-card)] focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15",
+        invalid && invalid !== "false" && "border-danger focus-within:border-danger focus-within:ring-danger/15",
       )}
     >
       {value.map((tag) => (
         <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-subtle px-2 py-0.5 text-[13px] text-fg-2 ring-1 ring-border">
           {prefix}
           {tag}
-          <button type="button" onClick={() => onChange(value.filter((v) => v !== tag))} aria-label={`Remove ${tag}`} className="text-faint hover:text-fg">
+          <button type="button" onClick={() => onChange(value.filter((v) => v !== tag))} aria-label={`Remove ${tag}`} className="-m-0.5 rounded p-0.5 text-muted hover:bg-hover hover:text-fg">
             <X className="size-3" />
           </button>
         </span>
       ))}
       <input
         id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
@@ -78,24 +86,34 @@ export function ChoiceChips<T extends string>({
   onChange: (value: T[]) => void;
   multiple?: boolean;
 }) {
+  const uid = React.useId();
   return (
     <div className="flex flex-wrap gap-2">
       {options.map((o) => {
         const active = value.includes(o.value);
+        const descId = o.description ? `${uid}-${o.value}-desc` : undefined;
         return (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={active}
-            title={o.description}
-            onClick={() => onChange(multiple ? (active ? value.filter((v) => v !== o.value) : [...value, o.value]) : [o.value])}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors",
-              active ? "border-primary bg-primary-soft text-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:bg-subtle",
+          <React.Fragment key={o.value}>
+            <button
+              type="button"
+              aria-pressed={active}
+              aria-describedby={descId}
+              title={o.description}
+              onClick={() => onChange(multiple ? (active ? value.filter((v) => v !== o.value) : [...value, o.value]) : [o.value])}
+              className={cn(
+                "rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors",
+                active ? "border-primary bg-primary-soft text-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:bg-subtle",
+              )}
+            >
+              {o.label}
+            </button>
+            {/* Kept outside the button so it describes the chip without becoming part of its name. */}
+            {descId && (
+              <span id={descId} className="sr-only">
+                {o.description}
+              </span>
             )}
-          >
-            {o.label}
-          </button>
+          </React.Fragment>
         );
       })}
     </div>

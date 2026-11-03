@@ -6,10 +6,11 @@ import { requireWorkspace } from "@/lib/workspace";
 import { parseJson } from "@/lib/json";
 import { FORMULAS } from "@/lib/analytics/metrics";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
-import { formatCurrency, formatDate, formatNumber, formatPercent, formatDateTime } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatNumber, formatPercent, formatDateTime } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Stat } from "@/components/ui/misc";
+import { Stat, Table, Th, Td } from "@/components/ui/misc";
 import { ButtonLink } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { DemoNotice, PlatformIcon } from "@/components/domain";
 import { TrendChart, CompareBars } from "@/components/charts";
 import { BRAND } from "@/lib/brand";
@@ -33,10 +34,13 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         <Link href="/app/reports" className="flex items-center gap-1.5 text-sm text-muted hover:text-fg">
           <ArrowLeft className="size-4" /> All reports
         </Link>
-        <div className="flex gap-2">
-          <ButtonLink href={`/app/analytics/export?range=${d.periodDays}`} variant="secondary" prefetch={false}>
-            <Download /> CSV data
-          </ButtonLink>
+        <div className="flex flex-wrap gap-2">
+          {/* The export is live data counted back from today, so it is labelled as such rather than as this snapshot. */}
+          <Tooltip content={`Downloads today's post-level analytics for the last ${d.periodDays} days. It can differ from this snapshot, which was captured on ${formatDateTime(report.createdAt, tz)}.`}>
+            <ButtonLink href={`/app/analytics/export?range=${d.periodDays}`} variant="secondary" prefetch={false}>
+              <Download /> Live data (CSV)
+            </ButtonLink>
+          </Tooltip>
           <PrintButton />
         </div>
       </div>
@@ -65,22 +69,40 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       )}
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Posts published" value={d.totals.posts} hint={`${d.totals.postsPrev} previous period`} />
-        <Stat label="Reach" value={formatNumber(d.totals.reach, { compact: true })} delta={d.totals.reachChange !== null ? { value: d.totals.reachChange } : null} tip={FORMULAS.reach} />
-        <Stat label="Engagement rate" value={formatPercent(d.totals.engagementRate)} tip={FORMULAS.engagementRate} />
-        <Stat label="Follower change" value={d.totals.followerChange === null ? "—" : `${d.totals.followerChange >= 0 ? "+" : ""}${formatNumber(d.totals.followerChange)}`} tip={FORMULAS.followerChange} />
+        {/* != null guards: older snapshots may not have every comparison field. */}
+        <Stat label="Posts published" value={d.totals.posts} hint={`${d.totals.postsPrev} in previous ${d.periodDays} days`} />
+        <Stat
+          label="Reach"
+          value={formatNumber(d.totals.reach, { compact: true })}
+          delta={d.totals.reachChange != null ? { value: d.totals.reachChange } : null}
+          hint={d.totals.reachChange != null ? "vs previous period" : undefined}
+          tip={FORMULAS.reach}
+        />
+        <Stat
+          label="Engagement rate"
+          value={formatPercent(d.totals.engagementRate)}
+          delta={d.totals.engagementRateChange != null ? { value: d.totals.engagementRateChange, unit: "pts" } : null}
+          hint={d.totals.engagementRateChange != null ? "vs previous period" : "Engagements ÷ reach"}
+          tip={FORMULAS.engagementRate}
+        />
+        <Stat
+          label="Follower change"
+          value={d.totals.followerChange == null ? "—" : `${d.totals.followerChange >= 0 ? "+" : ""}${formatNumber(d.totals.followerChange)}`}
+          hint={d.totals.followerChange == null ? "Not reported" : `Over ${d.periodDays} days`}
+          tip={FORMULAS.followerChange}
+        />
       </div>
 
       {d.trend.length > 1 && (
         <Card className="mb-6 break-inside-avoid">
-          <CardHeader title="Trend" />
+          <CardHeader title="Performance trend" description="Daily totals across the accounts in this report." />
           <CardBody>
-            <TrendChart data={d.trend} height={220} />
+            <TrendChart data={d.trend} metrics={(["reach", "impressions", "engagements", "followers"] as const).filter((m) => d.trend.some((t) => (t[m] ?? 0) > 0))} height={220} />
           </CardBody>
         </Card>
       )}
 
-      <div className="mb-6 grid gap-6 md:grid-cols-2">
+      <div className="mb-6 grid gap-6 md:grid-cols-2 print:grid-cols-2">
         <Card className="break-inside-avoid">
           <CardHeader title="Engagement rate by format" />
           <CardBody>
@@ -95,25 +117,43 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         </Card>
       </div>
 
-      <Card className="mb-6 break-inside-avoid">
+      <Card className="mb-6 break-inside-avoid overflow-hidden">
         <CardHeader title="Top posts by reach" />
-        <ul className="divide-y divide-border border-t border-border">
-          {d.topPosts.map((p, i) => (
-            <li key={i} className="flex items-center gap-3 px-5 py-3 text-sm">
-              <span className="w-5 text-muted tabular">{i + 1}</span>
-              <PlatformIcon platform={p.platform} size="sm" />
-              <span className="min-w-0 flex-1 truncate">{p.caption}</span>
-              <span className="hidden text-xs text-muted sm:inline">
-                {FORMAT_LABELS[p.format as Format] ?? p.format} · {formatDate(p.publishedAt, tz)}
-              </span>
-              <span className="w-16 text-right tabular">{formatNumber(p.reach, { compact: true })}</span>
-              <span className="w-14 text-right text-muted tabular">{formatPercent(p.engagementRate)}</span>
-            </li>
-          ))}
-        </ul>
+        <Table className="[&_tbody_tr:last-child_td]:border-b-0">
+          <thead>
+            <tr>
+              <Th className="w-10 max-sm:hidden">#</Th>
+              <Th className="max-sm:pl-5">Post</Th>
+              <Th className="text-right max-sm:px-2">Reach</Th>
+              <Th className="text-right max-sm:px-2 max-sm:last:pr-4">Eng. rate</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.topPosts.map((p, i) => (
+              <tr key={i}>
+                <Td className="text-muted tabular max-sm:hidden">{i + 1}</Td>
+                <Td className="max-sm:pl-5 max-sm:pr-2">
+                  <div className="flex items-start gap-2.5">
+                    <PlatformIcon platform={p.platform} size="sm" className="mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-fg print:line-clamp-none">{p.caption}</p>
+                      <p className="text-xs text-muted">
+                        <span className="tabular sm:hidden print:hidden">#{i + 1} · </span>
+                        {FORMAT_LABELS[p.format as Format] ?? p.format} · <span className="whitespace-nowrap">{formatDate(p.publishedAt, tz)}</span>
+                      </p>
+                    </div>
+                  </div>
+                </Td>
+                <Td className="text-right text-fg tabular whitespace-nowrap max-sm:px-2">{formatNumber(p.reach, { compact: true })}</Td>
+                <Td className="text-right tabular whitespace-nowrap max-sm:px-2 max-sm:last:pr-4">{formatPercent(p.engagementRate)}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       </Card>
 
-      <div className="mb-6 grid gap-6 md:grid-cols-2">
+      {/* Two columns only when there is a second card, so Action plan progress never sits alone at half width. */}
+      <div className={cn("mb-6 grid gap-6", d.revenue && "md:grid-cols-2 print:grid-cols-2")}>
         <Card className="break-inside-avoid">
           <CardHeader title="Action plan progress" description={`${d.recommendations.completed} completed this period · ${d.recommendations.open} open`} />
           <CardBody>
@@ -121,7 +161,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
               <ul className="space-y-1.5 text-sm">
                 {d.recommendations.items.map((r) => (
                   <li key={r.title} className="flex justify-between gap-3">
-                    <span className="truncate">{r.title}</span>
+                    <span className="truncate print:whitespace-normal">{r.title}</span>
                     <span className="text-xs text-muted">{r.status === "completed" ? "Done" : "In progress"}</span>
                   </li>
                 ))}
@@ -148,7 +188,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         <p>
           Sources: {d.hasDemo ? "demo data and " : ""}platform-reported metrics{d.lastSync ? `, last synced ${formatDateTime(d.lastSync, tz)}` : ""}. Engagement rate = {FORMULAS.engagementRate}. Missing metrics are shown as “—” and never estimated.
         </p>
-        <p className="mt-1">Generated with {BRAND.name}. Accounts: {d.accounts.map((a) => `${getPlatform(a.platform).name} (${a.name})`).join(", ")}.</p>
+        <p className="mt-1">Generated with {BRAND.name}. Accounts: {d.accounts.map((a) => `${getPlatform(a.platform).name} · ${a.name}`).join(", ")}.</p>
       </footer>
     </div>
   );

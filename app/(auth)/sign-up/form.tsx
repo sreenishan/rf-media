@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useAction } from "@/components/use-action";
 import { signUp } from "../actions";
 
@@ -22,17 +24,19 @@ export function SignUpForm({ next }: { next?: string }) {
       <Field label="Full name" htmlFor="name" error={fieldErrors.name}>
         <Input id="name" name="name" autoComplete="name" required autoFocus aria-invalid={!!fieldErrors.name} />
       </Field>
-      <Field label="Work email" htmlFor="email" error={fieldErrors.email}>
+      <Field label="Email" htmlFor="email" error={fieldErrors.email}>
         <Input id="email" name="email" type="email" autoComplete="email" required aria-invalid={!!fieldErrors.email} />
       </Field>
       <Field label="Password" htmlFor="password" error={fieldErrors.password} hint="At least 10 characters, with a letter and a number.">
-        <Input id="password" name="password" type="password" autoComplete="new-password" required aria-invalid={!!fieldErrors.password} />
+        <PasswordInput id="password" name="password" autoComplete="new-password" required aria-invalid={!!fieldErrors.password} />
       </Field>
       <label className="flex items-start gap-2.5 text-[13px] text-fg-2">
         <input
           type="checkbox"
           checked={accept}
           onChange={(e) => setAccept(e.target.checked)}
+          aria-invalid={!!fieldErrors.acceptTerms}
+          aria-describedby={fieldErrors.acceptTerms ? "terms-error" : undefined}
           className="mt-0.5 size-4 rounded border-border-strong accent-[var(--color-primary)]"
         />
         <span>
@@ -47,9 +51,14 @@ export function SignUpForm({ next }: { next?: string }) {
           .
         </span>
       </label>
-      {fieldErrors.acceptTerms && <p className="text-xs text-danger">{fieldErrors.acceptTerms[0]}</p>}
+      {fieldErrors.acceptTerms && (
+        <p id="terms-error" role="alert" className="text-xs text-danger">
+          {fieldErrors.acceptTerms[0]}
+        </p>
+      )}
       {error && !Object.keys(fieldErrors).length && (
-        <p role="alert" className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
+        <p role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           {error}
         </p>
       )}

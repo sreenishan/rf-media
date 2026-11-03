@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { NavLink as Link } from "@/components/nav-progress";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-/** URL-driven date range switch (7/30/90 days). Keeps other query params. */
-export function RangeLinks({ current, options = [7, 30, 90] }: { current: number; options?: number[] }) {
+/** URL-driven date range switch (7/30/90 days). Keeps other query params. Use size="sm" inside card headers. */
+export function RangeLinks({ current, options = [7, 30, 90], size = "md" }: { current: number; options?: number[]; size?: "md" | "sm" }) {
   const pathname = usePathname();
   const params = useSearchParams();
   return (
@@ -19,7 +19,8 @@ export function RangeLinks({ current, options = [7, 30, 90] }: { current: number
             href={`${pathname}?${next.toString()}`}
             aria-current={d === current ? "true" : undefined}
             className={cn(
-              "inline-flex h-7 items-center rounded-md px-3 text-[13px] font-medium transition-colors",
+              "inline-flex items-center rounded-md font-medium whitespace-nowrap transition-colors",
+              size === "sm" ? "h-[26px] px-2.5 text-xs" : "h-[30px] px-3 text-[13px]",
               d === current ? "bg-surface text-fg shadow-[var(--shadow-card)]" : "text-muted hover:text-fg",
             )}
           >

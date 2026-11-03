@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { CheckCircle2, Circle, Mail, Keyboard, Plug, ChartLine, Send, IndianRupee } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, Circle, Mail, Keyboard, Plug, ChartLine, Send, IndianRupee } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { BRAND } from "@/lib/brand";
-import { PageHeader, Kbd } from "@/components/ui/misc";
+import { cn } from "@/lib/utils";
+import { PageHeader, Kbd, Progress } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
 
@@ -62,31 +63,53 @@ export default async function HelpPage() {
     { done: !!brand?.audienceDescription, label: "Complete your brand profile", href: "/app/brand" },
     { done: accounts > 0, label: "Connect a social account", href: "/app/accounts" },
     { done: audits > 0, label: "Run your first account audit", href: "/app/audit" },
-    { done: drafts > 0, label: "Create a post in the AI studio", href: "/app/studio" },
+    { done: drafts > 0, label: "Create your first post", href: "/app/studio" },
     { done: scheduled > 0, label: "Schedule or publish a post", href: "/app/calendar" },
   ];
   const completed = steps.filter((s) => s.done).length;
+  const allDone = completed === steps.length;
+  const next = steps.find((s) => !s.done);
+
+  const stepList = (
+    // Finished checklists stay visible but compact (two columns) so the card fills its row without dominating it.
+    <ol className={cn("space-y-1", allDone && "grid gap-1 space-y-0 sm:grid-cols-2")}>
+      {steps.map((s) => (
+        <li key={s.label}>
+          <Link
+            href={s.href}
+            className={cn("flex items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-subtle", s === next && "bg-subtle")}
+          >
+            {s.done ? <CheckCircle2 className="size-4 shrink-0 text-success" aria-label="Done" /> : <Circle className="size-4 shrink-0 text-faint" aria-hidden />}
+            <span className={s.done ? "text-muted" : "font-medium text-fg"}>{s.label}</span>
+            {s === next && <ArrowRight className="ml-auto size-3.5 shrink-0 text-faint" aria-hidden />}
+          </Link>
+        </li>
+      ))}
+    </ol>
+  );
 
   return (
     <>
       <PageHeader title="Help & support" description="Get set up, understand how the numbers work, or reach our team." />
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader title="Getting started" description={`${completed} of ${steps.length} steps complete`} />
+          <CardHeader
+            title={allDone ? "Setup complete" : "Getting started"}
+            description={allDone ? `All ${steps.length} getting-started steps are done.` : `${completed} of ${steps.length} steps complete`}
+          />
           <CardBody>
-            <ol className="space-y-1">
-              {steps.map((s) => (
-                <li key={s.label}>
-                  <Link href={s.href} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-subtle">
-                    {s.done ? <CheckCircle2 className="size-4 text-success" /> : <Circle className="size-4 text-faint" />}
-                    <span className={s.done ? "text-muted line-through" : "font-medium text-fg"}>{s.label}</span>
-                  </Link>
-                </li>
-              ))}
-            </ol>
+            <Progress
+              value={(completed / steps.length) * 100}
+              tone={allDone ? "success" : "primary"}
+              label="Getting started progress"
+              valueText={`${completed} of ${steps.length} steps complete`}
+              className="mb-4"
+            />
+            {stepList}
           </CardBody>
         </Card>
-        <div className="space-y-6">
+        {/* flex gap, not space-y: the hidden shortcut card would otherwise leave a stray margin on phones. */}
+        <div className="flex flex-col gap-6">
           <Card>
             <CardHeader title="Contact support" />
             <CardBody className="space-y-3">
@@ -96,8 +119,8 @@ export default async function HelpPage() {
               </ButtonLink>
             </CardBody>
           </Card>
-          <Card>
-            <CardHeader title="Keyboard shortcut" action={<Keyboard className="size-4 text-faint" />} />
+          <Card className="hidden md:block">
+            <CardHeader title="Keyboard shortcut" action={<Keyboard className="size-4 text-faint" aria-hidden />} />
             <CardBody>
               <p className="text-sm text-muted">
                 Press <Kbd>Ctrl</Kbd> <Kbd>K</Kbd> (or <Kbd>⌘</Kbd> <Kbd>K</Kbd> on Mac) anywhere to search pages, posts, campaigns and leads.
@@ -108,18 +131,18 @@ export default async function HelpPage() {
       </div>
 
       <h2 className="mt-10 mb-4 text-[15px] font-semibold">Guides</h2>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
         {GUIDES.map((g) => (
           <Card key={g.title}>
-            <details className="group p-5">
-              <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl p-5 transition-colors group-open:rounded-b-none hover:bg-subtle/60 md:min-h-20 [&::-webkit-details-marker]:hidden">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
                   <g.icon className="size-4" />
                 </span>
                 <span className="flex-1 text-sm font-semibold">{g.title}</span>
-                <span className="text-xs text-muted group-open:hidden">Read</span>
+                <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
               </summary>
-              <div className="mt-4 space-y-2.5">
+              <div className="space-y-2.5 px-5 pb-5 sm:pl-16">
                 {g.body.map((p) => (
                   <p key={p} className="text-sm leading-relaxed text-fg-2">
                     {p}

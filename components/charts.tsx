@@ -1,40 +1,63 @@
 "use client";
 
 import * as React from "react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
+import dynamic from "next/dynamic";
 import { Table2, LineChart } from "lucide-react";
 import { Segmented } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Select } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { cn, formatNumber, formatPercent } from "@/lib/utils";
 
 const PRIMARY = "#4f46e5";
-const AXIS = "#9a9aa2";
-const GRID = "#efefec";
 
-type TrendPoint = { date: string; reach: number; engagements: number; followers: number };
-type TrendMetric = "reach" | "engagements" | "followers";
-const METRIC_LABEL: Record<TrendMetric, string> = { reach: "Reach", engagements: "Engagements", followers: "Followers" };
+// Recharts is large; load it in its own chunk after the page is interactive.
+const TrendArea = dynamic(() => import("@/components/trend-area").then((m) => m.TrendArea), {
+  ssr: false,
+  loading: () => <div className="h-full w-full animate-pulse rounded-lg bg-subtle" />,
+});
+
+type TrendPoint = { date: string; reach: number; impressions?: number; engagements: number; followers: number };
+export type TrendMetric = "reach" | "impressions" | "engagements" | "followers";
+const METRIC_LABEL: Record<TrendMetric, string> = { reach: "Reach", impressions: "Impressions", engagements: "Engagements", followers: "Followers" };
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Single-series trend with a metric switch (one y-axis — measures of different scale are never overlaid). */
-export function TrendChart({ data, height = 240, metrics = ["reach", "engagements", "followers"] }: { data: TrendPoint[]; height?: number; metrics?: TrendMetric[] }) {
+export function TrendChart({ data, height = 240, metrics: metricsProp }: { data: TrendPoint[]; height?: number; metrics?: readonly TrendMetric[] }) {
+  const metrics = metricsProp?.length ? metricsProp : (["reach", "engagements", "followers"] as const);
   const [metric, setMetric] = React.useState<TrendMetric>(metrics[0]!);
   const [table, setTable] = React.useState(false);
-  const values = data.map((d) => d[metric]);
+  const values = data.map((d) => d[metric] ?? 0);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const domain: [number, number] = metric === "followers" ? [Math.floor(min * 0.995), Math.ceil(max * 1.005)] : [0, "auto" as unknown as number];
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <Segmented value={metric} onChange={setMetric} options={metrics.map((m) => ({ value: m, label: METRIC_LABEL[m] }))} />
+      <div className="mb-3 flex items-center gap-2 print:hidden">
+        {/* Phones get a compact select so every metric is visible; the segmented switch scrolls inside the card if it ever runs out of room. */}
+        <Select
+          aria-label="Chart metric"
+          value={metric}
+          onChange={(e) => setMetric(e.target.value as TrendMetric)}
+          className="h-9 w-auto min-w-36 text-[13px] sm:hidden"
+        >
+          {metrics.map((m) => (
+            <option key={m} value={m}>
+              {METRIC_LABEL[m]}
+            </option>
+          ))}
+        </Select>
+        <div className="-m-1 hidden min-w-0 flex-1 overflow-x-auto overflow-y-hidden p-1 scrollbar-thin sm:block">
+          <Segmented label="Chart metric" value={metric} onChange={setMetric} options={metrics.map((m) => ({ value: m, label: METRIC_LABEL[m] }))} />
+        </div>
         <Tooltip content={table ? "Show chart" : "Show as table"}>
-          <button type="button" onClick={() => setTable((t) => !t)} className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg" aria-label={table ? "Show chart" : "Show as table"}>
-            {table ? <LineChart className="size-4" /> : <Table2 className="size-4" />}
-          </button>
+          <Button variant="ghost" size="icon" onClick={() => setTable((t) => !t)} className="ml-auto shrink-0 text-muted" aria-label={table ? "Show chart" : "Show as table"}>
+            {table ? <LineChart /> : <Table2 />}
+          </Button>
         </Tooltip>
       </div>
+      <p className="mb-2 hidden text-xs text-muted print:block">{METRIC_LABEL[metric]} per day</p>
       {table ? (
         <div className="max-h-[260px] overflow-y-auto rounded-lg border border-border scrollbar-thin">
           <table className="w-full text-xs">
@@ -56,34 +79,7 @@ export function TrendChart({ data, height = 240, metrics = ["reach", "engagement
         </div>
       ) : (
         <div style={{ height }} role="img" aria-label={`${METRIC_LABEL[metric]} per day`}>
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={PRIMARY} stopOpacity={0.16} />
-                  <stop offset="100%" stopColor={PRIMARY} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid vertical={false} stroke={GRID} />
-              <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: AXIS, fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
-              <YAxis domain={domain} tickFormatter={(v) => formatNumber(v, { compact: true })} tick={{ fill: AXIS, fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
-              <RTooltip
-                cursor={{ stroke: "#d4d4cf", strokeWidth: 1 }}
-                content={({ active, payload, label }) =>
-                  active && payload?.length ? (
-                    <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-[var(--shadow-pop)]">
-                      <p className="text-muted">{shortDate(String(label))}</p>
-                      <p className="mt-0.5 flex items-center gap-1.5 font-medium text-fg tabular">
-                        <span className="size-2 rounded-full" style={{ background: PRIMARY }} />
-                        {METRIC_LABEL[metric]}: {formatNumber(Number(payload[0]!.value))}
-                      </p>
-                    </div>
-                  ) : null
-                }
-              />
-              <Area type="monotone" dataKey={metric} stroke={PRIMARY} strokeWidth={2} fill="url(#trendFill)" activeDot={{ r: 4, stroke: "#fff", strokeWidth: 2 }} />
-            </AreaChart>
-          </ResponsiveContainer>
+          <TrendArea data={data} metric={metric} metricLabel={METRIC_LABEL[metric]} domain={domain} />
         </div>
       )}
     </div>
@@ -161,6 +157,8 @@ export function Heatmap({
 }) {
   const color = (idx: number) => RAMP[Math.max(0, Math.min(RAMP.length - 1, Math.round(((idx - 0.5) / 1.1) * (RAMP.length - 1))))]!;
   const order = [0, 1, 2, 3, 4, 5, 6]; // windows in display order (morning → night, then late night)
+  // Tapped/focused cell, echoed in a caption so touch and screen-reader users get the tooltip text too.
+  const [selected, setSelected] = React.useState<string | null>(null);
   return (
     <div className="overflow-x-auto scrollbar-thin">
       <table className="w-full min-w-[560px] border-separate border-spacing-[3px] text-xs" aria-label={`${metricLabel} by weekday and time`}>
@@ -183,11 +181,14 @@ export function Heatmap({
                 const thin = !c || c.samples < minSamples || c.index === null;
                 const hi = highlight.some((h) => h.day === d && h.window === w);
                 const text = !c || c.index === null ? "No posts" : `${c.index.toFixed(2)}× typical · ${c.samples} post${c.samples === 1 ? "" : "s"}${c.samples < minSamples ? " (too few to recommend)" : ""}`;
+                const full = `${days[d]} ${windows[w]!.label}: ${text}`;
                 return (
                   <td key={w} className="p-0">
-                    <Tooltip content={`${days[d]} ${windows[w]!.label}: ${text}`}>
+                    <Tooltip content={full}>
                       <div
                         tabIndex={0}
+                        onFocus={() => setSelected(full)}
+                        onClick={() => setSelected(full)}
                         className={cn(
                           "flex h-9 items-center justify-center rounded-md text-[11px] tabular outline-offset-1",
                           hi && "ring-2 ring-fg ring-offset-1 ring-offset-surface",
@@ -209,7 +210,10 @@ export function Heatmap({
           ))}
         </tbody>
       </table>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+      <p className="mt-2 min-h-4 text-xs text-fg-2" aria-live="polite">
+        {selected}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
         <span className="flex items-center gap-1.5">
           Below typical
           <span className="flex">

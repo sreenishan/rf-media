@@ -6,8 +6,9 @@ import { getEntitlements, usageThisMonth, aiLimit } from "@/lib/billing/entitlem
 import { razorpayConfigured } from "@/lib/billing/razorpay";
 import { PLAN_LIST } from "@/lib/billing/plans";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { PageHeader, Progress, EmptyState, Table, Th, Td } from "@/components/ui/misc";
+import { PageHeader, Progress, EmptyState, Notice, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
+import { ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PlanPicker, CancelResume } from "./client";
 
@@ -49,24 +50,17 @@ export default async function BillingPage() {
       <PageHeader title="Billing & usage" description="Your plan, what you've used this month, and receipts." />
 
       {ent.status === "past_due" && (
-        <div className="mb-5 flex items-start gap-3 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <p>
-            <span className="font-medium">Your last payment failed.</span>{" "}
-            {ent.inGrace ? `You have until ${formatDate(sub?.graceUntil)} to update your payment method before publishing pauses.` : "Creating and publishing are paused until billing is updated."}
-          </p>
-        </div>
+        <Notice tone="warning" icon={AlertTriangle} role="alert" title="Your last payment failed.">
+          {ent.inGrace ? `You have until ${formatDate(sub?.graceUntil)} to update your payment method before publishing pauses.` : "Creating and publishing are paused until billing is updated."}
+        </Notice>
       )}
       {mode === "simulated" && (
-        <div className="mb-5 flex items-start gap-3 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
-          <FlaskConical className="mt-0.5 size-4 shrink-0" />
-          <p>
-            <span className="font-medium">Development billing.</span> No payment provider is configured, so plan changes are simulated and no money is charged.
-          </p>
-        </div>
+        <Notice tone="warning" icon={FlaskConical} title="Development billing.">
+          No payment provider is configured, so plan changes are simulated and no money is charged.
+        </Notice>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-1">
           <CardHeader title="Current plan" />
           <CardBody className="space-y-4">
@@ -103,7 +97,19 @@ export default async function BillingPage() {
             </dl>
             {ent.cancelAtPeriodEnd && <p className="rounded-lg bg-subtle px-3 py-2 text-xs text-muted">Your plan is set to cancel at the end of the period. Data stays available read-only afterwards.</p>}
             {ent.readOnly && <p className="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">Your plan is inactive. You can view everything, but creating and scheduling are paused.</p>}
-            {canManage && sub && sub.status !== "canceled" && <CancelResume cancelAtPeriodEnd={ent.cancelAtPeriodEnd} trialing={ent.status === "trialing"} />}
+            {ent.status === "trialing" && !ent.readOnly && canManage && (
+              <div className="space-y-3">
+                <p className="text-[13px] text-muted">Choose a plan before your trial ends to keep creating and scheduling.</p>
+                <ButtonLink href="#plans" variant="secondary" className="w-full">
+                  Compare plans
+                </ButtonLink>
+              </div>
+            )}
+            {canManage && sub && sub.status !== "canceled" && (
+              <div className="border-t border-border pt-3">
+                <CancelResume cancelAtPeriodEnd={ent.cancelAtPeriodEnd} trialing={ent.status === "trialing"} />
+              </div>
+            )}
           </CardBody>
         </Card>
 
@@ -129,12 +135,13 @@ export default async function BillingPage() {
         </Card>
       </div>
 
-      <section className="mt-8">
+      <section id="plans" className="mt-8 scroll-mt-20">
         <h2 className="mb-1 text-[15px] font-semibold">Plans</h2>
         <p className="mb-4 text-sm text-muted">Prices in INR, excluding applicable taxes. Prices are introductory and may change with notice.</p>
         <PlanPicker
           plans={PLAN_LIST}
           currentPlanId={ent.status === "trialing" || ent.status === "none" ? null : ent.plan.id}
+          trialPlanId={ent.status === "trialing" ? ent.plan.id : null}
           currentInterval={(sub?.interval as "monthly" | "annual") ?? "monthly"}
           canManage={canManage}
           mode={mode}

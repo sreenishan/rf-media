@@ -15,12 +15,12 @@ export default async function VerifyEmailPage({ searchParams }: { searchParams: 
         {ok ? <CheckCircle2 className="size-5" /> : <XCircle className="size-5" />}
       </div>
       <h1 className="text-xl font-semibold">{ok ? "Email verified" : "This link didn't work"}</h1>
-      <p className="mt-2 text-sm text-muted">
+      <p className="mx-auto mt-2 max-w-sm text-sm text-pretty text-muted">
         {ok
           ? "Thanks for confirming your email address."
           : "The verification link is invalid, already used, or expired. You can request a new one from the banner inside the app."}
       </p>
-      <ButtonLink href="/app" className="mt-6">
+      <ButtonLink href="/app" size="lg" className="mt-6 w-full">
         Continue to app
       </ButtonLink>
     </div>

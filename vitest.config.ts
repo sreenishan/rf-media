@@ -8,10 +8,14 @@ export default defineConfig({
     globalSetup: ["tests/global-setup.ts"],
     fileParallelism: false,
     env: {
-      DATABASE_URL: "file:./test.db",
+      // Set TEST_DATABASE_URL + TEST_PRISMA_SCHEMA to run the suite against PostgreSQL (CI does).
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? "file:./test.db",
       ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
       APP_ENV: "local",
       APP_URL: "http://localhost:3000",
+      FEATURE_PUBLISHING_PLATFORMS: "linkedin",
+      LINKEDIN_CLIENT_ID: "test-client",
+      LINKEDIN_CLIENT_SECRET: "test-secret",
     },
   },
   resolve: {

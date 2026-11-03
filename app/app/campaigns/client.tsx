@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, MoreHorizontal, Pencil, Plus, Link2, Trash2, Eye } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, MoreHorizontal, Pencil, Plus, Link2, Trash2, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger, ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
@@ -18,6 +18,66 @@ type CampaignForm = { id?: string; name: string; objective: string; description:
 const OBJECTIVES = ["awareness", "engagement", "leads", "sales", "retention"];
 const STATUSES = ["planned", "active", "completed", "archived"];
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+const CAMPAIGN_DESCRIPTION = "Campaigns group posts, tracked links and leads so you can compare results.";
+
+/** Shared by both edit entry points (detail page and row menu) so they show the same fields and errors. */
+function CampaignFields({
+  form,
+  setForm,
+  fieldErrors,
+  isNew,
+  idPrefix,
+}: {
+  form: CampaignForm;
+  setForm: (f: CampaignForm) => void;
+  fieldErrors: Record<string, string[] | undefined>;
+  isNew: boolean;
+  idPrefix: string;
+}) {
+  // A new campaign can't start archived: it would vanish from the default list straight away.
+  const statuses = isNew ? STATUSES.filter((s) => s !== "archived") : STATUSES;
+  return (
+    <div className="space-y-4">
+      <Field label="Name" htmlFor={`${idPrefix}-name`} error={fieldErrors.name}>
+        <Input id={`${idPrefix}-name`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Diwali offer 2026" autoFocus />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Objective" htmlFor={`${idPrefix}-obj`}>
+          <Select id={`${idPrefix}-obj`} value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })}>
+            {OBJECTIVES.map((o) => (
+              <option key={o} value={o}>
+                {cap(o)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Status" htmlFor={`${idPrefix}-status`}>
+          <Select id={`${idPrefix}-status`} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+            {statuses.map((o) => (
+              <option key={o} value={o}>
+                {cap(o)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Start date" htmlFor={`${idPrefix}-start`} optional error={fieldErrors.startDate}>
+          <Input id={`${idPrefix}-start`} type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+        </Field>
+        <Field label="End date" htmlFor={`${idPrefix}-end`} optional error={fieldErrors.endDate}>
+          <Input id={`${idPrefix}-end`} type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Description" htmlFor={`${idPrefix}-desc`} optional>
+        <Textarea
+          id={`${idPrefix}-desc`}
+          value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })}
+          placeholder="What's the offer, who's it for, and what does success look like?"
+        />
+      </Field>
+    </div>
+  );
+}
 
 export function CampaignDialog({ campaign, trigger }: { campaign?: CampaignForm; trigger?: React.ReactNode }) {
   const [open, setOpen] = React.useState(false);
@@ -47,7 +107,7 @@ export function CampaignDialog({ campaign, trigger }: { campaign?: CampaignForm;
       </DialogTrigger>
       <DialogContent
         title={campaign ? "Edit campaign" : "New campaign"}
-        description="Campaigns group posts, tracked links and leads so you can compare results."
+        description={CAMPAIGN_DESCRIPTION}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)}>
@@ -62,40 +122,7 @@ export function CampaignDialog({ campaign, trigger }: { campaign?: CampaignForm;
           </>
         }
       >
-        <div className="space-y-4">
-          <Field label="Name" htmlFor="c-name" error={fieldErrors.name}>
-            <Input id="c-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Diwali offer 2026" autoFocus />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Objective" htmlFor="c-obj">
-              <Select id="c-obj" value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })}>
-                {OBJECTIVES.map((o) => (
-                  <option key={o} value={o}>
-                    {cap(o)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Status" htmlFor="c-status">
-              <Select id="c-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                {STATUSES.map((o) => (
-                  <option key={o} value={o}>
-                    {cap(o)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Start date" htmlFor="c-start" optional error={fieldErrors.startDate}>
-              <Input id="c-start" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
-            </Field>
-            <Field label="End date" htmlFor="c-end" optional error={fieldErrors.endDate}>
-              <Input id="c-end" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
-            </Field>
-          </div>
-          <Field label="Description" htmlFor="c-desc" optional>
-            <Textarea id="c-desc" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="What's the offer, who's it for, and what does success look like?" />
-          </Field>
-        </div>
+        <CampaignFields form={form} setForm={setForm} fieldErrors={fieldErrors} isNew={!campaign} idPrefix="c" />
       </DialogContent>
     </Dialog>
   );
@@ -126,7 +153,7 @@ export function CampaignRowActions({ campaign }: { campaign: CampaignForm & { id
             </MenuItem>
           ) : (
             <MenuItem onSelect={() => status.run({ id: campaign.id, status: "planned" })}>
-              <Archive /> Restore
+              <ArchiveRestore /> Restore
             </MenuItem>
           )}
         </MenuContent>
@@ -143,6 +170,7 @@ function ControlledCampaignDialog({ campaign, onClose }: { campaign: CampaignFor
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         title="Edit campaign"
+        description={CAMPAIGN_DESCRIPTION}
         footer={
           <>
             <Button variant="secondary" onClick={onClose}>
@@ -154,22 +182,7 @@ function ControlledCampaignDialog({ campaign, onClose }: { campaign: CampaignFor
           </>
         }
       >
-        <div className="space-y-4">
-          <Field label="Name" htmlFor="ce-name" error={fieldErrors.name}>
-            <Input id="ce-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Start date" htmlFor="ce-start" optional>
-              <Input id="ce-start" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
-            </Field>
-            <Field label="End date" htmlFor="ce-end" optional error={fieldErrors.endDate}>
-              <Input id="ce-end" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
-            </Field>
-          </div>
-          <Field label="Description" htmlFor="ce-desc" optional>
-            <Textarea id="ce-desc" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </Field>
-        </div>
+        <CampaignFields form={form} setForm={setForm} fieldErrors={fieldErrors} isNew={false} idPrefix="ce" />
       </DialogContent>
     </Dialog>
   );
@@ -195,6 +208,8 @@ export function LinkBuilderDialog({
   const [utm, setUtm] = React.useState(() => suggestUtm({ campaignName, platform }));
   const [created, setCreated] = React.useState<string | null>(null);
   const [touched, setTouched] = React.useState(false);
+  const [utmOpen, setUtmOpen] = React.useState(false);
+  const utmPanelId = React.useId();
 
   React.useEffect(() => {
     if (!touched) setUtm(suggestUtm({ campaignName, platform, placement: utm.content }));
@@ -205,6 +220,7 @@ export function LinkBuilderDialog({
     if (open) {
       setCreated(null);
       setTouched(false);
+      setUtmOpen(false);
       setLabel("");
       setDestination("");
       setCampaignId(defaultCampaignId ?? "");
@@ -223,6 +239,9 @@ export function LinkBuilderDialog({
   }
   const shortUrl = created ? `${appUrl.replace(/\/$/, "")}/l/${created}` : "";
   const utmErr = fieldErrors as Record<string, string[] | undefined>;
+  // Never hide validation errors: zod reports nested utm errors under the top-level "utm" key.
+  const utmVisible = utmOpen || Object.keys(fieldErrors).some((k) => k === "utm" || k.startsWith("utm."));
+  const utmSummary = [utm.source, utm.medium, utm.campaign, utm.content, utm.term].filter(Boolean).join(" / ");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -255,7 +274,7 @@ export function LinkBuilderDialog({
             <div>
               <p className="mb-1.5 text-[13px] font-medium">Short link</p>
               <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-lg border border-border bg-subtle px-3 py-2 text-sm">{shortUrl}</code>
+                <code className="h-8 min-w-0 flex-1 truncate rounded-lg border border-border bg-subtle px-3 py-0 text-sm leading-[30px]">{shortUrl}</code>
                 <CopyButton value={shortUrl} />
               </div>
             </div>
@@ -269,9 +288,12 @@ export function LinkBuilderDialog({
           </div>
         ) : (
           <div className="space-y-4">
+            <Field label="Destination URL" htmlFor="l-dest" error={fieldErrors.destinationUrl}>
+              <Input id="l-dest" type="url" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="https://yourwebsite.com/offer" autoFocus />
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Label" htmlFor="l-label" error={fieldErrors.label}>
-                <Input id="l-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Instagram bio" autoFocus />
+                <Input id="l-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Instagram bio" />
               </Field>
               <Field label="Campaign" htmlFor="l-campaign" optional>
                 <Select id="l-campaign" value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
@@ -284,10 +306,7 @@ export function LinkBuilderDialog({
                 </Select>
               </Field>
             </div>
-            <Field label="Destination URL" htmlFor="l-dest" error={fieldErrors.destinationUrl}>
-              <Input id="l-dest" type="url" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="https://yourwebsite.com/offer" />
-            </Field>
-            <Field label="Where will you share it?" htmlFor="l-platform" tip="Sets sensible UTM source and medium values. You can still edit them below.">
+            <Field label="Where will you share it?" htmlFor="l-platform" tip="Sets sensible UTM source and medium values. You can fine-tune them under UTM parameters.">
               <Select id="l-platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
                 {platformList.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -298,24 +317,44 @@ export function LinkBuilderDialog({
                 <option value="whatsapp">WhatsApp</option>
               </Select>
             </Field>
-            <fieldset className="rounded-lg border border-border p-4">
-              <legend className="px-1 text-[13px] font-medium">UTM parameters</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(["source", "medium", "campaign", "content", "term"] as const).map((k) => (
-                  <Field key={k} label={`utm_${k}`} htmlFor={`utm-${k}`} optional={k === "content" || k === "term"} error={utmErr[`utm.${k}`] ?? (fieldErrors.utm && !utm[k] && k !== "content" && k !== "term" ? "Required" : undefined)}>
-                    <Input
-                      id={`utm-${k}`}
-                      value={utm[k] ?? ""}
-                      onChange={(e) => {
-                        setTouched(true);
-                        setUtm({ ...utm, [k]: e.target.value });
-                      }}
-                      placeholder={k === "content" ? "e.g. bio_link" : ""}
-                    />
-                  </Field>
-                ))}
-              </div>
-            </fieldset>
+            <div className="rounded-lg border border-border">
+              <button
+                type="button"
+                aria-expanded={utmVisible}
+                aria-controls={utmPanelId}
+                onClick={() => setUtmOpen((o) => !o)}
+                className="flex w-full items-center gap-2 rounded-lg px-4 py-2.5 text-left focus-visible:outline-offset-[-2px]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-medium text-fg">UTM parameters</span>
+                  {!utmVisible && utmSummary && (
+                    <span className="block truncate text-xs text-muted">
+                      {touched ? "Custom" : "Auto-filled"}: {utmSummary}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown className={`size-4 shrink-0 text-muted transition-transform motion-reduce:transition-none ${utmVisible ? "rotate-180" : ""}`} />
+              </button>
+              <fieldset id={utmPanelId} hidden={!utmVisible} className="border-t border-border px-4 pt-3 pb-4">
+                <legend className="sr-only">UTM parameters</legend>
+                <p className="mb-3 text-xs text-muted">Tags that tell your web analytics where a visit came from. We fill them in from the platform and campaign.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(["source", "medium", "campaign", "content", "term"] as const).map((k) => (
+                    <Field key={k} label={`utm_${k}`} htmlFor={`utm-${k}`} optional={k === "content" || k === "term"} error={utmErr[`utm.${k}`] ?? (fieldErrors.utm && !utm[k] && k !== "content" && k !== "term" ? "Required" : undefined)}>
+                      <Input
+                        id={`utm-${k}`}
+                        value={utm[k] ?? ""}
+                        onChange={(e) => {
+                          setTouched(true);
+                          setUtm({ ...utm, [k]: e.target.value });
+                        }}
+                        placeholder={k === "content" ? "e.g. bio_link" : ""}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
             {preview && (
               <div>
                 <p className="mb-1 text-xs font-medium text-muted">Preview</p>

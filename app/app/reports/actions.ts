@@ -16,7 +16,7 @@ export type ReportData = {
   hasDemo: boolean;
   accounts: { platform: string; name: string; isDemo: boolean }[];
   totals: Awaited<ReturnType<typeof overview>>["totals"];
-  trend: { date: string; reach: number; engagements: number; followers: number }[];
+  trend: { date: string; reach: number; impressions?: number; engagements: number; followers: number }[];
   byFormat: { key: string; posts: number; engagementRate: number | null }[];
   byPillar: { key: string; posts: number; engagementRate: number | null }[];
   topPosts: { caption: string; platform: string; format: string; publishedAt: string; reach: number | null; engagementRate: number | null }[];

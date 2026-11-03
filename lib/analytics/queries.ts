@@ -61,16 +61,23 @@ export async function overview(workspaceId: string, range: Range, accountIds?: s
   const er = aggregateEngagementRate(posts);
   const erPrev = aggregateEngagementRate(prevPosts);
 
+  // Accounts whose platform reports engagements per day (e.g. LinkedIn profiles) use those totals;
+  // others use engagements summed from their posts. Never both, so nothing is double counted.
+  const dailyEngagementAccounts = new Set(cur.filter((d) => d.engagements !== null).map((d) => d.socialAccountId));
+
   // Daily trend (sum across accounts)
-  const trendMap = new Map<string, { date: string; reach: number; engagements: number; followers: number }>();
+  const trendMap = new Map<string, { date: string; reach: number; impressions: number; engagements: number; followers: number }>();
   for (const d of cur) {
     const key = d.date.toISOString().slice(0, 10);
-    const t = trendMap.get(key) ?? { date: key, reach: 0, engagements: 0, followers: 0 };
+    const t = trendMap.get(key) ?? { date: key, reach: 0, impressions: 0, engagements: 0, followers: 0 };
     t.reach += d.reach ?? 0;
+    t.impressions += d.impressions ?? 0;
     t.followers += d.followers ?? 0;
+    if (dailyEngagementAccounts.has(d.socialAccountId)) t.engagements += d.engagements ?? 0;
     trendMap.set(key, t);
   }
   for (const p of posts) {
+    if (dailyEngagementAccounts.has(p.socialAccountId)) continue;
     const key = p.publishedAt.toISOString().slice(0, 10);
     const t = trendMap.get(key);
     if (t) t.engagements += engagements(p);
@@ -89,7 +96,10 @@ export async function overview(workspaceId: string, range: Range, accountIds?: s
       postsPrev: prevPosts.length,
       reach: reachDaily || sum(posts, (p) => p.reach),
       reachChange: percentChange(reachDaily, reachPrev),
-      engagements: sum(posts, engagements),
+      engagements:
+        sum(posts.filter((p) => !dailyEngagementAccounts.has(p.socialAccountId)), engagements) +
+        sum(cur.filter((d) => dailyEngagementAccounts.has(d.socialAccountId)), (d) => d.engagements),
+      impressions: sum(cur, (d) => d.impressions) || sum(posts, (p) => p.impressions),
       engagementRate: er,
       engagementRateChange: er !== null && erPrev !== null ? er - erPrev : null,
       followerChange: followerChange(cur),
@@ -98,6 +108,8 @@ export async function overview(workspaceId: string, range: Range, accountIds?: s
       clicksChange: percentChange(clicks, clicksPrev),
     },
     trend,
+    /** Trend series that actually have data, so charts never show an all-zero line as if it were measured. */
+    trendMetrics: (["reach", "impressions", "engagements", "followers"] as const).filter((m) => trend.some((t) => t[m] > 0)),
     byFormat: groupBy(posts, (p) => p.format),
     byPillar: groupBy(posts, (p) => p.pillar?.name ?? null),
   };

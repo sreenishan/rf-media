@@ -113,7 +113,7 @@ export default function UseCasesPage() {
                 <h2 className="text-base font-semibold">{c.title}</h2>
               </div>
               <p className="mt-4 text-sm text-fg-2 italic">{c.need}</p>
-              <p className="mt-4 text-xs font-medium tracking-wide text-faint uppercase">Typical workflow</p>
+              <p className="mt-4 text-xs font-medium tracking-wide text-muted uppercase">Typical workflow</p>
               <ul className="mt-2 space-y-2">
                 {c.workflow.map((w) => (
                   <li key={w} className="flex gap-2 text-sm text-muted">

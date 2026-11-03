@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { InfoTip } from "@/components/ui/tooltip";
 
 const fieldBase =
-  "w-full rounded-lg border border-border bg-surface px-3 text-sm text-fg placeholder:text-faint shadow-[var(--shadow-card)] transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15 disabled:bg-subtle disabled:text-muted aria-invalid:border-danger aria-invalid:ring-danger/10";
+  "w-full rounded-lg border border-border bg-surface px-3 text-sm text-fg placeholder:text-faint shadow-[var(--shadow-card)] transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15 disabled:bg-subtle disabled:text-muted aria-invalid:border-danger aria-invalid:ring-danger/10 aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/15";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {
@@ -22,11 +22,8 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
     return (
       <select
         ref={ref}
-        className={cn(
-          fieldBase,
-          "h-9 appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%236b6b73%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:16px] bg-[right_0.6rem_center] bg-no-repeat pr-8",
-          className,
-        )}
+        // select-chevron is a background image; forced-colors modes drop those, so fall back to the native arrow there.
+        className={cn(fieldBase, "h-9 cursor-pointer appearance-none select-chevron pr-8 disabled:cursor-not-allowed forced-colors:appearance-auto", className)}
         {...props}
       >
         {children}
@@ -39,7 +36,13 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn("text-[13px] font-medium text-fg", className)} {...props} />;
 }
 
-/** Label + control + hint/error, with accessible wiring via `id`. */
+type ControlProps = { id?: string; "aria-describedby"?: string; "aria-invalid"?: React.AriaAttributes["aria-invalid"] };
+
+/**
+ * Label + control + hint/error, with accessible wiring via `id`.
+ * When the single child is the control `htmlFor` points at (same `id`), it gets
+ * aria-describedby (hint/error) and aria-invalid (when there is an error) unless it sets its own.
+ */
 export function Field({
   label,
   htmlFor,
@@ -60,20 +63,32 @@ export function Field({
   children: React.ReactNode;
 }) {
   const message = Array.isArray(error) ? error[0] : error;
+  const msgId = htmlFor && (message || hint) ? `${htmlFor}-msg` : undefined;
+  let control = children;
+  if (htmlFor && React.isValidElement<ControlProps>(children) && children.type !== React.Fragment && children.props.id === htmlFor) {
+    const own = children.props;
+    const describedBy = [own["aria-describedby"], msgId].filter(Boolean).join(" ") || undefined;
+    control = React.cloneElement(children, {
+      "aria-describedby": describedBy,
+      "aria-invalid": own["aria-invalid"] ?? (message ? true : undefined),
+    });
+  }
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-center gap-1.5">
         <Label htmlFor={htmlFor}>{label}</Label>
-        {optional && <span className="text-xs text-faint">Optional</span>}
+        {optional && <span className="text-xs text-muted">Optional</span>}
         {tip && <InfoTip>{tip}</InfoTip>}
       </div>
-      {children}
+      {control}
       {message ? (
-        <p className="text-xs text-danger" role="alert">
+        <p id={msgId} className="text-xs text-danger" role="alert">
           {message}
         </p>
       ) : hint ? (
-        <p className="text-xs text-muted">{hint}</p>
+        <p id={msgId} className="text-xs text-muted">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

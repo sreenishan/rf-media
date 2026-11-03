@@ -16,17 +16,21 @@ export function DialogContent({
   children,
   className,
   footer,
+  onCloseAutoFocus,
 }: {
   title: string;
   description?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
   footer?: React.ReactNode;
+  /** Runs when focus would return on close; dialogs opened without a DialogTrigger (e.g. from a MenuItem) can refocus their opener here. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-zinc-950/30 backdrop-blur-[2px] animate-fade-in" />
       <DialogPrimitive.Content
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           "fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-[var(--shadow-pop)] animate-scale-in focus:outline-none",
           className,
@@ -52,34 +56,53 @@ export function DialogContent({
   );
 }
 
-/** Confirmation for destructive or irreversible actions. */
+/**
+ * Confirmation for destructive or irreversible actions.
+ * Uncontrolled with `trigger`; or controlled with `open`/`onOpenChange` (no trigger), e.g. opened from a
+ * MenuItem's onSelect. Render a controlled ConfirmDialog next to <Menu>, never inside MenuContent.
+ */
 export function ConfirmDialog({
   trigger,
   title,
   description,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   destructive = true,
   onConfirm,
+  open: openProp,
+  onOpenChange,
+  onCloseAutoFocus,
 }: {
-  trigger: React.ReactNode;
+  trigger?: React.ReactNode;
   title: string;
   description: React.ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => Promise<unknown> | unknown;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const [openState, setOpenState] = React.useState(false);
   const [pending, setPending] = React.useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : openState;
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOpenState(next);
+    onOpenChange?.(next);
+  };
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger !== undefined && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent
         title={title}
         description={description}
+        onCloseAutoFocus={onCloseAutoFocus}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
-              Cancel
+              {cancelLabel}
             </Button>
             <Button
               variant={destructive ? "danger" : "primary"}

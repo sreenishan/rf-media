@@ -6,10 +6,11 @@ import { requireWorkspace } from "@/lib/workspace";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { parseJson } from "@/lib/json";
 import { buildUtmUrl, type UtmParams } from "@/lib/utm";
-import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import { PageHeader, EmptyState, Stat, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { UpgradeCard } from "@/components/upgrade-card";
 import { CopyButton } from "@/components/copy-button";
 import { CampaignDialog, CampaignRowActions, LinkBuilderDialog, DeleteLinkButton } from "./client";
@@ -52,7 +53,23 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             </Link>
           }
           title={selected.name}
-          description={selected.description || `Objective: ${selected.objective}`}
+          description={
+            <>
+              {selected.description}
+              {/* Spans only: PageHeader renders the description inside a <p>. */}
+              <span className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]", selected.description && "mt-2")}>
+                <Badge tone={STATUS_TONE[selected.status as keyof typeof STATUS_TONE] ?? "neutral"}>{cap(selected.status)}</Badge>
+                <span aria-hidden className="text-faint">
+                  ·
+                </span>
+                <span>Objective: {cap(selected.objective)}</span>
+                <span aria-hidden className="text-faint">
+                  ·
+                </span>
+                <span>{dateRange(selected.startDate, selected.endDate)}</span>
+              </span>
+            </>
+          }
           actions={
             <>
               <CampaignDialog campaign={serializeCampaign(selected)} />
@@ -61,16 +78,22 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           }
         />
         {!canCreate && <UpgradeCard feature="campaigns" />}
-        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Status" value={<Badge tone={STATUS_TONE[selected.status as keyof typeof STATUS_TONE] ?? "neutral"}>{cap(selected.status)}</Badge>} hint={`${formatDate(selected.startDate)} – ${formatDate(selected.endDate)}`} />
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Stat label="Link clicks" value={formatNumber(clicks)} icon={MousePointerClick} tip="Clicks on this campaign's tracked short links. Bots and repeat clicks may be included." />
           <Stat label="Leads" value={formatNumber(leads.length)} icon={Users} tip="Leads attributed to this campaign (entered manually or via a tracked link)." />
-          <Stat label="Won revenue" value={formatCurrency(revenue)} icon={IndianRupee} tip="Sum of value on leads marked Won. Entered by your team — not verified by a payment system." />
+          <div className="col-span-2 sm:col-span-1">
+            <Stat label="Won revenue" value={formatCurrency(revenue)} icon={IndianRupee} tip="Sum of value on leads marked Won. Entered by your team — not verified by a payment system." />
+          </div>
         </div>
         <Card>
           <CardHeader title="Tracked links" description="Use these short links in bios, captions and stories to measure clicks." />
           {links.length === 0 ? (
-            <EmptyState icon={Link2} title="No tracked links yet" description="Create a link with UTM parameters so clicks show up here and in your web analytics." />
+            <EmptyState
+              icon={Link2}
+              title="No tracked links yet"
+              description="Create a link with UTM parameters so clicks show up here and in your web analytics."
+              action={canCreate ? <LinkBuilderDialog campaigns={[{ id: selected.id, name: selected.name }]} defaultCampaignId={selected.id} appUrl={env.APP_URL} /> : undefined}
+            />
           ) : (
             <LinksTable links={links} appUrl={env.APP_URL} />
           )}
@@ -100,9 +123,9 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         <CardHeader
           title="Campaigns"
           action={
-            <Link href={archived ? "/app/campaigns" : "/app/campaigns?archived=1"} className="text-[13px] font-medium text-primary hover:underline">
+            <ButtonLink variant="link" size="sm" href={archived ? "/app/campaigns" : "/app/campaigns?archived=1"}>
               {archived ? "Hide archived" : "Show archived"}
-            </Link>
+            </ButtonLink>
           }
         />
         {campaigns.length === 0 ? (
@@ -113,47 +136,86 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             action={canCreate ? <CampaignDialog /> : undefined}
           />
         ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Campaign</Th>
-                <Th>Status</Th>
-                <Th>Dates</Th>
-                <Th className="text-right">Clicks</Th>
-                <Th className="text-right">Leads</Th>
-                <Th className="text-right">Won revenue</Th>
-                <Th className="w-10" />
-              </tr>
-            </thead>
-            <tbody>
-              {campaigns.map((x) => {
-                const clicks = x.trackedLinks.reduce((s, l) => s + l.clickCount, 0);
-                const revenue = x.leads.filter((l) => l.status === "won").reduce((s, l) => s + (l.valueAmount ?? 0), 0);
-                return (
-                  <tr key={x.id} className="hover:bg-subtle/50">
-                    <Td>
-                      <Link href={`/app/campaigns?c=${x.id}`} className="font-medium text-fg hover:text-primary">
-                        {x.name}
-                      </Link>
-                      <p className="text-xs text-muted">{cap(x.objective)}</p>
-                    </Td>
-                    <Td>
-                      <Badge tone={STATUS_TONE[x.status as keyof typeof STATUS_TONE] ?? "neutral"}>{cap(x.status)}</Badge>
-                    </Td>
-                    <Td className="whitespace-nowrap text-xs">
-                      {formatDate(x.startDate)} – {formatDate(x.endDate)}
-                    </Td>
-                    <Td className="text-right tabular">{formatNumber(clicks)}</Td>
-                    <Td className="text-right tabular">{formatNumber(x.leads.length)}</Td>
-                    <Td className="text-right tabular">{formatCurrency(revenue)}</Td>
-                    <Td>
-                      <CampaignRowActions campaign={serializeCampaign(x)} />
-                    </Td>
+          <>
+            <div className="hidden md:block">
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Campaign</Th>
+                    <Th>Status</Th>
+                    <Th>Dates</Th>
+                    <Th className="text-right">Clicks</Th>
+                    <Th className="text-right">Leads</Th>
+                    <Th className="text-right">Won revenue</Th>
+                    <Th className="w-10" />
                   </tr>
+                </thead>
+                <tbody>
+                  {campaigns.map((x) => {
+                    const { clicks, revenue } = campaignTotals(x);
+                    return (
+                      <tr key={x.id} className="hover:bg-subtle/50">
+                        <Td>
+                          <Link href={`/app/campaigns?c=${x.id}`} className="font-medium text-fg hover:text-primary">
+                            {x.name}
+                          </Link>
+                          <p className="text-xs text-muted">Objective: {cap(x.objective)}</p>
+                        </Td>
+                        <Td>
+                          <Badge tone={STATUS_TONE[x.status as keyof typeof STATUS_TONE] ?? "neutral"}>{cap(x.status)}</Badge>
+                        </Td>
+                        <Td className={cn("whitespace-nowrap text-xs", !x.startDate && !x.endDate && "text-muted")}>{dateRange(x.startDate, x.endDate)}</Td>
+                        <Td className="text-right tabular">{formatNumber(clicks)}</Td>
+                        <Td className="text-right tabular">{formatNumber(x.leads.length)}</Td>
+                        <Td className="text-right tabular">{formatCurrency(revenue)}</Td>
+                        <Td>
+                          <CampaignRowActions campaign={serializeCampaign(x)} />
+                        </Td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            </div>
+            {/* Phones: stacked items, so metrics and actions stay visible without a sideways scroll. */}
+            <ul className="divide-y divide-border border-t border-border md:hidden">
+              {campaigns.map((x) => {
+                const { clicks, revenue } = campaignTotals(x);
+                return (
+                  <li key={x.id} className="px-5 py-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <Link href={`/app/campaigns?c=${x.id}`} className="min-w-0 font-medium break-words text-fg hover:text-primary">
+                            {x.name}
+                          </Link>
+                          <Badge tone={STATUS_TONE[x.status as keyof typeof STATUS_TONE] ?? "neutral"}>{cap(x.status)}</Badge>
+                        </div>
+                        <p className="mt-0.5 text-xs text-muted">
+                          Objective: {cap(x.objective)} · {dateRange(x.startDate, x.endDate)}
+                        </p>
+                      </div>
+                      <CampaignRowActions campaign={serializeCampaign(x)} />
+                    </div>
+                    <dl className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-subtle/60 px-3 py-2">
+                      <div className="min-w-0">
+                        <dt className="text-xs text-muted">Clicks</dt>
+                        <dd className="text-sm font-semibold text-fg tabular">{formatNumber(clicks)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-muted">Leads</dt>
+                        <dd className="text-sm font-semibold text-fg tabular">{formatNumber(x.leads.length)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-muted">Won revenue</dt>
+                        <dd className="text-sm font-semibold break-words text-fg tabular">{formatCurrency(revenue)}</dd>
+                      </div>
+                    </dl>
+                  </li>
                 );
               })}
-            </tbody>
-          </Table>
+            </ul>
+          </>
         )}
       </Card>
 
@@ -174,50 +236,102 @@ function LinksTable({
   links: { id: string; label: string; destinationUrl: string; trackingCode: string; utmParameters: string; clickCount: number; createdAt: Date }[];
   appUrl: string;
 }) {
+  const rows = links.map((l) => {
+    const utm = parseJson<Partial<UtmParams>>(l.utmParameters, {});
+    let full = l.destinationUrl;
+    try {
+      full = buildUtmUrl(l.destinationUrl, utm);
+    } catch {}
+    // Show host + path; the full URL with UTM parameters stays in the title.
+    let dest = l.destinationUrl;
+    try {
+      const u = new URL(l.destinationUrl);
+      dest = u.host + (u.pathname === "/" ? "" : u.pathname);
+    } catch {}
+    const short = `${appUrl.replace(/\/$/, "")}/l/${l.trackingCode}`;
+    return { ...l, full, dest, short };
+  });
   return (
-    <Table>
-      <thead>
-        <tr>
-          <Th>Link</Th>
-          <Th>Short URL</Th>
-          <Th className="text-right">Clicks</Th>
-          <Th>Created</Th>
-          <Th className="w-10" />
-        </tr>
-      </thead>
-      <tbody>
-        {links.map((l) => {
-          const utm = parseJson<Partial<UtmParams>>(l.utmParameters, {});
-          let full = l.destinationUrl;
-          try {
-            full = buildUtmUrl(l.destinationUrl, utm);
-          } catch {}
-          const short = `${appUrl.replace(/\/$/, "")}/l/${l.trackingCode}`;
-          return (
-            <tr key={l.id}>
-              <Td className="max-w-[280px]">
-                <p className="font-medium text-fg">{l.label}</p>
-                <p className="truncate text-xs text-muted" title={full}>
-                  {full}
-                </p>
-              </Td>
-              <Td>
-                <div className="flex items-center gap-2">
-                  <code className="rounded bg-subtle px-1.5 py-0.5 text-xs text-fg-2">/l/{l.trackingCode}</code>
-                  <CopyButton value={short} />
-                </div>
-              </Td>
-              <Td className="text-right tabular">{formatNumber(l.clickCount)}</Td>
-              <Td className="whitespace-nowrap text-xs">{formatDate(l.createdAt)}</Td>
-              <Td>
-                <DeleteLinkButton id={l.id} label={l.label} />
-              </Td>
+    <>
+      <div className="hidden md:block">
+        <Table>
+          <thead>
+            <tr>
+              <Th>Link</Th>
+              <Th>Short link</Th>
+              <Th className="text-right">Clicks</Th>
+              <Th>Created</Th>
+              <Th className="w-10" />
             </tr>
-          );
-        })}
-      </tbody>
-    </Table>
+          </thead>
+          <tbody>
+            {rows.map((l) => (
+              <tr key={l.id}>
+                <Td className="max-w-[280px]">
+                  <p className="font-medium text-fg">{l.label}</p>
+                  <p className="truncate text-xs text-muted" title={l.full}>
+                    {l.dest}
+                  </p>
+                </Td>
+                <Td>
+                  <div className="flex items-center gap-2">
+                    <code className="rounded bg-subtle px-1.5 py-0.5 text-xs text-fg-2">/l/{l.trackingCode}</code>
+                    <CopyButton value={l.short} />
+                  </div>
+                </Td>
+                <Td className="text-right tabular">{formatNumber(l.clickCount)}</Td>
+                <Td className="whitespace-nowrap text-xs">{formatDate(l.createdAt)}</Td>
+                <Td>
+                  <DeleteLinkButton id={l.id} label={l.label} />
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </div>
+      {/* Phones: keep Copy next to the short link so it can be pasted into a bio straight away. */}
+      <ul className="divide-y divide-border border-t border-border md:hidden">
+        {rows.map((l) => (
+          <li key={l.id} className="space-y-2 px-5 py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium break-words text-fg">{l.label}</p>
+                <p className="truncate text-xs text-muted" title={l.full}>
+                  {l.dest}
+                </p>
+              </div>
+              <DeleteLinkButton id={l.id} label={l.label} />
+            </div>
+            <div className="flex items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded bg-subtle px-2 py-1 text-xs text-fg-2">/l/{l.trackingCode}</code>
+              <CopyButton value={l.short} />
+            </div>
+            <p className="text-xs text-muted">
+              {formatNumber(l.clickCount)} {l.clickCount === 1 ? "click" : "clicks"} · Created {formatDate(l.createdAt)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </>
   );
+}
+
+function campaignTotals(x: { trackedLinks: { clickCount: number }[]; leads: { status: string; valueAmount: number | null }[] }) {
+  return {
+    clicks: x.trackedLinks.reduce((s, l) => s + l.clickCount, 0),
+    revenue: x.leads.filter((l) => l.status === "won").reduce((s, l) => s + (l.valueAmount ?? 0), 0),
+  };
+}
+
+const dayMonth = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
+
+/** "24 Oct – 23 Nov 2026", "From 24 Oct 2026", "Until …" or "No dates set" (both dates are optional). Same locale and time zone as formatDate. */
+function dateRange(start: Date | null, end: Date | null) {
+  if (!start && !end) return "No dates set";
+  if (!end) return `From ${formatDate(start)}`;
+  if (!start) return `Until ${formatDate(end)}`;
+  const sameYear = start.getFullYear() === end.getFullYear();
+  return `${sameYear ? dayMonth.format(start) : formatDate(start)} – ${formatDate(end)}`;
 }
 
 function serializeCampaign(c: { id: string; name: string; objective: string; description: string; startDate: Date | null; endDate: Date | null; status: string }) {

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { stringList } from "@/lib/json";
+import { uploadsEnabled } from "@/lib/media";
 import { PageHeader } from "@/components/ui/misc";
 import { MediaLibrary } from "./library";
 
@@ -24,6 +25,7 @@ export default async function MediaPage() {
       <PageHeader title="Media library" description="Upload and organise images and videos. We check dimensions and formats against each platform before you schedule." />
       <MediaLibrary
         canManage={ctx.can("media.manage")}
+        uploadsEnabled={uploadsEnabled}
         usage={usage}
         initial={assets.map((a) => ({
           id: a.id,

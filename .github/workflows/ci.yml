@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main, initial-platform]
+  pull_request:
+
+jobs:
+  sqlite:
+    name: Typecheck, tests & build (SQLite)
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: local
+      DATABASE_URL: file:./ci.db
+      ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm test
+      - run: npx next build
+
+  postgres:
+    name: Migrations & tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: rf, POSTGRES_PASSWORD: rf, POSTGRES_DB: rf_media }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rf" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: local
+      DATABASE_URL: postgresql://rf:rf@localhost:5432/rf_media
+      ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Postgres schema is in sync with prisma/schema.prisma
+        run: node scripts/postgres-schema.mjs --check
+      - run: npx prisma generate --schema prisma/postgres/schema.prisma
+      - name: Apply migrations to an empty database
+        run: npm run db:pg:deploy
+      - name: Every schema change has a Postgres migration
+        run: |
+          PGPASSWORD=rf psql -h localhost -U rf -d rf_media -c "CREATE DATABASE rf_shadow;"
+          npx prisma migrate diff --from-migrations prisma/postgres/migrations --to-schema-datamodel prisma/postgres/schema.prisma \
+            --shadow-database-url postgresql://rf:rf@localhost:5432/rf_shadow --exit-code
+      - name: Test suite against PostgreSQL
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgresql://rf:rf@localhost:5432/rf_test
+          TEST_PRISMA_SCHEMA: prisma/postgres/schema.prisma
+      - name: Production build (Postgres client)
+        run: npm run build:pg

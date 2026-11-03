@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from "node:fs";
 if (existsSync(".env")) {
   for (const line of readFileSync(".env", "utf8").split(/\r?\n/)) {
     const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (m && !process.env[m[1]!]) process.env[m[1]!] = m[2]!.replace(/^"|"$/g, "");
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^"|"$/g, "");
   }
 }
 
@@ -22,11 +22,11 @@ if (!secret) {
 async function tick() {
   try {
     const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${secret}` } });
-    const body = (await res.json()) as { processed?: number; results?: unknown[] };
+    const body = (await res.json()) ;
     if (!res.ok) console.error(`[worker] ${res.status}`, body);
     else if (body.processed) console.log(`[worker] processed ${body.processed}`, body.results);
   } catch (err) {
-    console.error("[worker] runner unreachable:", (err as Error).message);
+    console.error("[worker] runner unreachable:", err.message);
   }
 }
 

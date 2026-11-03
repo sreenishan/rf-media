@@ -4,6 +4,7 @@ import * as React from "react";
 import { Film, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatBytes } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 export type MediaItem = {
   id: string;
@@ -52,7 +53,7 @@ async function readVideoMeta(file: File): Promise<{ width?: number; height?: num
 }
 
 /** Drag-and-drop uploader posting to /api/media. */
-export function MediaUploader({ folder, onUploaded, compact }: { folder?: string; onUploaded: (asset: MediaItem) => void; compact?: boolean }) {
+export function MediaUploader({ folder, onUploaded, compact, disabled }: { folder?: string; onUploaded: (asset: MediaItem) => void; compact?: boolean; disabled?: boolean }) {
   const [dragging, setDragging] = React.useState(false);
   const [uploading, setUploading] = React.useState<{ name: string; done: boolean }[]>([]);
   const input = React.useRef<HTMLInputElement>(null);
@@ -87,6 +88,15 @@ export function MediaUploader({ folder, onUploaded, compact }: { folder?: string
   };
 
   const busy = uploading.some((u) => !u.done);
+  if (disabled) {
+    return (
+      <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-border-strong bg-subtle text-center", compact ? "px-4 py-5" : "px-6 py-10")}>
+        <UploadCloud className="size-6 text-faint" />
+        <p className="mt-2 text-sm font-medium text-fg">File uploads aren&apos;t set up in this environment yet</p>
+        <p className="mt-0.5 max-w-sm text-xs text-muted">An administrator needs to connect file storage. You can still create, schedule and publish text posts.</p>
+      </div>
+    );
+  }
   return (
     <div
       onDragOver={(e) => {
@@ -110,14 +120,15 @@ export function MediaUploader({ folder, onUploaded, compact }: { folder?: string
         {busy ? `Uploading ${uploading.filter((u) => u.done).length + 1} of ${uploading.length}…` : "Drop images or videos here"}
       </p>
       <p className="mt-0.5 text-xs text-muted">JPG, PNG, WebP, GIF up to 20 MB · MP4, MOV up to 300 MB</p>
-      <button
-        type="button"
+      <Button
+        size={compact ? "sm" : "md"}
+        variant={compact ? "secondary" : "primary"}
         disabled={busy}
         onClick={() => input.current?.click()}
-        className="mt-3 rounded-lg border border-border bg-surface px-3 py-1.5 text-[13px] font-medium shadow-[var(--shadow-card)] hover:bg-subtle disabled:opacity-50"
+        className="mt-3"
       >
         Choose files
-      </button>
+      </Button>
       <input
         ref={input}
         type="file"

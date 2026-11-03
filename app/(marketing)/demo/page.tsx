@@ -1,6 +1,7 @@
-import { CheckCircle2, CircleAlert, FlaskConical, Info } from "lucide-react";
+import { CheckCircle2, CircleAlert, FlaskConical, Info, Lightbulb } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { PlatformIcon } from "@/components/domain";
+import { Progress } from "@/components/ui/misc";
+import { ConfidenceBadge, EffortBadge, PlatformIcon, PriorityBadge } from "@/components/domain";
 import { CtaBand, Section } from "@/components/marketing/section";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +30,10 @@ const opportunities = [
 ];
 
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const windows = ["6–9", "9–12", "12–15", "15–18", "18–21", "21–24"];
+// Same 12-hour labels as the in-app Best time page. Non-breaking spaces so narrow columns wrap only after the en dash.
+const windows = ["6–9 am", "9 am–12 pm", "12–3 pm", "3–6 pm", "6–9 pm", "9 pm–12 am"];
+// Thursday × 6–9 pm, the slot the callout recommends.
+const recommended = { day: 3, window: 4 };
 // Relative engagement index (1.0 = median), null = not enough posts.
 const heat: (number | null)[][] = [
   [null, 0.8, 0.9, null, 1.1, null],
@@ -73,11 +77,11 @@ export default function DemoPage() {
       </div>
 
       <Section className="pt-10 sm:pt-14">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm font-medium text-primary">Account audit · Sample</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Crumb & Co. Bakery</h1>
-            <p className="mt-2 flex items-center gap-2 text-sm text-muted">
+            <p className="mt-2 flex items-start gap-2 text-sm text-muted">
               <PlatformIcon platform="instagram" size="sm" /> @crumbandco.sample · Last 90 days · 24 posts analysed
             </p>
           </div>
@@ -88,30 +92,33 @@ export default function DemoPage() {
 
         {/* Score + components */}
         <div className="mt-8 grid gap-4 lg:grid-cols-[280px_1fr]">
-          <div className="rounded-xl border border-border bg-surface p-6 text-center shadow-[var(--shadow-card)]">
+          <div className="flex flex-col rounded-xl border border-border bg-surface p-6 text-center shadow-[var(--shadow-card)]">
             <p className="text-sm font-medium text-muted">Account health score</p>
-            <div className="relative mx-auto mt-4 size-36">
-              <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
-                <circle cx="60" cy="60" r="52" fill="none" stroke="var(--color-hover)" strokeWidth="10" />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="52"
-                  fill="none"
-                  stroke="var(--color-primary)"
-                  strokeWidth="10"
-                  strokeLinecap="round"
-                  strokeDasharray={`${(overall / 100) * 326.7} 326.7`}
-                />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-semibold tabular">{overall}</span>
-                <span className="text-xs text-muted">out of 100</span>
+            {/* Centres the ring in the remaining height when the card stretches beside the components (lg). */}
+            <div className="flex flex-1 flex-col items-center justify-center">
+              <div className="relative mx-auto mt-4 size-36">
+                <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
+                  <circle cx="60" cy="60" r="52" fill="none" stroke="var(--color-hover)" strokeWidth="10" />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="52"
+                    fill="none"
+                    stroke="var(--color-primary)"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={`${(overall / 100) * 326.7} 326.7`}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-3xl font-semibold tabular">{overall}</span>
+                  <span className="text-xs text-muted">out of 100</span>
+                </div>
               </div>
+              <p className="mt-4 text-xs leading-relaxed text-muted">
+                A weighted summary of the score components — a starting point for discussion, not a definitive grade.
+              </p>
             </div>
-            <p className="mt-4 text-xs leading-relaxed text-muted">
-              A weighted summary of the components on the right — a starting point for discussion, not a definitive grade.
-            </p>
           </div>
           <div className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-1.5">
@@ -127,9 +134,14 @@ export default function DemoPage() {
                       {c.score}/100 · weight {c.weight}%
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-hover">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${c.score}%` }} />
-                  </div>
+                  {/* Same score bands as the in-app audit. */}
+                  <Progress
+                    value={c.score}
+                    tone={c.score >= 70 ? "success" : c.score >= 45 ? "warning" : "danger"}
+                    label={`${c.name} score`}
+                    valueText={`${c.score} out of 100`}
+                    className="mt-1.5"
+                  />
                   <p className="mt-1 text-xs text-muted">{c.note}</p>
                 </li>
               ))}
@@ -138,7 +150,26 @@ export default function DemoPage() {
         </div>
 
         {/* Strengths & opportunities */}
-        <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1.5fr]">
+        <div className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
+          <div className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[15px] font-semibold">Opportunities</h2>
+            <ul className="mt-4 space-y-4">
+              {opportunities.map((o) => (
+                <li key={o.title} className="flex gap-3">
+                  <Lightbulb className="mt-0.5 size-4 shrink-0 text-warning" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{o.title}</p>
+                    <p className="mt-0.5 text-xs text-muted">Evidence: {o.evidence}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <PriorityBadge level={o.priority.toLowerCase()} />
+                      <EffortBadge level={o.effort.toLowerCase()} />
+                      <ConfidenceBadge level={o.confidence.toLowerCase()} />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
           <div className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
             <h2 className="text-[15px] font-semibold">Strengths</h2>
             <ul className="mt-4 space-y-4">
@@ -153,25 +184,6 @@ export default function DemoPage() {
               ))}
             </ul>
           </div>
-          <div className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
-            <h2 className="text-[15px] font-semibold">Opportunities</h2>
-            <ul className="mt-4 space-y-4">
-              {opportunities.map((o) => (
-                <li key={o.title} className="flex gap-3">
-                  <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">{o.title}</p>
-                    <p className="mt-0.5 text-xs text-muted">Evidence: {o.evidence}</p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <Badge tone={o.priority === "High" ? "danger" : "warning"}>{o.priority} priority</Badge>
-                      <Badge>{o.effort} effort</Badge>
-                      <Badge tone={o.confidence === "High" ? "success" : o.confidence === "Medium" ? "info" : "neutral"}>{o.confidence} confidence</Badge>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
         </div>
 
         {/* Best time heatmap */}
@@ -181,12 +193,13 @@ export default function DemoPage() {
             Engagement relative to your median (1.0×), by weekday and time window in Asia/Kolkata. Grey cells have fewer than 2 posts.
           </p>
           <div className="mt-4 overflow-x-auto scrollbar-thin">
-            <table className="w-full min-w-[480px] border-separate border-spacing-1 text-xs">
+            {/* Fits all six windows at phone width; the scroller is only a fallback. */}
+            <table className="w-full table-fixed border-separate border-spacing-[3px] text-xs sm:min-w-[480px]">
               <thead>
                 <tr>
-                  <th className="w-12" />
+                  <th className="w-9 sm:w-12" />
                   {windows.map((w) => (
-                    <th key={w} className="pb-1 font-medium text-muted">
+                    <th key={w} scope="col" className="pb-1 align-bottom text-[11px] leading-tight font-medium text-muted sm:text-xs">
                       {w}
                     </th>
                   ))}
@@ -195,12 +208,25 @@ export default function DemoPage() {
               <tbody>
                 {days.map((d, di) => (
                   <tr key={d}>
-                    <th className="pr-2 text-left font-medium text-muted">{d}</th>
-                    {heat[di]!.map((v, wi) => (
-                      <td key={wi} className={cn("h-9 rounded-md text-center font-medium tabular", heatColor(v))}>
-                        {v === null ? "—" : `${v.toFixed(1)}×`}
-                      </td>
-                    ))}
+                    <th scope="row" className="pr-1 text-left font-medium text-muted sm:pr-2">
+                      {d}
+                    </th>
+                    {heat[di]!.map((v, wi) => {
+                      const isRecommended = di === recommended.day && wi === recommended.window;
+                      return (
+                        <td
+                          key={wi}
+                          className={cn(
+                            "h-8 rounded-md text-center text-[11px] font-medium tabular sm:h-9 sm:text-xs",
+                            heatColor(v),
+                            isRecommended && "ring-2 ring-fg ring-offset-1 ring-offset-surface",
+                          )}
+                        >
+                          {v === null ? "—" : `${v.toFixed(1)}×`}
+                          {isRecommended && <span className="sr-only"> (recommended)</span>}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
@@ -209,8 +235,8 @@ export default function DemoPage() {
           <div className="mt-4 flex items-start gap-2.5 rounded-lg bg-subtle px-4 py-3 text-sm text-fg-2">
             <Info className="mt-0.5 size-4 shrink-0 text-primary" />
             <p>
-              <span className="font-medium text-fg">Recommended: Thursday 6–9 PM.</span> 4 posts in this window averaged 1.5× your median engagement.
-              Alternative: Saturday 9 AM–12 PM (3 posts, 1.3×). Confidence is medium because the sample is small — keep testing.
+              <span className="font-medium text-fg">Recommended: Thursday 6–9 pm.</span> 4 posts in this window averaged 1.5× your median engagement.
+              Alternative: Saturday 9 am–12 pm (3 posts, 1.3×). Confidence is medium because the sample is small — keep testing.
             </p>
           </div>
         </div>
@@ -221,7 +247,22 @@ export default function DemoPage() {
             <h2 className="text-[15px] font-semibold">Suggested 7-day plan</h2>
             <p className="mt-0.5 text-[13px] text-muted">Built from the opportunities above. Bracketed items are placeholders to fill with real details.</p>
           </div>
-          <div className="overflow-x-auto scrollbar-thin">
+          {/* Phones: stacked list so the topics (the actual post ideas) stay visible. */}
+          <ul className="divide-y divide-border border-t border-border md:hidden">
+            {plan.map(([day, platform, pillar, format, topic]) => (
+              <li key={day} className="flex gap-3 px-5 py-3">
+                <span className="w-9 shrink-0 pt-0.5 text-sm font-medium text-fg">{day}</span>
+                <PlatformIcon platform={platform!} size="sm" className="mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-sm text-fg">{topic}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {pillar} · {format}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto scrollbar-thin md:block">
             <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="bg-subtle/60 text-left text-xs text-muted">
@@ -260,7 +301,11 @@ export default function DemoPage() {
         </div>
       </Section>
 
-      <CtaBand title="Get this report for your own account" description="Connect an account during your free trial and we'll run the audit on your real data." />
+      <CtaBand
+        title="Get this report for your own account"
+        description="Connect an account during your free trial and we'll run the audit on your real data."
+        secondary={{ href: "/pricing", label: "See plans & pricing" }}
+      />
     </>
   );
 }
