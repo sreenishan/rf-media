@@ -1,0 +1,347 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Archive, MoreHorizontal, Pencil, Plus, Link2, Trash2, Eye } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTrigger, ConfirmDialog } from "@/components/ui/dialog";
+import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { useAction } from "@/components/use-action";
+import { CopyButton } from "@/components/copy-button";
+import { platformList } from "@/lib/platforms";
+import { buildUtmUrl, suggestUtm } from "@/lib/utm";
+import { saveCampaign, setCampaignStatus, createTrackedLink, deleteTrackedLink } from "./actions";
+
+type CampaignForm = { id?: string; name: string; objective: string; description: string; startDate: string; endDate: string; status: string };
+
+const OBJECTIVES = ["awareness", "engagement", "leads", "sales", "retention"];
+const STATUSES = ["planned", "active", "completed", "archived"];
+const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+export function CampaignDialog({ campaign, trigger }: { campaign?: CampaignForm; trigger?: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  const empty: CampaignForm = { name: "", objective: "leads", description: "", startDate: "", endDate: "", status: "planned" };
+  const [form, setForm] = React.useState<CampaignForm>(campaign ?? empty);
+  const router = useRouter();
+  const { run, pending, fieldErrors } = useAction(saveCampaign, {
+    onSuccess: (r) => {
+      setOpen(false);
+      const id = (r.data as { id?: string } | undefined)?.id;
+      if (!campaign && id) router.push(`/app/campaigns?c=${id}`);
+    },
+  });
+  React.useEffect(() => {
+    if (open) setForm(campaign ?? empty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {trigger ?? (
+          <Button variant={campaign ? "secondary" : "primary"}>
+            {campaign ? <Pencil /> : <Plus />}
+            {campaign ? "Edit campaign" : "New campaign"}
+          </Button>
+        )}
+      </DialogTrigger>
+      <DialogContent
+        title={campaign ? "Edit campaign" : "New campaign"}
+        description="Campaigns group posts, tracked links and leads so you can compare results."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              loading={pending}
+              onClick={() => run({ ...form, startDate: form.startDate || null, endDate: form.endDate || null } as never)}
+            >
+              {campaign ? "Save changes" : "Create campaign"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Name" htmlFor="c-name" error={fieldErrors.name}>
+            <Input id="c-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Diwali offer 2026" autoFocus />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Objective" htmlFor="c-obj">
+              <Select id="c-obj" value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })}>
+                {OBJECTIVES.map((o) => (
+                  <option key={o} value={o}>
+                    {cap(o)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Status" htmlFor="c-status">
+              <Select id="c-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                {STATUSES.map((o) => (
+                  <option key={o} value={o}>
+                    {cap(o)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Start date" htmlFor="c-start" optional error={fieldErrors.startDate}>
+              <Input id="c-start" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+            </Field>
+            <Field label="End date" htmlFor="c-end" optional error={fieldErrors.endDate}>
+              <Input id="c-end" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="Description" htmlFor="c-desc" optional>
+            <Textarea id="c-desc" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="What's the offer, who's it for, and what does success look like?" />
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function CampaignRowActions({ campaign }: { campaign: CampaignForm & { id: string } }) {
+  const router = useRouter();
+  const [editOpen, setEditOpen] = React.useState(false);
+  const status = useAction(setCampaignStatus);
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${campaign.name}`}>
+            <MoreHorizontal />
+          </Button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => router.push(`/app/campaigns?c=${campaign.id}`)}>
+            <Eye /> View details
+          </MenuItem>
+          <MenuItem onSelect={() => setEditOpen(true)}>
+            <Pencil /> Edit
+          </MenuItem>
+          {campaign.status !== "archived" ? (
+            <MenuItem onSelect={() => status.run({ id: campaign.id, status: "archived" })}>
+              <Archive /> Archive
+            </MenuItem>
+          ) : (
+            <MenuItem onSelect={() => status.run({ id: campaign.id, status: "planned" })}>
+              <Archive /> Restore
+            </MenuItem>
+          )}
+        </MenuContent>
+      </Menu>
+      {editOpen && <ControlledCampaignDialog campaign={campaign} onClose={() => setEditOpen(false)} />}
+    </>
+  );
+}
+
+function ControlledCampaignDialog({ campaign, onClose }: { campaign: CampaignForm; onClose: () => void }) {
+  const [form, setForm] = React.useState<CampaignForm>(campaign);
+  const { run, pending, fieldErrors } = useAction(saveCampaign, { onSuccess: onClose });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title="Edit campaign"
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button loading={pending} onClick={() => run({ ...form, startDate: form.startDate || null, endDate: form.endDate || null } as never)}>
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Name" htmlFor="ce-name" error={fieldErrors.name}>
+            <Input id="ce-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Start date" htmlFor="ce-start" optional>
+              <Input id="ce-start" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+            </Field>
+            <Field label="End date" htmlFor="ce-end" optional error={fieldErrors.endDate}>
+              <Input id="ce-end" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="Description" htmlFor="ce-desc" optional>
+            <Textarea id="ce-desc" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function LinkBuilderDialog({
+  campaigns,
+  defaultCampaignId,
+  appUrl,
+  variant = "primary",
+}: {
+  campaigns: { id: string; name: string }[];
+  defaultCampaignId?: string;
+  appUrl: string;
+  variant?: "primary" | "secondary";
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [campaignId, setCampaignId] = React.useState(defaultCampaignId ?? "");
+  const [platform, setPlatform] = React.useState("instagram");
+  const [label, setLabel] = React.useState("");
+  const [destination, setDestination] = React.useState("");
+  const campaignName = campaigns.find((c) => c.id === campaignId)?.name;
+  const [utm, setUtm] = React.useState(() => suggestUtm({ campaignName, platform }));
+  const [created, setCreated] = React.useState<string | null>(null);
+  const [touched, setTouched] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!touched) setUtm(suggestUtm({ campaignName, platform, placement: utm.content }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaignName, platform]);
+
+  React.useEffect(() => {
+    if (open) {
+      setCreated(null);
+      setTouched(false);
+      setLabel("");
+      setDestination("");
+      setCampaignId(defaultCampaignId ?? "");
+    }
+  }, [open, defaultCampaignId]);
+
+  const { run, pending, fieldErrors } = useAction(createTrackedLink, {
+    onSuccess: (r) => setCreated((r.data as { trackingCode: string }).trackingCode),
+  });
+
+  let preview = "";
+  try {
+    preview = destination ? buildUtmUrl(destination, utm) : "";
+  } catch {
+    preview = "";
+  }
+  const shortUrl = created ? `${appUrl.replace(/\/$/, "")}/l/${created}` : "";
+  const utmErr = fieldErrors as Record<string, string[] | undefined>;
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant={variant}>
+          <Link2 /> New tracked link
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        title={created ? "Your tracked link is ready" : "New tracked link"}
+        description={created ? "Use the short link in your bio, caption or story." : "We add UTM parameters so clicks appear in your web analytics, and count clicks on the short link."}
+        className="max-w-xl"
+        footer={
+          created ? (
+            <Button onClick={() => setOpen(false)}>Done</Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button loading={pending} onClick={() => run({ campaignId: campaignId || null, label, destinationUrl: destination, utm })}>
+                Create link
+              </Button>
+            </>
+          )
+        }
+      >
+        {created ? (
+          <div className="space-y-4">
+            <div>
+              <p className="mb-1.5 text-[13px] font-medium">Short link</p>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-lg border border-border bg-subtle px-3 py-2 text-sm">{shortUrl}</code>
+                <CopyButton value={shortUrl} />
+              </div>
+            </div>
+            <div>
+              <p className="mb-1.5 text-[13px] font-medium">Full URL with UTM parameters</p>
+              <div className="flex items-start gap-2">
+                <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-subtle px-3 py-2 text-xs">{preview}</code>
+                <CopyButton value={preview} />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Label" htmlFor="l-label" error={fieldErrors.label}>
+                <Input id="l-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Instagram bio" autoFocus />
+              </Field>
+              <Field label="Campaign" htmlFor="l-campaign" optional>
+                <Select id="l-campaign" value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+                  <option value="">No campaign</option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label="Destination URL" htmlFor="l-dest" error={fieldErrors.destinationUrl}>
+              <Input id="l-dest" type="url" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="https://yourwebsite.com/offer" />
+            </Field>
+            <Field label="Where will you share it?" htmlFor="l-platform" tip="Sets sensible UTM source and medium values. You can still edit them below.">
+              <Select id="l-platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                {platformList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+                <option value="email">Email</option>
+                <option value="whatsapp">WhatsApp</option>
+              </Select>
+            </Field>
+            <fieldset className="rounded-lg border border-border p-4">
+              <legend className="px-1 text-[13px] font-medium">UTM parameters</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(["source", "medium", "campaign", "content", "term"] as const).map((k) => (
+                  <Field key={k} label={`utm_${k}`} htmlFor={`utm-${k}`} optional={k === "content" || k === "term"} error={utmErr[`utm.${k}`] ?? (fieldErrors.utm && !utm[k] && k !== "content" && k !== "term" ? "Required" : undefined)}>
+                    <Input
+                      id={`utm-${k}`}
+                      value={utm[k] ?? ""}
+                      onChange={(e) => {
+                        setTouched(true);
+                        setUtm({ ...utm, [k]: e.target.value });
+                      }}
+                      placeholder={k === "content" ? "e.g. bio_link" : ""}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </fieldset>
+            {preview && (
+              <div>
+                <p className="mb-1 text-xs font-medium text-muted">Preview</p>
+                <p className="break-all rounded-lg bg-subtle px-3 py-2 text-xs text-fg-2">{preview}</p>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function DeleteLinkButton({ id, label }: { id: string; label: string }) {
+  const { run } = useAction(deleteTrackedLink);
+  return (
+    <ConfirmDialog
+      trigger={
+        <Button variant="ghost" size="icon-sm" aria-label={`Delete ${label}`}>
+          <Trash2 />
+        </Button>
+      }
+      title="Delete this tracked link?"
+      description={`“${label}” will stop redirecting, so anyone using the short link will see an error. Click history is deleted too.`}
+      confirmLabel="Delete link"
+      onConfirm={() => run({ id })}
+    />
+  );
+}

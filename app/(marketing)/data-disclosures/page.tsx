@@ -1,0 +1,77 @@
+import Link from "next/link";
+import { LegalPage } from "@/components/marketing/legal-page";
+import { platformList } from "@/lib/platforms";
+import { BRAND } from "@/lib/brand";
+
+export const metadata = { title: "Data disclosures" };
+
+export default function DataDisclosuresPage() {
+  const integrated = platformList.filter((p) => p.oauthProvider);
+  return (
+    <LegalPage title="Data disclosures" updated="3 November 2026">
+      <p>
+        This page explains, in plain language, what social media data {BRAND.name} accesses, how it's protected, and how you stay in control.
+      </p>
+
+      <h2>Official APIs only</h2>
+      <p>
+        We connect to social platforms exclusively through their official APIs using OAuth. We never ask for, see or store your social media
+        passwords, and we don't scrape private data.
+      </p>
+
+      <h2>Permissions we request</h2>
+      <p>When you connect an account, the platform shows you exactly what you're granting. We request the minimum needed:</p>
+      <ul>
+        {integrated.map((p) => (
+          <li key={p.id}>
+            <strong>{p.name}:</strong> {p.scopes.map((s) => `${s.reason.toLowerCase()} (${s.scope})`).join("; ")}.
+          </li>
+        ))}
+      </ul>
+      <p>Other platforms are not yet connected through APIs. Where publishing isn't supported, we use a reminder workflow and you post yourself.</p>
+
+      <h2>What we store</h2>
+      <ul>
+        <li>Platform account identifiers, username and connection status.</li>
+        <li>Access and refresh tokens, encrypted at rest with AES-256-GCM and never exposed to your browser.</li>
+        <li>Post and account metrics you've authorised us to read, labelled with their source and the time they were fetched.</li>
+      </ul>
+
+      <h2>Disconnecting and deletion</h2>
+      <p>
+        You can disconnect any account from Social accounts in the app. Disconnecting deletes the stored tokens immediately; you can also revoke
+        access from the platform's own settings. Workspace owners can delete imported analytics and the whole workspace from Settings.
+      </p>
+
+      <h2>AI and your content</h2>
+      <p>
+        Content you generate is sent to our AI provider only to produce your draft. We don't use your content to train third-party models
+        unless you clearly opt in.
+      </p>
+
+      <h2>Competitor insights</h2>
+      <p>
+        Competitor benchmarks use only publicly available, permitted data. We never claim access to another account's private analytics or
+        audience demographics, and results are timestamped.
+      </p>
+
+      <h2>Tracked links</h2>
+      <p>
+        Clicks on tracked links record the time, referring website and device type. We don't store IP addresses or set tracking cookies on your
+        visitors.
+      </p>
+
+      <h2>India — DPDP Act</h2>
+      <p>
+        We aim to align with India's Digital Personal Data Protection Act, 2023, including purpose limitation, data minimisation and data-principal
+        rights. Requirements and their rules continue to evolve; we recommend that businesses using {BRAND.name} review their own obligations with
+        qualified counsel.
+      </p>
+
+      <h2>Questions</h2>
+      <p>
+        <Link href="/contact">Contact us</Link> or email <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a>.
+      </p>
+    </LegalPage>
+  );
+}

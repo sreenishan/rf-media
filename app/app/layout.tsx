@@ -1,0 +1,55 @@
+import { db } from "@/lib/db";
+import { requireWorkspace } from "@/lib/workspace";
+import { getEntitlements } from "@/lib/billing/entitlements";
+import { demoAllowed } from "@/lib/env";
+import { Sidebar } from "@/components/shell/sidebar";
+import { Topbar } from "@/components/shell/topbar";
+import { VerifyEmailBanner } from "@/components/shell/verify-banner";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const ctx = await requireWorkspace();
+  const [ent, notifications, unread, reviewCount, failedCount] = await Promise.all([
+    getEntitlements(ctx.workspace.id),
+    db.notification.findMany({
+      where: { userId: ctx.user.id, workspaceId: ctx.workspace.id },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+    }),
+    db.notification.count({ where: { userId: ctx.user.id, workspaceId: ctx.workspace.id, readAt: null } }),
+    ctx.can("content.approve") ? db.contentItem.count({ where: { workspaceId: ctx.workspace.id, status: "review" } }) : 0,
+    db.contentItem.count({ where: { workspaceId: ctx.workspace.id, status: "failed" } }),
+  ]);
+  const workspaces = ctx.memberships.map((m) => ({ id: m.workspaceId, name: m.workspace.name, role: m.role }));
+  const badges = { "/app/approvals": reviewCount, "/app/publishing": failedCount };
+
+  return (
+    <div className="flex min-h-dvh">
+      <Sidebar
+        workspaces={workspaces}
+        activeWorkspaceId={ctx.workspace.id}
+        trial={ent.trialDaysLeft !== null ? { daysLeft: ent.trialDaysLeft } : null}
+        readOnly={ent.readOnly}
+        badges={badges}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar
+          user={{ name: ctx.user.name, email: ctx.user.email }}
+          notifications={notifications.map((n) => ({
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            link: n.link,
+            readAt: n.readAt?.toISOString() ?? null,
+            createdAt: n.createdAt.toISOString(),
+          }))}
+          unread={unread}
+          workspaces={workspaces}
+          activeWorkspaceId={ctx.workspace.id}
+          badges={badges}
+        />
+        {!ctx.user.emailVerifiedAt && <VerifyEmailBanner email={ctx.user.email} showOutbox={demoAllowed} />}
+        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+      </div>
+    </div>
+  );
+}

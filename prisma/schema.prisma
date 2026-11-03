@@ -1,0 +1,613 @@
+// RF Media — data model.
+// Local development uses SQLite. For staging/production switch `provider` to "postgresql"
+// and point DATABASE_URL at Postgres (see README "Environments").
+// JSON columns are stored as String and validated with zod at the boundary (lib/json.ts),
+// enum-like columns are Strings validated by zod (lib/validation).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  name            String
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  sessions      Session[]
+  tokens        AuthToken[]
+  memberships   WorkspaceMember[]
+  notifications Notification[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// verify_email | reset_password
+model AuthToken {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model Workspace {
+  id                    String    @id @default(uuid())
+  name                  String
+  ownerUserId           String
+  planId                String    @default("trial")
+  timezone              String    @default("Asia/Kolkata")
+  requireApproval       Boolean   @default(false)
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  members         WorkspaceMember[]
+  invitations     Invitation[]
+  brandProfile    BrandProfile?
+  socialAccounts  SocialAccount[]
+  pillars         ContentPillar[]
+  contentItems    ContentItem[]
+  mediaAssets     MediaAsset[]
+  platformPosts   PlatformPost[]
+  accountMetrics  AccountMetricDaily[]
+  auditReports    AuditReport[]
+  recommendations Recommendation[]
+  competitors     Competitor[]
+  campaigns       Campaign[]
+  trackedLinks    TrackedLink[]
+  leads           Lead[]
+  reports         Report[]
+  subscription    Subscription?
+  invoices        Invoice[]
+  usageEvents     UsageEvent[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+}
+
+// role: owner | admin | editor | approver | analyst | client ; status: active | suspended
+model WorkspaceMember {
+  id          String    @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        String
+  status      String    @default("active")
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+// status: pending | accepted | revoked | expired
+model Invitation {
+  id          String    @id @default(uuid())
+  workspaceId String
+  email       String
+  role        String
+  tokenHash   String    @unique
+  invitedById String
+  status      String    @default("pending")
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+}
+
+model BrandProfile {
+  id                  String    @id @default(uuid())
+  workspaceId         String    @unique
+  businessName        String    @default("")
+  category            String    @default("")
+  website             String    @default("")
+  location            String    @default("")
+  audienceDescription String    @default("")
+  goals               String    @default("[]") // string[]
+  tone                String    @default("friendly")
+  languages           String    @default("[\"English\"]") // string[]
+  productsServices    String    @default("[]") // string[]
+  differentiators     String    @default("")
+  offers              String    @default("")
+  ctaPreferences      String    @default("[]") // string[]
+  avoidTerms          String    @default("[]") // string[]
+  complianceNotes     String    @default("")
+  brandColors         String    @default("[]") // string[] hex
+  updatedAt           DateTime  @updatedAt
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+// connectionStatus: connected | expired | revoked | error | disconnected
+model SocialAccount {
+  id                    String    @id @default(uuid())
+  workspaceId           String
+  platform              String
+  platformAccountId     String
+  username              String
+  displayName           String
+  accountType           String    @default("business")
+  connectionStatus      String    @default("connected")
+  isDemo                Boolean   @default(false)
+  grantedScopes         String    @default("[]")
+  encryptedAccessToken  String?
+  encryptedRefreshToken String?
+  tokenExpiresAt        DateTime?
+  timezone              String    @default("Asia/Kolkata")
+  lastSyncAt            DateTime?
+  lastError             String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  contentItems   ContentItem[]
+  platformPosts  PlatformPost[]
+  metrics        AccountMetricDaily[]
+  auditReports   AuditReport[]
+
+  @@unique([workspaceId, platform, platformAccountId])
+  @@index([workspaceId, connectionStatus])
+}
+
+model ContentPillar {
+  id          String    @id @default(uuid())
+  workspaceId String
+  name        String
+  description String    @default("")
+  objective   String    @default("engagement")
+  color       String    @default("#6366f1")
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  contentItems  ContentItem[]
+  platformPosts PlatformPost[]
+
+  @@index([workspaceId])
+}
+
+// status: idea | draft | review | approved | scheduled | publishing | published | failed | cancelled
+// publishMode: direct (official API) | reminder (compliant manual-publish workflow)
+model ContentItem {
+  id              String         @id @default(uuid())
+  workspaceId     String
+  socialAccountId String?
+  campaignId      String?
+  contentPillarId String?
+  title           String         @default("")
+  goal            String         @default("engagement")
+  format          String         @default("post")
+  hook            String         @default("")
+  caption         String         @default("")
+  script          String         @default("")
+  cta             String         @default("")
+  hashtags        String         @default("[]")
+  altText         String         @default("")
+  mediaAssetIds   String         @default("[]")
+  platformPayload String         @default("{}")
+  reviewFlags     String         @default("[]")
+  aiAssisted      Boolean        @default(false)
+  status          String         @default("draft")
+  publishMode     String         @default("direct")
+  scheduledAt     DateTime?
+  publishedAt     DateTime?
+  platformPostId  String?
+  publishedUrl    String?
+  lastError       String?
+  rejectionReason String?
+  createdById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  campaign        Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  pillar          ContentPillar? @relation(fields: [contentPillarId], references: [id], onDelete: SetNull)
+
+  versions        ContentVersion[]
+  activities      ContentActivity[]
+  publishAttempts PublishAttempt[]
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, scheduledAt])
+}
+
+model ContentVersion {
+  id            String      @id @default(uuid())
+  contentItemId String
+  versionNumber Int
+  snapshot      String
+  createdById   String
+  createdAt     DateTime    @default(now())
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@unique([contentItemId, versionNumber])
+}
+
+// action: created | edited | submitted | approved | rejected | scheduled | rescheduled | cancelled | published | failed | comment
+model ContentActivity {
+  id            String      @id @default(uuid())
+  contentItemId String
+  actorUserId   String?
+  action        String
+  note          String      @default("")
+  createdAt     DateTime    @default(now())
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId])
+}
+
+model MediaAsset {
+  id              String    @id @default(uuid())
+  workspaceId     String
+  storagePath     String
+  fileName        String
+  mimeType        String
+  sizeBytes       Int
+  width           Int?
+  height          Int?
+  durationSeconds Float?
+  folder          String    @default("General")
+  tags            String    @default("[]")
+  sha256          String?
+  createdById     String
+  createdAt       DateTime  @default(now())
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, folder])
+}
+
+// Post-level performance as reported by the platform (or demo data in non-production).
+// source: platform | demo
+model PlatformPost {
+  id              String         @id @default(uuid())
+  workspaceId     String
+  socialAccountId String
+  contentItemId   String?
+  contentPillarId String?
+  platformPostId  String
+  format          String
+  caption         String         @default("")
+  url             String?
+  publishedAt     DateTime
+  reach           Int?
+  impressions     Int?
+  likes           Int?
+  comments        Int?
+  shares          Int?
+  saves           Int?
+  videoViews      Int?
+  linkClicks      Int?
+  source          String         @default("platform")
+  fetchedAt       DateTime       @default(now())
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount  @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  pillar          ContentPillar? @relation(fields: [contentPillarId], references: [id], onDelete: SetNull)
+
+  @@unique([socialAccountId, platformPostId])
+  @@index([workspaceId, publishedAt])
+}
+
+model AccountMetricDaily {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  socialAccountId String
+  date            DateTime
+  followers       Int?
+  reach           Int?
+  impressions     Int?
+  profileVisits   Int?
+  linkClicks      Int?
+  source          String        @default("platform")
+  fetchedAt       DateTime      @default(now())
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([socialAccountId, date])
+  @@index([workspaceId, date])
+}
+
+model AuditReport {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  socialAccountId String
+  overallScore    Int?
+  reportJson      String
+  scoreComponents String
+  dataCoverage    String
+  source          String        @default("platform")
+  generatedAt     DateTime      @default(now())
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, generatedAt])
+}
+
+// status: new | accepted | completed | dismissed ; priority: high | medium | low
+model Recommendation {
+  id              String    @id @default(uuid())
+  workspaceId     String
+  socialAccountId String?
+  category        String    @default("content")
+  title           String
+  description     String
+  evidenceJson    String    @default("[]")
+  expectedImpact  String    @default("")
+  nextStep        String    @default("")
+  priority        String    @default("medium")
+  effort          String    @default("medium")
+  confidence      String    @default("medium")
+  status          String    @default("new")
+  source          String    @default("audit")
+  dedupeKey       String?
+  createdAt       DateTime  @default(now())
+  completedAt     DateTime?
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, dedupeKey])
+  @@index([workspaceId, status])
+}
+
+model Competitor {
+  id             String    @id @default(uuid())
+  workspaceId    String
+  platform       String
+  handle         String
+  url            String    @default("")
+  notes          String    @default("")
+  publicDataJson String    @default("{}")
+  lastAnalyzedAt DateTime?
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// status: planned | active | completed | archived
+model Campaign {
+  id           String        @id @default(uuid())
+  workspaceId  String
+  name         String
+  objective    String        @default("leads")
+  description  String        @default("")
+  startDate    DateTime?
+  endDate      DateTime?
+  status       String        @default("planned")
+  createdAt    DateTime      @default(now())
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contentItems ContentItem[]
+  trackedLinks TrackedLink[]
+  leads        Lead[]
+
+  @@index([workspaceId])
+}
+
+model TrackedLink {
+  id             String      @id @default(uuid())
+  workspaceId    String
+  campaignId     String?
+  contentItemId  String?
+  label          String
+  destinationUrl String
+  trackingCode   String      @unique
+  utmParameters  String      @default("{}")
+  clickCount     Int         @default(0)
+  createdAt      DateTime    @default(now())
+  workspace      Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaign       Campaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  clicks         LinkClick[]
+  leads          Lead[]
+
+  @@index([workspaceId])
+}
+
+// Minimal, privacy-preserving click log: no IP, no full user agent.
+model LinkClick {
+  id            String      @id @default(uuid())
+  trackedLinkId String
+  referrerHost  String?
+  deviceType    String?
+  occurredAt    DateTime    @default(now())
+  trackedLink   TrackedLink @relation(fields: [trackedLinkId], references: [id], onDelete: Cascade)
+
+  @@index([trackedLinkId, occurredAt])
+}
+
+// status: new | contacted | qualified | won | lost
+model Lead {
+  id            String       @id @default(uuid())
+  workspaceId   String
+  campaignId    String?
+  trackedLinkId String?
+  name          String
+  contact       String       @default("")
+  source        String       @default("manual")
+  status        String       @default("new")
+  valueAmount   Float?
+  currency      String       @default("INR")
+  notes         String       @default("")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaign      Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  trackedLink   TrackedLink? @relation(fields: [trackedLinkId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+}
+
+model Report {
+  id          String    @id @default(uuid())
+  workspaceId String
+  title       String
+  type        String    @default("performance")
+  periodStart DateTime
+  periodEnd   DateTime
+  dataJson    String
+  createdById String
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+// status: trialing | active | past_due | canceled
+model Subscription {
+  id                     String    @id @default(uuid())
+  workspaceId            String    @unique
+  provider               String    @default("none")
+  providerCustomerId     String?
+  providerSubscriptionId String?   @unique
+  planId                 String
+  interval               String    @default("monthly")
+  status                 String
+  currentPeriodStart     DateTime
+  currentPeriodEnd       DateTime
+  cancelAtPeriodEnd      Boolean   @default(false)
+  graceUntil             DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Invoice {
+  id                String    @id @default(uuid())
+  workspaceId       String
+  providerInvoiceId String?   @unique
+  planId            String
+  amount            Int // minor units (paise)
+  currency          String    @default("INR")
+  status            String // paid | failed | refunded
+  issuedAt          DateTime  @default(now())
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// Processed webhook events, for idempotency.
+model BillingEvent {
+  id          String   @id @default(uuid())
+  provider    String
+  eventId     String
+  type        String
+  processedAt DateTime @default(now())
+
+  @@unique([provider, eventId])
+}
+
+model UsageEvent {
+  id          String    @id @default(uuid())
+  workspaceId String
+  userId      String?
+  eventType   String // ai_generation | post_scheduled | report_export
+  quantity    Int       @default(1)
+  metadata    String    @default("{}")
+  occurredAt  DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, eventType, occurredAt])
+}
+
+model Notification {
+  id          String    @id @default(uuid())
+  workspaceId String
+  userId      String
+  type        String
+  title       String
+  body        String    @default("")
+  link        String?
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, workspaceId, readAt])
+}
+
+model AuditLog {
+  id           String    @id @default(uuid())
+  workspaceId  String
+  actorUserId  String?
+  action       String
+  resourceType String
+  resourceId   String?
+  metadata     String    @default("{}")
+  createdAt    DateTime  @default(now())
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+// Durable background job queue. status: queued | running | succeeded | failed | dead
+model Job {
+  id             String    @id @default(uuid())
+  type           String
+  workspaceId    String?
+  payload        String    @default("{}")
+  status         String    @default("queued")
+  idempotencyKey String    @unique
+  runAt          DateTime  @default(now())
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(5)
+  lockedAt       DateTime?
+  lockedBy       String?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, runAt])
+}
+
+model PublishAttempt {
+  id            String      @id @default(uuid())
+  contentItemId String
+  jobId         String?
+  attemptNumber Int
+  status        String // succeeded | failed | reminder_sent
+  response      String      @default("{}")
+  error         String?
+  createdAt     DateTime    @default(now())
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId])
+}
+
+// Development outbox; emails are written here when no email provider is configured.
+model EmailOutbox {
+  id        String   @id @default(uuid())
+  to        String
+  subject   String
+  text      String
+  sentVia   String   @default("outbox")
+  createdAt DateTime @default(now())
+}
+
+// Simple fixed-window rate limiting store.
+model RateLimit {
+  key       String   @id
+  count     Int
+  resetAt   DateTime
+}

@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import { createHmac } from "node:crypto";
+import { can, assignableRoles } from "@/lib/permissions";
+import { encryptSecret, decryptSecret, sha256 } from "@/lib/crypto";
+import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
+import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
+import { verifyWebhookSignature } from "@/lib/billing/razorpay";
+import { composeCaption, reviewContent, validateForPlatform } from "@/lib/ai/review";
+import { offlineTemplate } from "@/lib/ai/generate";
+import { zonedWallTimeToUtc, utcToZonedWallTime, dayKey } from "@/lib/time";
+import { generateWeeklyPlan, similarity } from "@/lib/strategy";
+import { signUpSchema, contentSchema } from "@/lib/validation";
+
+describe("roles & permissions", () => {
+  it("enforces the role matrix", () => {
+    expect(can("owner", "billing.manage")).toBe(true);
+    expect(can("admin", "billing.manage")).toBe(false);
+    expect(can("editor", "content.approve")).toBe(false);
+    expect(can("approver", "content.approve")).toBe(true);
+    expect(can("client", "content.create")).toBe(false);
+    expect(can("analyst", "revenue.manage")).toBe(true);
+    expect(can("hacker", "view")).toBe(false);
+    expect(can(null, "view")).toBe(false);
+  });
+  it("never lets anyone assign owner, and only owners create admins", () => {
+    expect(assignableRoles("owner")).not.toContain("owner");
+    expect(assignableRoles("owner")).toContain("admin");
+    expect(assignableRoles("admin")).not.toContain("admin");
+    expect(assignableRoles("editor")).toEqual([]);
+  });
+});
+
+describe("token encryption", () => {
+  it("round-trips and detects tampering", () => {
+    const enc = encryptSecret("access-token-123");
+    expect(enc).not.toContain("access-token-123");
+    expect(decryptSecret(enc)).toBe("access-token-123");
+    const parts = enc.split(".");
+    parts[3] = parts[3]!.slice(0, -2) + (parts[3]!.endsWith("AA") ? "BB" : "AA");
+    expect(() => decryptSecret(parts.join("."))).toThrow();
+  });
+  it("uses unique IVs", () => {
+    expect(encryptSecret("x")).not.toBe(encryptSecret("x"));
+    expect(sha256("a")).toHaveLength(64);
+  });
+});
+
+describe("UTM & tracked links", () => {
+  it("preserves existing params and hash, overwrites utm_*", () => {
+    const url = buildUtmUrl("https://shop.test/menu?ref=bio&utm_source=old#top", { source: "Instagram", medium: "social", campaign: "Diwali Sale 2026" });
+    const u = new URL(url);
+    expect(u.searchParams.get("ref")).toBe("bio");
+    expect(u.searchParams.get("utm_source")).toBe("instagram");
+    expect(u.searchParams.get("utm_campaign")).toBe("diwali_sale_2026");
+    expect(u.hash).toBe("#top");
+  });
+  it("rejects non-http destinations", () => {
+    expect(() => buildUtmUrl("javascript:alert(1)", { source: "x" })).toThrow();
+  });
+  it("suggests defaults and logs only coarse data", () => {
+    expect(suggestUtm({ campaignName: "Brunch Launch", platform: "youtube" })).toMatchObject({ source: "youtube", medium: "video", campaign: "brunch_launch" });
+    expect(normalizeUtmValue("  Hello World! ")).toBe("hello_world");
+    expect(deviceTypeFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)")).toBe("mobile");
+    expect(referrerHost("https://l.instagram.com/?u=secret")).toBe("l.instagram.com");
+  });
+});
+
+describe("billing webhooks", () => {
+  const now = new Date("2026-11-01T00:00:00Z");
+  it("activates, records paid invoices, and applies a grace period on failure", () => {
+    const sub = { id: "sub_1", current_start: 1793500000, current_end: 1796100000, notes: { workspace_id: "w1", plan_id: "growth" } };
+    const charged = applyRazorpayEvent({ event: "subscription.charged", payload: { subscription: { entity: sub }, payment: { entity: { id: "pay_1", amount: 199900, currency: "INR" } } } }, now);
+    expect(charged.patch).toMatchObject({ status: "active", planId: "growth", graceUntil: null });
+    expect(charged.invoice).toMatchObject({ amount: 199900, status: "paid" });
+    const pending = applyRazorpayEvent({ event: "subscription.pending", payload: { subscription: { entity: sub } } }, now);
+    expect(pending.patch?.status).toBe("past_due");
+    expect(pending.patch?.graceUntil?.getTime()).toBe(now.getTime() + GRACE_DAYS * 86400_000);
+    const cancelled = applyRazorpayEvent({ event: "subscription.cancelled", payload: { subscription: { entity: sub } } }, now);
+    expect(cancelled.patch?.status).toBe("canceled");
+  });
+  it("verifies HMAC signatures over the raw body", () => {
+    const body = JSON.stringify({ event: "subscription.activated" });
+    const sig = createHmac("sha256", "whsec").update(body).digest("hex");
+    expect(verifyWebhookSignature(body, sig, "whsec")).toBe(true);
+    expect(verifyWebhookSignature(body + " ", sig, "whsec")).toBe(false);
+    expect(verifyWebhookSignature(body, null, "whsec")).toBe(false);
+  });
+});
+
+describe("content safety & platform validation", () => {
+  it("flags unsupported claims and avoid-list terms", () => {
+    const flags = reviewContent(
+      { platform: "instagram", caption: "Guaranteed results! 100% painless. Voted #1 in Chennai, cheap prices.", hashtags: [] },
+      { avoidTerms: ["cheap"] },
+    );
+    expect(flags.some((f) => /guarantee/i.test(f))).toBe(true);
+    expect(flags.some((f) => /100%/.test(f))).toBe(true);
+    expect(flags.some((f) => /Superlative/.test(f))).toBe(true);
+    expect(flags.some((f) => /avoid list/.test(f))).toBe(true);
+  });
+  it("blocks over-limit captions, missing media and unsupported formats", () => {
+    const long = validateForPlatform({ platform: "x", format: "post", caption: "a".repeat(300), hashtags: [], mediaCount: 0 });
+    expect(long.some((v) => v.level === "error" && /280/.test(v.message))).toBe(true);
+    const ig = validateForPlatform({ platform: "instagram", format: "post", caption: "hi", hashtags: [], mediaCount: 0 });
+    expect(ig.some((v) => v.level === "error" && /media/.test(v.message))).toBe(true);
+    const fmt = validateForPlatform({ platform: "linkedin", format: "reel", caption: "hi", hashtags: [], mediaCount: 1 });
+    expect(fmt.some((v) => /doesn't support/.test(v.message))).toBe(true);
+    expect(validateForPlatform({ platform: "linkedin", format: "post", caption: "Hello", hashtags: ["a"], mediaCount: 0 })).toEqual([]);
+  });
+  it("composes hook, caption, CTA and hashtags without duplication", () => {
+    expect(composeCaption({ hook: "Hook", caption: "Body", cta: "Book now", hashtags: ["cafe", "#brunch"] })).toBe("Hook\n\nBody\n\nBook now\n\n#cafe #brunch");
+  });
+  it("offline template never invents facts — it uses placeholders and flags them", () => {
+    const out = offlineTemplate(
+      { platform: "instagram", format: "reel", goal: "leads", topic: "Weekend brunch", tone: "friendly", language: "English", length: "medium", cta: "", include: "", exclude: "" },
+      { businessName: "Bloom", category: "Cafe", audienceDescription: "", location: "", productsServices: [], differentiators: "", offers: "", ctaPreferences: [], avoidTerms: [], complianceNotes: "", website: "" },
+      null,
+    );
+    expect(out.caption).toMatch(/\[/);
+    expect(out.script.length).toBeGreaterThan(0);
+    expect(out.reviewFlags.length).toBeGreaterThan(0);
+    expect(out.caption).not.toMatch(/\d+%/);
+  });
+});
+
+describe("timezones", () => {
+  it("converts wall time in a timezone to UTC and back", () => {
+    const utc = zonedWallTimeToUtc("2026-11-04T18:00", "Asia/Kolkata");
+    expect(utc.toISOString()).toBe("2026-11-04T12:30:00.000Z");
+    expect(utcToZonedWallTime(utc, "Asia/Kolkata")).toBe("2026-11-04T18:00");
+    expect(dayKey(new Date("2026-11-04T20:00:00Z"), "Asia/Kolkata")).toBe("2026-11-05");
+  });
+  it("handles daylight-saving transitions", () => {
+    // US DST ends 2026-11-01; 09:00 EST = 14:00 UTC, 09:00 EDT the day before = 13:00 UTC.
+    expect(zonedWallTimeToUtc("2026-11-02T09:00", "America/New_York").toISOString()).toBe("2026-11-02T14:00:00.000Z");
+    expect(zonedWallTimeToUtc("2026-10-31T09:00", "America/New_York").toISOString()).toBe("2026-10-31T13:00:00.000Z");
+  });
+});
+
+describe("weekly planning", () => {
+  it("detects near-duplicate ideas", () => {
+    expect(similarity("3 tips for weekend brunch", "Three tips for your weekend brunch")).toBeGreaterThan(0.5);
+    expect(similarity("Meet the team", "Diwali offer on cakes")).toBe(0);
+  });
+  it("creates one idea per requested day, ordered, using best slots and flagging duplicates", () => {
+    const items = generateWeeklyPlan({
+      weekStart: "2026-11-09",
+      postsPerWeek: 3,
+      accounts: [{ id: "a1", platform: "instagram", formats: ["post", "reel"], bestFormat: "reel" }],
+      pillars: [
+        { id: "p1", name: "Education", objective: "awareness", engagementRate: 6, posts: 10 },
+        { id: "p2", name: "Offers", objective: "sales", engagementRate: 3, posts: 8 },
+      ],
+      bestSlots: [{ day: 3, hour: 18 }],
+      products: ["weekend brunch"],
+      existingTitles: ["A quick tip about weekend brunch"],
+      existingDays: [],
+    });
+    expect(items).toHaveLength(3);
+    expect(items.map((i) => i.date)).toEqual([...items.map((i) => i.date)].sort());
+    const wed = items.find((i) => i.date === "2026-11-11");
+    expect(wed?.time).toBe("18:00");
+    expect(items.every((i) => i.format === "reel")).toBe(true);
+    expect(items.some((i) => i.duplicateOf)).toBe(true);
+  });
+});
+
+describe("input validation", () => {
+  it("requires strong passwords and accepted terms", () => {
+    expect(signUpSchema.safeParse({ name: "A B", email: "a@b.co", password: "short", acceptTerms: true }).success).toBe(false);
+    expect(signUpSchema.safeParse({ name: "A B", email: "a@b.co", password: "longenough1", acceptTerms: false }).success).toBe(false);
+    expect(signUpSchema.safeParse({ name: "A B", email: "A@B.CO ", password: "longenough1", acceptTerms: true }).success).toBe(true);
+  });
+  it("rejects malformed hashtags", () => {
+    expect(contentSchema.safeParse({ hashtags: ["ok_tag", "bad tag"] }).success).toBe(false);
+    expect(contentSchema.safeParse({ hashtags: ["#ok", "चाय"] }).success).toBe(true);
+  });
+});

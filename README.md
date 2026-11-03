@@ -1,0 +1,122 @@
+# RF Media — AI Social Media Growth & Revenue Platform
+
+A SaaS web app that helps businesses and creators **audit → plan → create → schedule/publish → measure → improve** their social media, with AI assistance. Built from `AI_Social_Media_Growth_App_PRD.md` (the product source of truth).
+
+## Stack
+
+- **Next.js 15** (App Router, server components + server actions), **TypeScript**, **Tailwind CSS v4**
+- **Prisma** ORM — SQLite locally, PostgreSQL for staging/production
+- **Zod** validation on every form and API input
+- **Radix UI** primitives (accessible dialogs, menus, tooltips, tabs), **Lucide** icons, **Recharts**
+- **Anthropic Claude** (`@anthropic-ai/sdk`) for content generation, server-side only
+- **Vitest** unit and integration tests
+
+## Getting started
+
+```bash
+npm install
+cp .env.example .env        # then fill ENCRYPTION_KEY and CRON_SECRET (see comments)
+npx prisma migrate dev      # creates prisma/dev.db and applies migrations
+npm run db:seed             # optional: demo workspace (local only)
+npm run dev                 # http://localhost:3000
+npm run worker              # in a second terminal: runs scheduled publishing & syncs
+```
+
+Demo login after seeding (local only): `demo@rfmedia.test` / `DemoLocal2026`.
+
+In local development, emails (verification, password reset, invitations) are written to the **dev outbox** at `/dev/outbox` instead of being sent.
+
+## Scripts
+
+| Script | Purpose |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` / `start` | Production build / server |
+| `npm run lint` | Type-check (`tsc --noEmit`) |
+| `npm test` | Unit + integration tests (uses a throwaway `prisma/test.db`) |
+| `npm run db:migrate` / `db:deploy` | Create / apply migrations |
+| `npm run worker` | Polls `POST /api/jobs/run` every 30 s |
+
+## Environments
+
+`APP_ENV` = `local` | `staging` | `production`.
+
+- **Demo data, demo accounts, simulated publishing and simulated checkout are disabled when `APP_ENV=production`.** Everywhere they appear they are labelled.
+- Staging/production: set `provider = "postgresql"` in `prisma/schema.prisma`, point `DATABASE_URL` at Postgres, run `npx prisma migrate dev --name init` once against an empty Postgres to create a Postgres migration, then `npm run db:deploy` in CI. Use separate databases and separate OAuth apps per environment.
+- Media files are stored on local disk (`storage/`) in development. Swap `lib/media.ts` (`putObject/getObject/removeObject`) for an S3-compatible bucket in production.
+- Schedule `POST /api/jobs/run` (header `Authorization: Bearer $CRON_SECRET`) every minute with your platform scheduler instead of `npm run worker`.
+
+## Required configuration
+
+| Variable | Needed for | Notes |
+|---|---|---|
+| `DATABASE_URL` | everything | |
+| `ENCRYPTION_KEY` | OAuth token encryption (AES-256-GCM) | 32 random bytes, base64 |
+| `CRON_SECRET` | job runner endpoint | long random string |
+| `APP_URL` | links in emails, OAuth redirects | |
+| `ANTHROPIC_API_KEY` | AI content generation | Without it the studio uses a clearly labelled offline template generator. Model: `AI_MODEL` (default `claude-opus-5-5`) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | real email delivery | otherwise dev outbox |
+| `META_APP_ID/SECRET` | Instagram & Facebook Pages | Meta app review required for `instagram_content_publish`, `pages_manage_posts`, insights scopes |
+| `LINKEDIN_CLIENT_ID/SECRET` | LinkedIn | `w_member_social`; analytics needs Community Management API approval |
+| `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
+| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin`. Others use the reminder workflow. |
+| `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_<PLAN>_<INTERVAL>` | billing | otherwise simulated checkout in non-production |
+
+OAuth redirect URI to register with each provider: `${APP_URL}/api/oauth/<platform>/callback`.
+
+## Architecture overview
+
+```
+app/(marketing)/      Public site: landing, features, use cases, pricing, sample report, FAQ, contact, legal
+app/(auth)/           Sign in/up, password reset, email verification
+app/onboarding/       Progressive onboarding wizard
+app/app/              Authenticated app (one folder per module, co-located server actions)
+app/api/              OAuth start/callback, media upload/serve, job runner, billing webhook
+app/l/[code]          Tracked-link redirect (privacy-preserving click log)
+lib/                  Domain logic: auth, workspace access control, permissions, platforms, AI,
+                      analytics (metrics, best-time, audit), jobs, integrations, billing, time
+components/           Design system (components/ui), shell, charts, shared domain components
+prisma/               Schema, migrations, seed
+tests/                Vitest unit + integration tests
+```
+
+### Security & tenancy
+
+- Sessions: random token in an httpOnly cookie; only its SHA-256 hash is stored.
+- Every page calls `requireWorkspace(permission)` and every mutation goes through `workspaceAction(permission, schema, handler)` (`lib/action.ts`). Membership is re-checked against the database on each request; all queries filter by `workspaceId`.
+- Roles: owner, admin, editor, approver, analyst, client (`lib/permissions.ts`).
+- OAuth tokens are encrypted at rest; disconnecting deletes them. OAuth `state` is bound to the browser and workspace.
+- Secrets never reach the browser; AI, social APIs and billing run server-side only.
+- Rate limits on sign-in, sign-up, reset, invitations and contact; webhook signatures are verified with timing-safe comparison; webhooks are idempotent.
+
+### Publishing pipeline
+
+Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<scheduledAt>`. The runner atomically claims jobs, then moves content `scheduled → publishing` with a conditional update, so concurrent runners or retries can never publish twice (covered by `tests/publishing.test.ts`). Rescheduled posts make old jobs no-ops. Failures retry with exponential backoff, then mark the post **failed** with an explanation and notify the team. A post is only marked **published** when the platform returns a post ID. Where direct publishing isn't verified or supported, the post goes through the **reminder workflow**: at the scheduled time the team is notified with the content ready to copy, and marks it published manually.
+
+### Metrics & recommendations
+
+- Formulas live in `lib/analytics/metrics.ts` and are shown in the UI (engagement rate = Σ engagements ÷ Σ reach × 100).
+- Best time to post (`lib/analytics/best-time.ts`): timezone-normalised, weekday × 3-hour windows, median relative to the account's own median, recency-weighted, minimum sample per window, explicit "not enough data" state.
+- Audit (`lib/analytics/audit.ts`): transparent score components with weights and methods; components without data are excluded; findings carry evidence, priority, effort and confidence; data coverage is listed.
+
+## Integration status (honest)
+
+| Area | Status |
+|---|---|
+| OAuth connect (Meta, LinkedIn, Google/YouTube) | Implemented; requires your OAuth app credentials and platform review |
+| Profile identification after connect | Implemented (LinkedIn userinfo, YouTube channels, Meta pages/IG business) |
+| Direct publishing | LinkedIn text posts implemented behind `FEATURE_PUBLISHING_PLATFORMS`; other platforms use the reminder workflow until their adapters are verified |
+| Analytics import from real platforms | **Not yet implemented** — sync verifies the connection and records the status honestly. Demo accounts provide sample data in non-production |
+| TikTok, Pinterest, X | Planned (app review required) |
+| Competitor data | Team-logged public observations only (no scraping, no private data) |
+| Billing | Razorpay subscription boundary + webhook implemented; requires plan IDs; simulated checkout outside production |
+| Email | Resend when configured; dev outbox otherwise |
+| MFA, OAuth sign-in (Google) | Not yet implemented |
+
+## Testing
+
+```bash
+npm test
+```
+
+Covers metric formulas, best-time estimation, audit scoring, permissions, token encryption, UTM building, billing webhook transitions and signature verification, content safety checks, platform validation, timezone/DST conversion, weekly planning, input validation, and publishing idempotency against a real database.

@@ -1,0 +1,138 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Field, Input } from "@/components/ui/input";
+import { useAction } from "@/components/use-action";
+import { updateWorkspace, updateProfile, changePassword, deleteWorkspace } from "./actions";
+
+export function WorkspaceForm({ name, timezone }: { name: string; timezone: string }) {
+  const [form, setForm] = React.useState({ name, timezone });
+  const { run, pending, fieldErrors } = useAction(updateWorkspace);
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(form);
+      }}
+    >
+      <Field label="Workspace name" htmlFor="ws-name" error={fieldErrors.name}>
+        <Input id="ws-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      </Field>
+      <Field label="Timezone" htmlFor="ws-tz" error={fieldErrors.timezone} hint="IANA name, e.g. Asia/Kolkata or Europe/London.">
+        <Input id="ws-tz" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} list="tz-list" />
+        <datalist id="tz-list">
+          {["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney"].map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" loading={pending}>
+          Save changes
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function ProfileForm({ name }: { name: string }) {
+  const [value, setValue] = React.useState(name);
+  const { run, pending, fieldErrors } = useAction(updateProfile);
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run({ name: value });
+      }}
+    >
+      <Field label="Full name" htmlFor="pf-name" error={fieldErrors.name}>
+        <Input id="pf-name" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="name" />
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" loading={pending}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function PasswordForm() {
+  const ref = React.useRef<HTMLFormElement>(null);
+  const { run, pending, fieldErrors } = useAction(changePassword, { onSuccess: () => ref.current?.reset() });
+  return (
+    <form
+      ref={ref}
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        run({ currentPassword: String(f.get("currentPassword") ?? ""), newPassword: String(f.get("newPassword") ?? "") });
+      }}
+    >
+      <Field label="Current password" htmlFor="pw-current" error={fieldErrors.currentPassword}>
+        <Input id="pw-current" name="currentPassword" type="password" autoComplete="current-password" />
+      </Field>
+      <Field label="New password" htmlFor="pw-new" error={fieldErrors.newPassword} hint="At least 10 characters, with a letter and a number.">
+        <Input id="pw-new" name="newPassword" type="password" autoComplete="new-password" />
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" loading={pending}>
+          Change password
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function DeleteWorkspace({ name }: { name: string }) {
+  const router = useRouter();
+  const [open, setOpen] = React.useState(false);
+  const [typed, setTyped] = React.useState("");
+  const { run, pending } = useAction(deleteWorkspace, {
+    onSuccess: (r) => {
+      setOpen(false);
+      router.push((r.data as { redirect: string }).redirect);
+      router.refresh();
+    },
+  });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setTyped("");
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="danger">
+          <Trash2 /> Delete workspace
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        title="Delete this workspace?"
+        description="All content, connected accounts, analytics, campaigns, leads and reports will be permanently deleted. Stored access tokens are deleted too."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
+              Cancel
+            </Button>
+            <Button variant="danger" disabled={typed !== name} loading={pending} onClick={() => run({ confirmName: typed })}>
+              Delete permanently
+            </Button>
+          </>
+        }
+      >
+        <Field label={`Type “${name}” to confirm`} htmlFor="del-confirm">
+          <Input id="del-confirm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        </Field>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,108 @@
+import { Check, Minus } from "lucide-react";
+import { PricingCards } from "@/components/marketing/pricing-cards";
+import { CtaBand, FaqList, PageHero, Section, SectionHeading } from "@/components/marketing/section";
+import { BILLING_FAQ } from "@/components/marketing/content";
+import { FEATURE_LABELS, PLAN_LIST, type Feature } from "@/lib/billing/plans";
+import { formatNumber } from "@/lib/utils";
+
+export const metadata = { title: "Pricing" };
+
+const limitRows: { label: string; key: keyof (typeof PLAN_LIST)[number]["limits"]; suffix?: string }[] = [
+  { label: "Connected social accounts", key: "accounts" },
+  { label: "Team seats", key: "seats" },
+  { label: "Scheduled posts / month", key: "scheduledPostsPerMonth" },
+  { label: "AI generations / month", key: "aiGenerationsPerMonth" },
+  { label: "Analytics history", key: "analyticsHistoryDays", suffix: " days" },
+  { label: "Tracked competitors", key: "competitors" },
+];
+
+const baseRows = ["Brand profile & AI context", "AI content studio", "Content calendar & drafts", "Scheduling where supported", "Basic analytics", "Media library"];
+
+export default function PricingPage() {
+  return (
+    <>
+      <PageHero eyebrow="Pricing" title="Plans for every stage" description="Start with a 14-day trial of Growth. No card required. Change plans whenever you need to." />
+      <Section className="pt-12 sm:pt-16">
+        <PricingCards />
+      </Section>
+
+      <div className="border-y border-border bg-surface">
+        <Section className="py-14 sm:py-20">
+          <SectionHeading title="Compare plans" />
+          <div className="mt-10 overflow-x-auto rounded-xl border border-border scrollbar-thin">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="bg-subtle">
+                  <th className="px-4 py-3 text-left font-medium text-muted sm:px-5">&nbsp;</th>
+                  {PLAN_LIST.map((p) => (
+                    <th key={p.id} className="px-4 py-3 text-left font-semibold text-fg sm:px-5">
+                      {p.name}
+                      <span className="block text-xs font-normal text-muted">{p.tier}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td colSpan={4} className="border-t border-border bg-bg px-4 py-2 text-xs font-medium tracking-wide text-faint uppercase sm:px-5">
+                    Limits
+                  </td>
+                </tr>
+                {limitRows.map((row) => (
+                  <tr key={row.key} className="border-t border-border">
+                    <td className="px-4 py-3 text-fg-2 sm:px-5">{row.label}</td>
+                    {PLAN_LIST.map((p) => (
+                      <td key={p.id} className="px-4 py-3 text-fg tabular sm:px-5">
+                        {p.limits[row.key] === 0 ? <Minus className="size-4 text-faint" aria-label="Not included" /> : `${formatNumber(p.limits[row.key])}${row.suffix ?? ""}`}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={4} className="border-t border-border bg-bg px-4 py-2 text-xs font-medium tracking-wide text-faint uppercase sm:px-5">
+                    Features
+                  </td>
+                </tr>
+                {baseRows.map((label) => (
+                  <tr key={label} className="border-t border-border">
+                    <td className="px-4 py-3 text-fg-2 sm:px-5">{label}</td>
+                    {PLAN_LIST.map((p) => (
+                      <td key={p.id} className="px-4 py-3 sm:px-5">
+                        <Check className="size-4 text-primary" aria-label="Included" />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {(Object.keys(FEATURE_LABELS) as Feature[]).map((f) => (
+                  <tr key={f} className="border-t border-border">
+                    <td className="px-4 py-3 text-fg-2 sm:px-5">{FEATURE_LABELS[f].label}</td>
+                    {PLAN_LIST.map((p) => (
+                      <td key={p.id} className="px-4 py-3 sm:px-5">
+                        {p.features.includes(f) ? (
+                          <Check className="size-4 text-primary" aria-label="Included" />
+                        ) : (
+                          <Minus className="size-4 text-faint" aria-label="Not included" />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-4 text-xs text-muted">
+            Feature availability on each social platform depends on that platform's official API and approval status. Introductory prices in INR, exclusive of taxes.
+          </p>
+        </Section>
+      </div>
+
+      <Section>
+        <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">
+          <SectionHeading align="left" eyebrow="Billing FAQ" title="About plans and payments" />
+          <FaqList items={BILLING_FAQ} />
+        </div>
+      </Section>
+      <CtaBand />
+    </>
+  );
+}

@@ -1,0 +1,185 @@
+/**
+ * Platform capability registry (safe for client and server — no secrets).
+ * Limits are configuration, not hard-coded assumptions: review against current official docs before launch.
+ */
+export const PLATFORM_IDS = ["instagram", "facebook", "linkedin", "youtube", "tiktok", "pinterest", "x"] as const;
+export type PlatformId = (typeof PLATFORM_IDS)[number];
+
+export const FORMATS = ["post", "carousel", "reel", "short", "video", "story", "article", "pin", "thread"] as const;
+export type Format = (typeof FORMATS)[number];
+
+export const FORMAT_LABELS: Record<Format, string> = {
+  post: "Single post",
+  carousel: "Carousel",
+  reel: "Reel",
+  short: "Short",
+  video: "Video",
+  story: "Story",
+  article: "Article",
+  pin: "Pin",
+  thread: "Thread",
+};
+
+export type PlatformMeta = {
+  id: PlatformId;
+  name: string;
+  monogram: string;
+  color: string;
+  captionLimit: number;
+  hashtagLimit: number;
+  recommendedHashtags: [number, number];
+  formats: Format[];
+  /** Formats the official API can publish directly (once the integration is verified). */
+  apiPublishFormats: Format[];
+  media: { maxImageMB: number; maxVideoMB: number; aspectRatios: string[]; videoMaxSeconds: number };
+  oauthProvider: "meta" | "linkedin" | "google" | null;
+  scopes: { scope: string; reason: string }[];
+  analyticsNotes: string;
+  publishingNotes: string;
+  docsUrl: string;
+};
+
+export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
+  instagram: {
+    id: "instagram",
+    name: "Instagram",
+    monogram: "IG",
+    color: "#d6286f",
+    captionLimit: 2200,
+    hashtagLimit: 30,
+    recommendedHashtags: [3, 8],
+    formats: ["post", "carousel", "reel", "story"],
+    apiPublishFormats: ["post", "carousel", "reel"],
+    media: { maxImageMB: 8, maxVideoMB: 300, aspectRatios: ["1:1", "4:5", "1.91:1", "9:16"], videoMaxSeconds: 900 },
+    oauthProvider: "meta",
+    scopes: [
+      { scope: "instagram_basic", reason: "Read your profile and media list" },
+      { scope: "instagram_manage_insights", reason: "Read reach, impressions and engagement" },
+      { scope: "instagram_content_publish", reason: "Publish posts you schedule and approve" },
+      { scope: "pages_show_list", reason: "Find the Facebook Page linked to your professional account" },
+    ],
+    analyticsNotes: "Requires an Instagram professional (business or creator) account linked to a Facebook Page.",
+    publishingNotes: "Stories are not published via API here; they use the reminder workflow.",
+    docsUrl: "https://developers.facebook.com/docs/instagram-platform",
+  },
+  facebook: {
+    id: "facebook",
+    name: "Facebook Page",
+    monogram: "f",
+    color: "#1877f2",
+    captionLimit: 63206,
+    hashtagLimit: 30,
+    recommendedHashtags: [0, 3],
+    formats: ["post", "video", "reel"],
+    apiPublishFormats: ["post", "video"],
+    media: { maxImageMB: 10, maxVideoMB: 1024, aspectRatios: ["1:1", "4:5", "16:9", "9:16"], videoMaxSeconds: 14400 },
+    oauthProvider: "meta",
+    scopes: [
+      { scope: "pages_show_list", reason: "List Pages you manage" },
+      { scope: "pages_read_engagement", reason: "Read post engagement" },
+      { scope: "read_insights", reason: "Read Page and post insights" },
+      { scope: "pages_manage_posts", reason: "Publish posts you schedule and approve" },
+    ],
+    analyticsNotes: "Page insights only; personal profiles are not supported by the API.",
+    publishingNotes: "Publishing to Pages only.",
+    docsUrl: "https://developers.facebook.com/docs/pages-api",
+  },
+  linkedin: {
+    id: "linkedin",
+    name: "LinkedIn",
+    monogram: "in",
+    color: "#0a66c2",
+    captionLimit: 3000,
+    hashtagLimit: 10,
+    recommendedHashtags: [0, 3],
+    formats: ["post", "carousel", "video", "article"],
+    apiPublishFormats: ["post"],
+    media: { maxImageMB: 8, maxVideoMB: 200, aspectRatios: ["1:1", "4:5", "1.91:1", "16:9"], videoMaxSeconds: 600 },
+    oauthProvider: "linkedin",
+    scopes: [
+      { scope: "openid profile", reason: "Identify the member who connects" },
+      { scope: "w_member_social", reason: "Publish posts you schedule and approve" },
+    ],
+    analyticsNotes: "Member post analytics require additional LinkedIn product approval (Community Management API).",
+    publishingNotes: "Text posts first; other formats use the reminder workflow until verified.",
+    docsUrl: "https://learn.microsoft.com/linkedin/",
+  },
+  youtube: {
+    id: "youtube",
+    name: "YouTube",
+    monogram: "YT",
+    color: "#e62117",
+    captionLimit: 5000,
+    hashtagLimit: 15,
+    recommendedHashtags: [1, 3],
+    formats: ["short", "video"],
+    apiPublishFormats: ["short", "video"],
+    media: { maxImageMB: 2, maxVideoMB: 4096, aspectRatios: ["16:9", "9:16"], videoMaxSeconds: 43200 },
+    oauthProvider: "google",
+    scopes: [
+      { scope: "youtube.readonly", reason: "Read your channel and video list" },
+      { scope: "yt-analytics.readonly", reason: "Read views, watch time and audience activity" },
+      { scope: "youtube.upload", reason: "Upload videos you schedule and approve" },
+    ],
+    analyticsNotes: "Watch time and audience activity come from the YouTube Analytics API.",
+    publishingNotes: "Uploads from unverified API projects are restricted to private visibility by YouTube.",
+    docsUrl: "https://developers.google.com/youtube/v3",
+  },
+  tiktok: {
+    id: "tiktok",
+    name: "TikTok",
+    monogram: "TT",
+    color: "#111111",
+    captionLimit: 2200,
+    hashtagLimit: 20,
+    recommendedHashtags: [3, 5],
+    formats: ["short", "video"],
+    apiPublishFormats: [],
+    media: { maxImageMB: 20, maxVideoMB: 4096, aspectRatios: ["9:16"], videoMaxSeconds: 600 },
+    oauthProvider: null,
+    scopes: [],
+    analyticsNotes: "Planned. Requires TikTok developer app review.",
+    publishingNotes: "Content Posting API requires an audited app; reminder workflow until then.",
+    docsUrl: "https://developers.tiktok.com/",
+  },
+  pinterest: {
+    id: "pinterest",
+    name: "Pinterest",
+    monogram: "P",
+    color: "#bd081c",
+    captionLimit: 500,
+    hashtagLimit: 20,
+    recommendedHashtags: [0, 5],
+    formats: ["pin", "video"],
+    apiPublishFormats: [],
+    media: { maxImageMB: 20, maxVideoMB: 2048, aspectRatios: ["2:3", "1:1", "9:16"], videoMaxSeconds: 900 },
+    oauthProvider: null,
+    scopes: [],
+    analyticsNotes: "Planned.",
+    publishingNotes: "Planned; reminder workflow until the integration is reviewed.",
+    docsUrl: "https://developers.pinterest.com/",
+  },
+  x: {
+    id: "x",
+    name: "X",
+    monogram: "X",
+    color: "#18181b",
+    captionLimit: 280,
+    hashtagLimit: 5,
+    recommendedHashtags: [0, 2],
+    formats: ["post", "thread", "video"],
+    apiPublishFormats: [],
+    media: { maxImageMB: 5, maxVideoMB: 512, aspectRatios: ["16:9", "1:1"], videoMaxSeconds: 140 },
+    oauthProvider: null,
+    scopes: [],
+    analyticsNotes: "Planned. API access tier determines available metrics.",
+    publishingNotes: "Planned; reminder workflow until API access is confirmed.",
+    docsUrl: "https://developer.x.com/",
+  },
+};
+
+export const platformList = PLATFORM_IDS.map((id) => PLATFORMS[id]);
+
+export function getPlatform(id: string): PlatformMeta {
+  return PLATFORMS[(PLATFORM_IDS as readonly string[]).includes(id) ? (id as PlatformId) : "instagram"];
+}

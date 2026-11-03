@@ -1,0 +1,63 @@
+import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { db } from "@/lib/db";
+import { getWorkspaceContext } from "@/lib/workspace";
+import { exchangeCode, fetchProfile } from "@/lib/integrations/oauth";
+import { encryptSecret, safeEqual } from "@/lib/crypto";
+import { platformSchema } from "@/lib/validation";
+import { logAudit } from "@/lib/activity";
+import { enqueue } from "@/lib/jobs/queue";
+import { env } from "@/lib/env";
+
+export async function GET(req: Request, { params }: { params: Promise<{ platform: string }> }) {
+  const { platform: raw } = await params;
+  const url = new URL(req.url);
+  const back = (q: string) => NextResponse.redirect(new URL(`/app/accounts?${q}`, env.APP_URL));
+  const jar = await cookies();
+  const stored = jar.get("rf_oauth")?.value;
+  jar.delete({ name: "rf_oauth", path: "/api/oauth" });
+
+  const parsed = platformSchema.safeParse(raw);
+  if (!parsed.success || !stored) return back("error=state");
+  const platform = parsed.data;
+  const saved = JSON.parse(stored) as { state: string; platform: string; workspaceId: string };
+  const state = url.searchParams.get("state") ?? "";
+  if (saved.platform !== platform || !safeEqual(saved.state, state)) return back("error=state");
+  if (url.searchParams.get("error")) return back("error=denied");
+
+  const ctx = await getWorkspaceContext();
+  if (!ctx || ctx.workspace.id !== saved.workspaceId || !ctx.can("accounts.manage")) return back("error=forbidden");
+  const code = url.searchParams.get("code");
+  if (!code) return back("error=denied");
+
+  try {
+    const tokens = await exchangeCode(platform, code);
+    const profiles = await fetchProfile(platform, tokens.accessToken);
+    if (!profiles.length) return back("error=no_accounts");
+    for (const p of profiles) {
+      const data = {
+        username: p.username,
+        displayName: p.displayName,
+        accountType: p.accountType,
+        connectionStatus: "connected",
+        isDemo: false,
+        grantedScopes: JSON.stringify(tokens.scopes),
+        encryptedAccessToken: encryptSecret(tokens.accessToken),
+        encryptedRefreshToken: tokens.refreshToken ? encryptSecret(tokens.refreshToken) : null,
+        tokenExpiresAt: tokens.expiresAt ?? null,
+        lastError: null,
+      };
+      const account = await db.socialAccount.upsert({
+        where: { workspaceId_platform_platformAccountId: { workspaceId: ctx.workspace.id, platform, platformAccountId: p.platformAccountId } },
+        create: { ...data, workspaceId: ctx.workspace.id, platform, platformAccountId: p.platformAccountId, timezone: ctx.workspace.timezone },
+        update: data,
+      });
+      await logAudit(ctx.workspace.id, ctx.user.id, "social_account.connected", "social_account", account.id, { platform, scopes: tokens.scopes });
+      await enqueue("sync_account", `sync:${account.id}:${Date.now()}`, { socialAccountId: account.id }, { workspaceId: ctx.workspace.id });
+    }
+    return back(`connected=${profiles.length}`);
+  } catch (err) {
+    console.error("[oauth] callback failed", platform, (err as Error).message);
+    return back("error=exchange");
+  }
+}

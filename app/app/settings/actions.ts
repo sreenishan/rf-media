@@ -1,0 +1,70 @@
+"use server";
+
+import { z } from "zod";
+import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
+import { workspaceAction, UserError } from "@/lib/action";
+import { logAudit } from "@/lib/activity";
+import { password as passwordSchema } from "@/lib/validation";
+import { rateLimit } from "@/lib/rate-limit";
+import { WORKSPACE_COOKIE } from "@/lib/workspace";
+import { SESSION_COOKIE } from "@/lib/auth/session";
+import { sha256 } from "@/lib/crypto";
+
+function isValidTimezone(tz: string) {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const updateWorkspace = workspaceAction(
+  "workspace.manage",
+  z.object({
+    name: z.string().trim().min(2, "Enter a workspace name").max(80),
+    timezone: z.string().trim().min(1).max(64).refine(isValidTimezone, "Enter a valid IANA timezone, e.g. Asia/Kolkata"),
+  }),
+  async (input, ctx) => {
+    await db.workspace.update({ where: { id: ctx.workspace.id }, data: input });
+    await logAudit(ctx.workspace.id, ctx.user.id, "workspace.updated", "workspace", ctx.workspace.id, input);
+    revalidatePath("/app", "layout");
+    return { ok: true, message: "Workspace settings saved" };
+  },
+);
+
+export const updateProfile = workspaceAction("view", z.object({ name: z.string().trim().min(2, "Enter your name").max(80) }), async ({ name }, ctx) => {
+  await db.user.update({ where: { id: ctx.user.id }, data: { name } });
+  revalidatePath("/app", "layout");
+  return { ok: true, message: "Profile updated" };
+});
+
+export const changePassword = workspaceAction(
+  "view",
+  z.object({ currentPassword: z.string().min(1, "Enter your current password"), newPassword: passwordSchema }),
+  async ({ currentPassword, newPassword }, ctx) => {
+    if (!(await rateLimit(`pwchange:${ctx.user.id}`, 5, 900))) throw new UserError("Too many attempts. Try again in 15 minutes.");
+    const user = await db.user.findUnique({ where: { id: ctx.user.id } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      return { ok: false, error: "Current password is incorrect.", fieldErrors: { currentPassword: ["Current password is incorrect"] } };
+    }
+    await db.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(newPassword, 12) } });
+    // Sign out other sessions, keep this one.
+    const token = (await cookies()).get(SESSION_COOKIE)?.value;
+    await db.session.deleteMany({ where: { userId: user.id, ...(token && { tokenHash: { not: sha256(token) } }) } });
+    return { ok: true, message: "Password changed. Other devices were signed out." };
+  },
+);
+
+export const deleteWorkspace = workspaceAction("workspace.delete", z.object({ confirmName: z.string() }), async ({ confirmName }, ctx) => {
+  if (ctx.workspace.ownerUserId !== ctx.user.id) throw new UserError("Only the workspace owner can delete it.");
+  if (confirmName.trim() !== ctx.workspace.name) throw new UserError("The name you typed doesn't match the workspace name.");
+  // Cascades remove members, content, accounts (including encrypted tokens), analytics, leads, etc.
+  await db.workspace.delete({ where: { id: ctx.workspace.id } });
+  (await cookies()).delete(WORKSPACE_COOKIE);
+  const remaining = await db.workspaceMember.count({ where: { userId: ctx.user.id, status: "active" } });
+  return { ok: true, data: { redirect: remaining > 0 ? "/app" : "/onboarding" } };
+});

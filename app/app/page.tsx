@@ -1,0 +1,325 @@
+import Link from "next/link";
+import {
+  AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, Circle, Clock, Eye, Heart, Link2, Plug, Send, Sparkles, TrendingUp, Users, WandSparkles,
+} from "lucide-react";
+import { db } from "@/lib/db";
+import { requireWorkspace } from "@/lib/workspace";
+import { overview, rangeFromParam, bestTimeFor } from "@/lib/analytics/queries";
+import { FORMULAS, engagementRate } from "@/lib/analytics/metrics";
+import { WINDOWS } from "@/lib/analytics/best-time";
+import { parseJson } from "@/lib/json";
+import { FORMAT_LABELS, type Format } from "@/lib/platforms";
+import { formatInZone } from "@/lib/time";
+import { formatNumber, formatPercent } from "@/lib/utils";
+import { PageHeader, Stat, EmptyState, Progress } from "@/components/ui/misc";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ButtonLink } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { DataSource, DemoNotice, PlatformIcon, PriorityBadge, StatusBadge, ConfidenceBadge } from "@/components/domain";
+import { TrendChart } from "@/components/charts";
+import { RangeLinks } from "@/components/range-links";
+
+export const metadata = { title: "Dashboard" };
+
+function greeting(tz: string) {
+  const h = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date()));
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string; denied?: string }> }) {
+  const ctx = await requireWorkspace();
+  const sp = await searchParams;
+  const range = rangeFromParam(sp.range);
+  const ws = ctx.workspace.id;
+  const tz = ctx.workspace.timezone;
+
+  const [ov, upcoming, recs, auditCount, contentCount, brand, leads] = await Promise.all([
+    overview(ws, range),
+    db.contentItem.findMany({
+      where: { workspaceId: ws, scheduledAt: { gte: new Date() }, status: { in: ["idea", "draft", "review", "approved", "scheduled"] } },
+      include: { socialAccount: { select: { platform: true } } },
+      orderBy: { scheduledAt: "asc" },
+      take: 6,
+    }),
+    db.recommendation.findMany({ where: { workspaceId: ws, status: { in: ["new", "accepted"] } }, orderBy: [{ createdAt: "desc" }], take: 20 }),
+    db.auditReport.count({ where: { workspaceId: ws } }),
+    db.contentItem.count({ where: { workspaceId: ws } }),
+    db.brandProfile.findUnique({ where: { workspaceId: ws } }),
+    db.lead.count({ where: { workspaceId: ws, createdAt: { gte: range.from } } }),
+  ]);
+  const best = ov.accounts.length ? await bestTimeFor(ws, { timeZone: tz }) : null;
+  const connected = ov.accounts.filter((a) => a.connectionStatus === "connected");
+  const warnings = ov.accounts.filter((a) => ["expired", "revoked", "error"].includes(a.connectionStatus));
+  const order = { high: 0, medium: 1, low: 2 } as Record<string, number>;
+  const topRecs = recs.sort((a, b) => (order[a.priority] ?? 1) - (order[b.priority] ?? 1)).slice(0, 4);
+  const recentPosts = ov.posts.slice(0, 5);
+
+  const setup = [
+    { done: !!brand?.audienceDescription, label: "Complete your brand profile", href: "/app/brand" },
+    { done: ov.accounts.length > 0, label: "Connect a social account", href: "/app/accounts" },
+    { done: auditCount > 0, label: "Run your first audit", href: "/app/audit" },
+    { done: contentCount > 0, label: "Create your first post", href: "/app/studio" },
+  ];
+  const setupDone = setup.filter((s) => s.done).length;
+  const sourceLabel = ov.accounts.every((a) => a.isDemo) ? "Demo data (sample accounts)" : ov.hasDemo ? "Demo data + connected platforms" : "Connected platforms (platform-reported)";
+
+  return (
+    <>
+      <PageHeader
+        title={`${greeting(tz)}, ${ctx.user.name.split(" ")[0]}`}
+        description={`Here's how ${ctx.workspace.name} is doing over the last ${range.days} days.`}
+        actions={
+          <>
+            <RangeLinks current={range.days} />
+            <ButtonLink href="/app/studio">
+              <WandSparkles /> Create post
+            </ButtonLink>
+          </>
+        }
+      />
+
+      {sp.denied && (
+        <div role="alert" className="mb-5 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
+          Your role doesn't have access to that page. Ask a workspace admin if you need it.
+        </div>
+      )}
+      {ov.hasDemo && <DemoNotice />}
+
+      {warnings.map((a) => (
+        <div key={a.id} className="mb-4 flex flex-col gap-3 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm sm:flex-row sm:items-center">
+          <AlertTriangle className="size-4 shrink-0 text-warning" />
+          <p className="flex-1 text-fg-2">
+            <span className="font-medium text-fg">{a.displayName}</span> needs attention: {a.lastError ?? "access expired"}. Scheduled posts won't publish until it's reconnected.
+          </p>
+          <ButtonLink href="/app/accounts" size="sm" variant="secondary">
+            Reconnect
+          </ButtonLink>
+        </div>
+      ))}
+
+      {setupDone < setup.length && (
+        <Card className="mb-6">
+          <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center">
+            <div className="md:w-64">
+              <p className="text-[15px] font-semibold">Finish setting up</p>
+              <p className="mt-0.5 text-[13px] text-muted">
+                {setupDone} of {setup.length} done — each step makes recommendations more useful.
+              </p>
+              <Progress value={(setupDone / setup.length) * 100} className="mt-3" />
+            </div>
+            <ul className="grid flex-1 gap-2 sm:grid-cols-2">
+              {setup.map((s) => (
+                <li key={s.label}>
+                  <Link href={s.href} className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2.5 text-sm transition-colors hover:border-border-strong hover:bg-subtle">
+                    {s.done ? <CheckCircle2 className="size-4 text-success" /> : <Circle className="size-4 text-faint" />}
+                    <span className={s.done ? "text-muted line-through" : "font-medium text-fg"}>{s.label}</span>
+                    {!s.done && <ArrowRight className="ml-auto size-3.5 text-faint" />}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Card>
+      )}
+
+      {ov.accounts.length === 0 ? (
+        <Card className="mb-6">
+          <EmptyState
+            icon={Plug}
+            title="Connect an account to see your numbers"
+            description="Once an account is connected we import its available analytics. We never show estimated numbers as if they were real."
+            action={<ButtonLink href="/app/accounts">Connect an account</ButtonLink>}
+          />
+        </Card>
+      ) : (
+        <>
+          <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+            <Stat label="Connected accounts" value={connected.length} hint={warnings.length ? `${warnings.length} need attention` : "All healthy"} icon={Plug} />
+            <Stat
+              label="Posts published"
+              value={formatNumber(ov.totals.posts)}
+              hint={`${ov.totals.postsPrev} in previous ${range.days}d`}
+              icon={Send}
+            />
+            <Stat label="Reach" value={formatNumber(ov.totals.reach, { compact: true })} delta={ov.totals.reachChange !== null ? { value: ov.totals.reachChange } : null} hint="vs previous period" tip={FORMULAS.reach} icon={Eye} />
+            <Stat
+              label="Engagement rate"
+              value={formatPercent(ov.totals.engagementRate)}
+              hint={ov.totals.engagementRateChange !== null ? `${ov.totals.engagementRateChange >= 0 ? "+" : ""}${ov.totals.engagementRateChange.toFixed(1)} pts vs previous` : "by reach"}
+              tip={FORMULAS.engagementRate}
+              icon={Heart}
+            />
+            <Stat
+              label="Follower change"
+              value={ov.totals.followerChange === null ? "—" : `${ov.totals.followerChange >= 0 ? "+" : ""}${formatNumber(ov.totals.followerChange)}`}
+              hint={ov.totals.followerChange === null ? "Not reported" : `${range.days} days`}
+              tip={FORMULAS.followerChange}
+              icon={Users}
+            />
+            <Stat
+              label={ctx.can("revenue.manage") ? "Clicks · leads" : "Link clicks"}
+              value={ctx.can("revenue.manage") ? `${formatNumber(ov.totals.clicks)} · ${leads}` : formatNumber(ov.totals.clicks)}
+              delta={ov.totals.clicksChange !== null ? { value: ov.totals.clicksChange } : null}
+              hint="Clicks from platform data"
+              icon={Link2}
+            />
+          </div>
+
+          <div className="mb-6 grid gap-6 xl:grid-cols-3">
+            <Card className="xl:col-span-2">
+              <CardHeader title="Performance trend" description="Daily totals across connected accounts." />
+              <CardBody>
+                {ov.trend.length > 1 ? (
+                  <TrendChart data={ov.trend} />
+                ) : (
+                  <EmptyState icon={TrendingUp} title="No daily data yet" description="Trends appear after the first sync imports daily metrics." />
+                )}
+                <DataSource className="mt-4" source={sourceLabel} syncedAt={ov.lastSync} />
+              </CardBody>
+            </Card>
+
+            <Card>
+              <CardHeader
+                title="Your next best actions"
+                description="Prioritised from your audit and analytics."
+                action={
+                  <Link href="/app/plan" className="text-xs font-medium text-primary hover:underline">
+                    View plan
+                  </Link>
+                }
+              />
+              <CardBody>
+                {topRecs.length === 0 ? (
+                  <EmptyState
+                    icon={Sparkles}
+                    title="No recommendations yet"
+                    description="Run an audit to get specific, evidence-based actions."
+                    action={<ButtonLink href="/app/audit" size="sm" variant="secondary">Run audit</ButtonLink>}
+                    className="py-6"
+                  />
+                ) : (
+                  <ul className="space-y-3">
+                    {topRecs.map((r) => (
+                      <li key={r.id}>
+                        <Link href="/app/plan" className="block rounded-lg border border-border p-3 transition-colors hover:border-border-strong hover:bg-subtle">
+                          <div className="mb-1.5 flex flex-wrap gap-1.5">
+                            <PriorityBadge level={r.priority} />
+                            <Badge>{r.effort} effort</Badge>
+                          </div>
+                          <p className="text-sm font-medium text-fg">{r.title}</p>
+                          <p className="mt-0.5 line-clamp-2 text-xs text-muted">{parseJson<string[]>(r.evidenceJson, [])[0] ?? r.description}</p>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardBody>
+            </Card>
+          </div>
+        </>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card>
+          <CardHeader
+            title="Upcoming content"
+            description={`Times in ${tz.replace(/_/g, " ")}`}
+            action={
+              <Link href="/app/calendar" className="text-xs font-medium text-primary hover:underline">
+                Calendar
+              </Link>
+            }
+          />
+          <CardBody>
+            {upcoming.length === 0 ? (
+              <EmptyState icon={CalendarDays} title="Nothing planned yet" description="Plan a week of posts to stay consistent." action={<ButtonLink href="/app/studio" size="sm" variant="secondary">Create a post</ButtonLink>} className="py-6" />
+            ) : (
+              <ul className="divide-y divide-border">
+                {upcoming.map((u) => (
+                  <li key={u.id}>
+                    <Link href={`/app/studio/${u.id}`} className="flex items-center gap-3 py-2.5 hover:opacity-80">
+                      {u.socialAccount ? <PlatformIcon platform={u.socialAccount.platform} size="sm" /> : <span className="size-5 rounded bg-subtle" />}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm text-fg">{u.title || u.hook || "Untitled post"}</p>
+                        <p className="text-xs text-muted">{formatInZone(u.scheduledAt!, tz, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
+                      </div>
+                      <StatusBadge status={u.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Best time to post"
+            tip="Estimated from your own posts' performance by weekday and time window. Not a guarantee."
+            action={
+              <Link href="/app/best-time" className="text-xs font-medium text-primary hover:underline">
+                Details
+              </Link>
+            }
+          />
+          <CardBody>
+            {!best || best.status !== "ok" ? (
+              <EmptyState icon={Clock} title="Not enough data yet" description={best?.explanation ?? "Connect an account and publish a few posts at different times."} className="py-6" />
+            ) : (
+              <ul className="space-y-3">
+                {best.recommendations.map((r, i) => (
+                  <li key={r.label} className="flex items-center gap-3">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-xs font-semibold text-primary">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">
+                        {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][r.day]}, {WINDOWS[r.window]!.label}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {r.index.toFixed(2)}× typical engagement · {r.samples} posts
+                      </p>
+                    </div>
+                    <ConfidenceBadge level={r.confidence} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Recent post results"
+            action={
+              <Link href="/app/analytics" className="text-xs font-medium text-primary hover:underline">
+                Analytics
+              </Link>
+            }
+          />
+          <CardBody>
+            {recentPosts.length === 0 ? (
+              <EmptyState icon={Send} title="No published posts in this period" className="py-6" />
+            ) : (
+              <ul className="divide-y divide-border">
+                {recentPosts.map((p) => (
+                  <li key={p.id} className="flex items-center gap-3 py-2.5">
+                    <PlatformIcon platform={p.socialAccount.platform} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-fg">{p.caption || "Untitled"}</p>
+                      <p className="text-xs text-muted">
+                        {FORMAT_LABELS[p.format as Format] ?? p.format} · {formatInZone(p.publishedAt, tz, { day: "numeric", month: "short" })}
+                      </p>
+                    </div>
+                    <div className="text-right text-xs">
+                      <p className="font-medium text-fg tabular">{formatNumber(p.reach, { compact: true })}</p>
+                      <p className="text-muted tabular">{formatPercent(engagementRate(p))}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
+}
