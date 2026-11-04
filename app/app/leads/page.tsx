@@ -12,6 +12,8 @@ import { InfoTip } from "@/components/ui/tooltip";
 import { DemoBadge } from "@/components/domain";
 import { RangeLinks } from "@/components/range-links";
 import { LeadDialog, LeadRowActions, LeadFilters, LeadStatusSelect } from "./client";
+import { conversion, totalConversion, type ConversionRow } from "@/lib/conversion";
+import { ConversionTable, type ConversionTableRow } from "@/components/conversion-table";
 
 export const metadata = { title: "Leads & revenue" };
 
@@ -40,15 +42,41 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     ...(sp.q && { OR: [{ name: searchText(sp.q) }, { contact: searchText(sp.q) }, { notes: searchText(sp.q) }] }),
   };
 
-  const [leads, campaigns, links, reachAgg, demoPosts, clicks, rangeLeads] = await Promise.all([
+  const [leads, campaigns, links, reachAgg, demoPosts, clicks, rangeLeads, clicksByLink, linkCampaigns] = await Promise.all([
     db.lead.findMany({ where, orderBy: { createdAt: "desc" }, take: 200, include: { campaign: { select: { name: true } } } }),
     db.campaign.findMany({ where: { workspaceId: wsId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }),
     db.trackedLink.findMany({ where: { workspaceId: wsId }, select: { id: true, label: true }, orderBy: { createdAt: "desc" } }),
     db.platformPost.aggregate({ where: { workspaceId: wsId, publishedAt: { gte: since } }, _sum: { reach: true } }),
     db.platformPost.count({ where: { workspaceId: wsId, publishedAt: { gte: since }, source: "demo" } }),
     db.linkClick.count({ where: { occurredAt: { gte: since }, trackedLink: { workspaceId: wsId } } }),
-    db.lead.findMany({ where: { workspaceId: wsId, createdAt: { gte: since } }, select: { status: true, valueAmount: true } }),
+    db.lead.findMany({ where: { workspaceId: wsId, createdAt: { gte: since } }, select: { status: true, valueAmount: true, campaignId: true } }),
+    db.linkClick.groupBy({ by: ["trackedLinkId"], where: { occurredAt: { gte: since }, trackedLink: { workspaceId: wsId } }, _count: { _all: true } }),
+    db.trackedLink.findMany({ where: { workspaceId: wsId }, select: { id: true, campaignId: true } }),
   ]);
+
+  // Conversion by campaign for the same period: link clicks, leads and wins per campaign.
+  const campaignOfLink = new Map(linkCampaigns.map((l) => [l.id, l.campaignId]));
+  const byCampaign = new Map<string | null, ConversionRow>();
+  const bucket = (id: string | null) => byCampaign.get(id) ?? (byCampaign.set(id, { clicks: 0, leads: 0, won: 0, revenue: 0 }), byCampaign.get(id)!);
+  for (const c of clicksByLink) bucket(campaignOfLink.get(c.trackedLinkId) ?? null).clicks += c._count._all;
+  for (const l of rangeLeads) {
+    const b = bucket(l.campaignId);
+    b.leads++;
+    if (l.status === "won") {
+      b.won++;
+      b.revenue += l.valueAmount ?? 0;
+    }
+  }
+  const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
+  const conversionRows: ConversionTableRow[] = [...byCampaign.entries()]
+    .map(([id, row]) => ({
+      ...conversion(row),
+      key: id ?? "none",
+      label: id ? (campaignName.get(id) ?? "Deleted campaign") : "No campaign",
+      href: id ? `/app/campaigns?c=${id}` : undefined,
+    }))
+    // Campaigns first (most leads first); unassigned last.
+    .sort((a, b) => (a.key === "none" ? 1 : b.key === "none" ? -1 : b.leads - a.leads || b.clicks - a.clicks));
 
   const reach = reachAgg._sum.reach ?? 0;
   const leadCount = rangeLeads.length;
@@ -138,6 +166,24 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             caused a sale. Revenue is what your team enters, not verified payments.
           </p>
         </CardBody>
+      </Card>
+
+      <Card className="mb-6">
+        <CardHeader
+          title="Conversion by campaign"
+          description={`Last ${RANGES[rangeKey]} days · which campaigns turn clicks into leads, and leads into sales`}
+          tip="Clicks come from your tracked short links. Leads and wins are counted by the campaign you assign them to."
+        />
+        {conversionRows.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No clicks or leads in this period"
+            description="Create tracked links for your campaigns and link new leads to a campaign to compare conversion."
+            className="py-8"
+          />
+        ) : (
+          <ConversionTable rows={conversionRows} total={totalConversion(conversionRows)} />
+        )}
       </Card>
 
       <Card>

@@ -4,6 +4,7 @@ import { can, assignableRoles } from "@/lib/permissions";
 import { featureEnabled, PLANS } from "@/lib/billing/plans";
 import { growthAdvice } from "@/lib/analytics/advisor";
 import { campaignRoi, formatRoi } from "@/lib/roi";
+import { conversion, rate, totalConversion } from "@/lib/conversion";
 import { scoreContent, type ScoreInput } from "@/lib/ai/score";
 import { composeDigest, type DigestInput } from "@/lib/digest/compose";
 import { extractHashtags, hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
@@ -170,6 +171,31 @@ describe("content score", () => {
   it("names single posts naturally", () => {
     const out = scoreContent({ ...base, format: "post", formatLabel: () => "Single post", performance: { overall: 7, byFormat: { post: { er: 6, posts: 10 } }, byPillar: {} } });
     expect(out.parts.find((p) => p.key === "format")!.reason).toMatch(/^Your single posts average 6\.0%/);
+  });
+});
+
+describe("conversion rates", () => {
+  it("calculates click → lead and lead → won", () => {
+    const c = conversion({ clicks: 400, leads: 10, won: 3, revenue: 4500 });
+    expect(c.clickToLead).toEqual({ value: 2.5, display: "2.5%", smallSample: false });
+    expect(c.leadToWon).toEqual({ value: 30, display: "30.0%", smallSample: true });
+  });
+
+  it("handles zero, tiny and over-100% cases honestly", () => {
+    expect(rate(3, 0).display).toBe("—");
+    expect(rate(1, 5000).display).toBe("<0.1%");
+    expect(rate(5, 2).display).toBe(">100%");
+    expect(rate(5, 2).smallSample).toBe(true);
+  });
+
+  it("totals by adding counts, not averaging percentages", () => {
+    const t = totalConversion([
+      { clicks: 100, leads: 10, won: 5, revenue: 1000 },
+      { clicks: 900, leads: 10, won: 0, revenue: 0 },
+    ]);
+    expect(t.clickToLead.display).toBe("2.0%");
+    expect(t.leadToWon.display).toBe("25.0%");
+    expect(t.revenue).toBe(1000);
   });
 });
 

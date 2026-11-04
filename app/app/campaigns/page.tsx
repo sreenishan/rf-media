@@ -15,6 +15,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { TrialFeatureNote, UpgradeCard } from "@/components/upgrade-card";
 import { CopyButton } from "@/components/copy-button";
 import { CampaignDialog, CampaignRowActions, LinkBuilderDialog, DeleteLinkButton } from "./client";
+import { conversion, totalConversion, CLICK_TO_LEAD_FORMULA } from "@/lib/conversion";
+import { ConversionTable, type ConversionTableRow } from "@/components/conversion-table";
 
 export const metadata = { title: "Campaigns & links" };
 
@@ -41,11 +43,24 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   if (selected) {
     const [links, leads] = await Promise.all([
       db.trackedLink.findMany({ where: { workspaceId: wsId, campaignId: selected.id }, orderBy: { createdAt: "desc" } }),
-      db.lead.findMany({ where: { workspaceId: wsId, campaignId: selected.id }, select: { status: true, valueAmount: true } }),
+      db.lead.findMany({ where: { workspaceId: wsId, campaignId: selected.id }, select: { status: true, valueAmount: true, trackedLinkId: true } }),
     ]);
     const clicks = links.reduce((s, l) => s + l.clickCount, 0);
     const revenue = leads.filter((l) => l.status === "won").reduce((s, l) => s + (l.valueAmount ?? 0), 0);
     const roi = campaignRoi({ spend: selected.spendAmount, revenue, leads: leads.length });
+    const wonCount = leads.filter((l) => l.status === "won").length;
+    const conv = conversion({ clicks, leads: leads.length, won: wonCount, revenue });
+    // Per tracked link: its own clicks and the leads attributed to it (all time).
+    const linkRows: ConversionTableRow[] = links.map((l) => {
+      const mine = leads.filter((x) => x.trackedLinkId === l.id);
+      const wonMine = mine.filter((x) => x.status === "won");
+      return {
+        ...conversion({ clicks: l.clickCount, leads: mine.length, won: wonMine.length, revenue: wonMine.reduce((s, x) => s + (x.valueAmount ?? 0), 0) }),
+        key: l.id,
+        label: l.label,
+      };
+    });
+    const unlinkedLeads = leads.filter((x) => !x.trackedLinkId).length;
     return (
       <>
         <PageHeader
@@ -83,8 +98,20 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       {canCreate && ent.status === "trialing" && <TrialFeatureNote feature="campaigns" trialPlanId={ent.plan.id} />}
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Stat label="Link clicks" value={formatNumber(clicks)} icon={MousePointerClick} tip="Clicks on this campaign's tracked short links. Bots and repeat clicks may be included." />
-          <Stat label="Leads" value={formatNumber(leads.length)} icon={Users} tip="Leads attributed to this campaign (entered manually or via a tracked link)." />
-          <Stat label="Won revenue" value={formatCurrency(revenue)} icon={IndianRupee} tip="Sum of value on leads marked Won. Entered by your team — not verified by a payment system." />
+          <Stat
+            label="Leads"
+            value={formatNumber(leads.length)}
+            icon={Users}
+            hint={conv.clickToLead.value !== null ? `${conv.clickToLead.display} of link clicks` : undefined}
+            tip={`Leads attributed to this campaign (entered manually or via a tracked link). Click → lead: ${CLICK_TO_LEAD_FORMULA}`}
+          />
+          <Stat
+            label="Won revenue"
+            value={formatCurrency(revenue)}
+            icon={IndianRupee}
+            hint={conv.leadToWon.value !== null ? `${formatNumber(wonCount)} won · ${conv.leadToWon.display} of leads` : undefined}
+            tip="Sum of value on leads marked Won. Entered by your team — not verified by a payment system."
+          />
           <Stat
             label="Spend"
             value={formatCurrency(selected.spendAmount)}
@@ -120,6 +147,19 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             <LinksTable links={links} appUrl={env.APP_URL} />
           )}
         </Card>
+        {links.length > 0 && (
+          <Card className="mt-6">
+            <CardHeader
+              title="Conversion by tracked link"
+              description={
+                unlinkedLeads > 0
+                  ? `All time. ${formatNumber(unlinkedLeads)} lead${unlinkedLeads === 1 ? "" : "s"} in this campaign ${unlinkedLeads === 1 ? "isn't" : "aren't"} linked to a tracked link.`
+                  : "All time. Leads count when they're linked to the tracked link they came from."
+              }
+            />
+            <ConversionTable rows={linkRows} total={totalConversion(linkRows)} nameHeader="Tracked link" />
+          </Card>
+        )}
       </>
     );
   }
