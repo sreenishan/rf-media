@@ -7,7 +7,11 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   ENCRYPTION_KEY: z.string().min(1, "ENCRYPTION_KEY is required (32 bytes, base64)"),
   CRON_SECRET: z.string().optional(),
-  ANTHROPIC_API_KEY: z.string().optional(),
+  // Pasted keys often carry stray whitespace or quotes, which the API rejects as invalid.
+  ANTHROPIC_API_KEY: z
+    .string()
+    .transform((v) => v.trim().replace(/^["']|["']$/g, ""))
+    .optional(),
   AI_MODEL: z.string().default("claude-opus-5-5"),
   AI_MONTHLY_CREDITS_OVERRIDE: z.coerce.number().optional(),
   RESEND_API_KEY: z.string().optional(),
