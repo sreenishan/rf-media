@@ -8,13 +8,15 @@ import { env } from "@/lib/env";
 import { resolveAiProvider } from "@/lib/ai/provider";
 import { uploadsEnabled } from "@/lib/media";
 import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlements";
-import { bestTimeFor } from "@/lib/analytics/queries";
+import { bestTimeFor, loadPosts } from "@/lib/analytics/queries";
+import { aggregateEngagementRate, groupBy } from "@/lib/analytics/metrics";
+import type { AccountPerformance } from "@/lib/ai/score";
 import { WINDOWS } from "@/lib/analytics/best-time";
 import type { StudioOptions, StudioItem } from "./studio";
 
 export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOptions> {
   const ws = ctx.workspace.id;
-  const [accounts, pillars, campaigns, brand, media, ent, used, best] = await Promise.all([
+  const [accounts, pillars, campaigns, brand, media, ent, used, best, recentPosts] = await Promise.all([
     db.socialAccount.findMany({ where: { workspaceId: ws, connectionStatus: { not: "disconnected" } }, orderBy: { createdAt: "asc" } }),
     db.contentPillar.findMany({ where: { workspaceId: ws, active: true }, orderBy: { createdAt: "asc" } }),
     db.campaign.findMany({ where: { workspaceId: ws, status: { in: ["planned", "active"] } }, orderBy: { createdAt: "desc" } }),
@@ -23,7 +25,20 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
     getEntitlements(ws),
     usageThisMonth(ws, "ai_generation"),
     bestTimeFor(ws, { timeZone: ctx.workspace.timezone }),
+    loadPosts(ws, { from: new Date(Date.now() - 90 * 86400_000) }),
   ]);
+  // Per-account format and pillar results (last 90 days) for the content score.
+  const performance: Record<string, AccountPerformance> = {};
+  for (const a of accounts) {
+    const posts = recentPosts.filter((p) => p.socialAccountId === a.id);
+    if (posts.length === 0) continue;
+    const toMap = (groups: ReturnType<typeof groupBy>) => Object.fromEntries(groups.map((g) => [g.key, { er: g.engagementRate, posts: g.posts }]));
+    performance[a.id] = {
+      overall: aggregateEngagementRate(posts),
+      byFormat: toMap(groupBy(posts, (p) => p.format)),
+      byPillar: toMap(groupBy(posts, (p) => p.pillar?.name ?? null)),
+    };
+  }
   return {
     accounts: accounts.map((a) => ({
       id: a.id,
@@ -65,6 +80,7 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
       best?.status === "ok"
         ? best.recommendations.map((r) => ({ day: r.day, startHour: WINDOWS[r.window]!.start, label: r.label, confidence: r.confidence }))
         : [],
+    performance,
   };
 }
 

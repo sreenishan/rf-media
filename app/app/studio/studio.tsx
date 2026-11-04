@@ -25,6 +25,8 @@ import { useAction } from "@/components/use-action";
 import { FORMAT_LABELS, getPlatform, platformList, type Format } from "@/lib/platforms";
 import { GOALS, LANGUAGES, TONES, statusMeta } from "@/lib/content";
 import { composeCaption, validateForPlatform } from "@/lib/ai/review";
+import { scoreContent, type AccountPerformance } from "@/lib/ai/score";
+import { ContentScoreCard } from "@/components/content-score";
 import { formatInZone, timeZoneLabel, utcToZonedWallTime, zonedWallTimeToUtc } from "@/lib/time";
 import { cn, relativeTime } from "@/lib/utils";
 import {
@@ -46,6 +48,8 @@ export type StudioOptions = {
   emailVerified: boolean;
   ai: { provider: "anthropic" | "xai" | "groq" | "offline-template"; used: number; limit: number };
   bestTimes: { day: number; startHour: number; label: string; confidence: string }[];
+  /** Last-90-day results per account, keyed by account id; used by the content score. */
+  performance: Record<string, AccountPerformance>;
 };
 export type StudioItem = {
   id: string;
@@ -179,6 +183,22 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
   const errors = validations.filter((v) => v.level === "error");
   const fullText = composeCaption(c);
   const route = routeFor(account, c.format);
+  const score = scoreContent({
+    platform: platform.id,
+    format: c.format,
+    goal: c.goal,
+    hook: c.hook,
+    caption: c.caption,
+    cta: c.cta,
+    hashtags: c.hashtags,
+    reviewFlags: c.reviewFlags,
+    pillarName: options.pillars.find((p) => p.id === c.pillarId)?.name ?? null,
+    scheduledAt: item?.scheduledAt ?? null,
+    timeZone: options.timezone,
+    bestTimes: options.bestTimes,
+    performance: account ? (options.performance[account.id] ?? null) : null,
+    formatLabel: (f) => FORMAT_LABELS[f as Format] ?? f,
+  });
   const hasDraft = !!(c.hook || c.caption);
 
   const generate = async (fields?: Field[]) => {
@@ -649,6 +669,8 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
               />
             </CardBody>
           </Card>
+
+          {hasDraft && <ContentScoreCard score={score} />}
 
           <Card>
             <CardHeader title="Checks" description={`${platform.name} · ${FORMAT_LABELS[c.format as Format] ?? c.format}`} />

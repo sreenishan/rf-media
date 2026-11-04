@@ -4,6 +4,7 @@ import { can, assignableRoles } from "@/lib/permissions";
 import { featureEnabled, PLANS } from "@/lib/billing/plans";
 import { growthAdvice } from "@/lib/analytics/advisor";
 import { campaignRoi, formatRoi } from "@/lib/roi";
+import { scoreContent, type ScoreInput } from "@/lib/ai/score";
 import { encryptSecret, decryptSecret, sha256 } from "@/lib/crypto";
 import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
@@ -50,6 +51,49 @@ describe("growth advisor", () => {
     const out = growthAdvice({ days: 30, posts, prevPosts: [], bestTime: null, formatLabel: label });
     expect(out.insights.find((i) => i.kind === "format")).toBeUndefined();
     expect(out.trend).toBe("unknown");
+  });
+});
+
+describe("content score", () => {
+  const base: ScoreInput = {
+    platform: "instagram", format: "reel", goal: "leads",
+    hook: "Fresh millet bread this Sunday!",
+    caption: "Baked at 7 am at our Anna Nagar kitchen. Soft crumb, nutty flavour and perfect with chai.",
+    cta: "DM us to pre-order", hashtags: ["milletbread", "chennaieats", "freshbaked", "bakery"], reviewFlags: [],
+    pillarName: "Education",
+    scheduledAt: "2026-11-05T04:00:00.000Z", // Thu 9:30 am IST
+    timeZone: "Asia/Kolkata",
+    bestTimes: [{ day: 4, startHour: 9, label: "Thu 9 am–12 pm" }],
+    performance: { overall: 7, byFormat: { reel: { er: 9, posts: 8 } }, byPillar: { Education: { er: 8, posts: 6 } } },
+    formatLabel: (f) => (f === "reel" ? "Reel" : f),
+  };
+
+  it("gives full marks to a complete post in a strong format, pillar and time", () => {
+    const out = scoreContent(base);
+    expect(out.total).toBe(100);
+    expect(out.grade).toBe("strong");
+    expect(out.parts.reduce((s, p) => s + p.max, 0)).toBe(100);
+  });
+
+  it("explains every missing point", () => {
+    const out = scoreContent({ ...base, cta: "", hook: "", hashtags: [], pillarName: null, scheduledAt: null, caption: "Hi [add the price]" });
+    const reason = (k: string) => out.parts.find((p) => p.key === k)!;
+    expect(reason("cta").points).toBe(0);
+    expect(reason("hook").points).toBe(0);
+    expect(reason("review").reason).toMatch(/\[add the price\]/);
+    expect(reason("timing").reason).toMatch(/Thu 9 am–12 pm/);
+    expect(out.grade).toBe("needs_work");
+  });
+
+  it("stays neutral instead of guessing when there's little history", () => {
+    const out = scoreContent({ ...base, performance: { overall: 7, byFormat: { reel: { er: 2, posts: 2 } }, byPillar: {} }, bestTimes: [] });
+    expect(out.parts.find((p) => p.key === "format")!.reason).toMatch(/Not enough past reel posts/);
+    expect(out.parts.find((p) => p.key === "timing")!.points).toBe(7);
+  });
+
+  it("scores a format that underperforms lower", () => {
+    const out = scoreContent({ ...base, performance: { overall: 7, byFormat: { reel: { er: 4, posts: 10 } }, byPillar: {} } });
+    expect(out.parts.find((p) => p.key === "format")!.points).toBe(3);
   });
 });
 
