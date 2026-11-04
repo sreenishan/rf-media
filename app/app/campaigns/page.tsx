@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { ArrowLeft, Link2, Megaphone, MousePointerClick, IndianRupee, Users } from "lucide-react";
+import { ArrowLeft, Link2, Megaphone, MousePointerClick, IndianRupee, Users, Wallet, TrendingUp, UserPlus } from "lucide-react";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { requireWorkspace } from "@/lib/workspace";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { parseJson } from "@/lib/json";
 import { buildUtmUrl, type UtmParams } from "@/lib/utm";
+import { campaignRoi, formatRoi, ROI_FORMULA } from "@/lib/roi";
 import { cn, formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import { PageHeader, EmptyState, Stat, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -44,6 +45,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
     ]);
     const clicks = links.reduce((s, l) => s + l.clickCount, 0);
     const revenue = leads.filter((l) => l.status === "won").reduce((s, l) => s + (l.valueAmount ?? 0), 0);
+    const roi = campaignRoi({ spend: selected.spendAmount, revenue, leads: leads.length });
     return (
       <>
         <PageHeader
@@ -82,9 +84,28 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Stat label="Link clicks" value={formatNumber(clicks)} icon={MousePointerClick} tip="Clicks on this campaign's tracked short links. Bots and repeat clicks may be included." />
           <Stat label="Leads" value={formatNumber(leads.length)} icon={Users} tip="Leads attributed to this campaign (entered manually or via a tracked link)." />
-          <div className="col-span-2 sm:col-span-1">
-            <Stat label="Won revenue" value={formatCurrency(revenue)} icon={IndianRupee} tip="Sum of value on leads marked Won. Entered by your team — not verified by a payment system." />
-          </div>
+          <Stat label="Won revenue" value={formatCurrency(revenue)} icon={IndianRupee} tip="Sum of value on leads marked Won. Entered by your team — not verified by a payment system." />
+          <Stat
+            label="Spend"
+            value={formatCurrency(selected.spendAmount)}
+            icon={Wallet}
+            hint={selected.spendAmount === null ? "Not entered" : undefined}
+            tip="Campaign cost entered by your team (ad spend, design, printing…). Edit the campaign to change it."
+          />
+          <Stat
+            label="ROI"
+            value={formatRoi(roi.roi)}
+            icon={TrendingUp}
+            hint={roi.roi === null ? "Add spend to calculate" : roi.revenuePerRupee !== null ? `₹${roi.revenuePerRupee.toFixed(2)} back per ₹1 spent` : undefined}
+            tip={ROI_FORMULA}
+          />
+          <Stat
+            label="Cost per lead"
+            value={formatCurrency(roi.costPerLead)}
+            icon={UserPlus}
+            hint={roi.costPerLead === null ? (selected.spendAmount ? "No leads yet" : "Add spend to calculate") : undefined}
+            tip="Spend ÷ leads attributed to this campaign."
+          />
         </div>
         <Card>
           <CardHeader title="Tracked links" description="Use these short links in bios, captions and stories to measure clicks." />
@@ -149,6 +170,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                     <Th className="text-right">Clicks</Th>
                     <Th className="text-right">Leads</Th>
                     <Th className="text-right">Won revenue</Th>
+                    <Th className="text-right">Spend</Th>
+                    <Th className="text-right">ROI</Th>
                     <Th className="w-10" />
                   </tr>
                 </thead>
@@ -170,6 +193,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                         <Td className="text-right tabular">{formatNumber(clicks)}</Td>
                         <Td className="text-right tabular">{formatNumber(x.leads.length)}</Td>
                         <Td className="text-right tabular">{formatCurrency(revenue)}</Td>
+                        <Td className="text-right tabular">{formatCurrency(x.spendAmount)}</Td>
+                        <Td className="text-right tabular">{formatRoi(campaignRoi({ spend: x.spendAmount, revenue, leads: x.leads.length }).roi)}</Td>
                         <Td>
                           <CampaignRowActions campaign={serializeCampaign(x)} />
                         </Td>
@@ -211,6 +236,14 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                       <div className="min-w-0">
                         <dt className="text-xs text-muted">Won revenue</dt>
                         <dd className="text-sm font-semibold break-words text-fg tabular">{formatCurrency(revenue)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-muted">Spend</dt>
+                        <dd className="text-sm font-semibold break-words text-fg tabular">{formatCurrency(x.spendAmount)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-muted">ROI</dt>
+                        <dd className="text-sm font-semibold text-fg tabular">{formatRoi(campaignRoi({ spend: x.spendAmount, revenue, leads: x.leads.length }).roi)}</dd>
                       </div>
                     </dl>
                   </li>
@@ -336,7 +369,7 @@ function dateRange(start: Date | null, end: Date | null) {
   return `${sameYear ? dayMonth.format(start) : formatDate(start)} – ${formatDate(end)}`;
 }
 
-function serializeCampaign(c: { id: string; name: string; objective: string; description: string; startDate: Date | null; endDate: Date | null; status: string }) {
+function serializeCampaign(c: { id: string; name: string; objective: string; description: string; startDate: Date | null; endDate: Date | null; status: string; spendAmount: number | null }) {
   return {
     id: c.id,
     name: c.name,
@@ -345,6 +378,7 @@ function serializeCampaign(c: { id: string; name: string; objective: string; des
     startDate: c.startDate ? c.startDate.toISOString().slice(0, 10) : "",
     endDate: c.endDate ? c.endDate.toISOString().slice(0, 10) : "",
     status: c.status,
+    spend: c.spendAmount === null ? "" : String(c.spendAmount),
   };
 }
 

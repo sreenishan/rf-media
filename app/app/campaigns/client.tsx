@@ -13,11 +13,17 @@ import { platformList } from "@/lib/platforms";
 import { buildUtmUrl, suggestUtm } from "@/lib/utm";
 import { saveCampaign, setCampaignStatus, createTrackedLink, deleteTrackedLink } from "./actions";
 
-type CampaignForm = { id?: string; name: string; objective: string; description: string; startDate: string; endDate: string; status: string };
+type CampaignForm = { id?: string; name: string; objective: string; description: string; startDate: string; endDate: string; status: string; spend: string };
 
 const OBJECTIVES = ["awareness", "engagement", "leads", "sales", "retention"];
 const STATUSES = ["planned", "active", "completed", "archived"];
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+/** Form strings → action input: empty dates and spend become null. */
+function toInput(form: CampaignForm) {
+  const { spend, ...rest } = form;
+  return { ...rest, startDate: form.startDate || null, endDate: form.endDate || null, spendAmount: spend.trim() === "" ? null : Number(spend) } as never;
+}
+
 const CAMPAIGN_DESCRIPTION = "Campaigns group posts, tracked links and leads so you can compare results.";
 
 /** Shared by both edit entry points (detail page and row menu) so they show the same fields and errors. */
@@ -67,6 +73,24 @@ function CampaignFields({
           <Input id={`${idPrefix}-end`} type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
         </Field>
       </div>
+      <Field
+        label="Spend (₹)"
+        htmlFor={`${idPrefix}-spend`}
+        optional
+        hint="Ad spend plus other costs such as design or printing. Used to calculate ROI."
+        error={fieldErrors.spendAmount}
+      >
+        <Input
+          id={`${idPrefix}-spend`}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={form.spend}
+          onChange={(e) => setForm({ ...form, spend: e.target.value })}
+          placeholder="e.g. 5000"
+        />
+      </Field>
       <Field label="Description" htmlFor={`${idPrefix}-desc`} optional>
         <Textarea
           id={`${idPrefix}-desc`}
@@ -81,7 +105,7 @@ function CampaignFields({
 
 export function CampaignDialog({ campaign, trigger }: { campaign?: CampaignForm; trigger?: React.ReactNode }) {
   const [open, setOpen] = React.useState(false);
-  const empty: CampaignForm = { name: "", objective: "leads", description: "", startDate: "", endDate: "", status: "planned" };
+  const empty: CampaignForm = { name: "", objective: "leads", description: "", startDate: "", endDate: "", status: "planned", spend: "" };
   const [form, setForm] = React.useState<CampaignForm>(campaign ?? empty);
   const router = useRouter();
   const { run, pending, fieldErrors } = useAction(saveCampaign, {
@@ -115,7 +139,7 @@ export function CampaignDialog({ campaign, trigger }: { campaign?: CampaignForm;
             </Button>
             <Button
               loading={pending}
-              onClick={() => run({ ...form, startDate: form.startDate || null, endDate: form.endDate || null } as never)}
+              onClick={() => run(toInput(form))}
             >
               {campaign ? "Save changes" : "Create campaign"}
             </Button>
@@ -176,7 +200,7 @@ function ControlledCampaignDialog({ campaign, onClose }: { campaign: CampaignFor
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button loading={pending} onClick={() => run({ ...form, startDate: form.startDate || null, endDate: form.endDate || null } as never)}>
+            <Button loading={pending} onClick={() => run(toInput(form))}>
               Save changes
             </Button>
           </>

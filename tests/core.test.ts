@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { can, assignableRoles } from "@/lib/permissions";
 import { featureEnabled, PLANS } from "@/lib/billing/plans";
 import { growthAdvice } from "@/lib/analytics/advisor";
+import { campaignRoi, formatRoi } from "@/lib/roi";
 import { encryptSecret, decryptSecret, sha256 } from "@/lib/crypto";
 import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
@@ -49,6 +50,23 @@ describe("growth advisor", () => {
     const out = growthAdvice({ days: 30, posts, prevPosts: [], bestTime: null, formatLabel: label });
     expect(out.insights.find((i) => i.kind === "format")).toBeUndefined();
     expect(out.trend).toBe("unknown");
+  });
+});
+
+describe("campaign ROI", () => {
+  it("calculates ROI, cost per lead and revenue per rupee", () => {
+    expect(campaignRoi({ spend: 5000, revenue: 12500, leads: 10 })).toEqual({ roi: 150, costPerLead: 500, revenuePerRupee: 2.5 });
+    expect(campaignRoi({ spend: 10000, revenue: 4000, leads: 0 })).toEqual({ roi: -60, costPerLead: null, revenuePerRupee: 0.4 });
+  });
+  it("doesn't calculate ROI without spend", () => {
+    expect(campaignRoi({ spend: null, revenue: 9000, leads: 3 }).roi).toBeNull();
+    expect(campaignRoi({ spend: 0, revenue: 9000, leads: 3 }).roi).toBeNull();
+  });
+  it("formats ROI with a sign", () => {
+    expect(formatRoi(150)).toBe("+150%");
+    expect(formatRoi(-60.4)).toBe("−60%");
+    expect(formatRoi(0)).toBe("0%");
+    expect(formatRoi(null)).toBe("—");
   });
 });
 

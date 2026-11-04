@@ -400,6 +400,8 @@ model Campaign {
   startDate    DateTime?
   endDate      DateTime?
   status       String        @default("planned")
+  /// Team-entered campaign cost (ad spend, design, printing…) in the workspace currency. Used for ROI.
+  spendAmount  Float?
   createdAt    DateTime      @default(now())
   workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contentItems ContentItem[]

@@ -29,6 +29,7 @@ const campaignSchema = z
     startDate: optionalDate,
     endDate: optionalDate,
     status: z.enum(CAMPAIGN_STATUSES).default("planned"),
+    spendAmount: z.number({ message: "Enter an amount in rupees" }).min(0, "Spend can't be negative").max(1_000_000_000).nullable().optional(),
   })
   .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, { message: "End date must be after the start date", path: ["endDate"] });
 
