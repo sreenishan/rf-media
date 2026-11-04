@@ -95,6 +95,10 @@ describe("content score", () => {
     const out = scoreContent({ ...base, performance: { overall: 7, byFormat: { reel: { er: 4, posts: 10 } }, byPillar: {} } });
     expect(out.parts.find((p) => p.key === "format")!.points).toBe(3);
   });
+  it("names single posts naturally", () => {
+    const out = scoreContent({ ...base, format: "post", formatLabel: () => "Single post", performance: { overall: 7, byFormat: { post: { er: 6, posts: 10 } }, byPillar: {} } });
+    expect(out.parts.find((p) => p.key === "format")!.reason).toMatch(/^Your single posts average 6\.0%/);
+  });
 });
 
 describe("campaign ROI", () => {

@@ -83,7 +83,8 @@ export function scoreContent(input: ScoreInput): ContentScore {
   // Format and pillar, from the account's own results.
   const perf = input.performance;
   const fLabel = input.formatLabel(input.format);
-  parts.push(perfPart("format", "Format", 15, fLabel.toLowerCase(), perf?.byFormat[input.format], perf?.overall ?? null));
+  // "Single post" → "single posts", "Reel" → "reel posts", so the reason reads naturally.
+  parts.push(perfPart("format", "Format", 15, fLabel.toLowerCase().replace(/ post$/, ""), perf?.byFormat[input.format], perf?.overall ?? null));
   if (!input.pillarName) parts.push({ key: "pillar", label: "Content pillar", points: 5, max: 15, reason: "Tag a content pillar so results can be compared by topic." });
   else parts.push(perfPart("pillar", "Content pillar", 15, `“${input.pillarName}”`, perf?.byPillar[input.pillarName], perf?.overall ?? null));
 
