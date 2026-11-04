@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { useAction } from "@/components/use-action";
-import { updateWorkspace, updateProfile, changePassword, deleteWorkspace } from "./actions";
+import { updateWorkspace, updateProfile, changePassword, deleteWorkspace, updateDigestPreference } from "./actions";
+import { Switch } from "@/components/ui/tabs";
 
 /** Display-only "Local time there" line. Computed after mount (no hydration mismatch); shows nothing while the value isn't a valid zone. */
 function LocalTimePreview({ timezone }: { timezone: string }) {
@@ -83,6 +84,33 @@ export function ProfileForm({ name }: { name: string }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+export function DigestToggle({ enabled, workspaceName }: { enabled: boolean; workspaceName: string }) {
+  const [on, setOn] = React.useState(enabled);
+  const { run, pending } = useAction(updateDigestPreference);
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <label htmlFor="digest-toggle" className="text-sm font-medium text-fg">
+          Weekly summary email
+        </label>
+        <p className="mt-0.5 text-[13px] text-muted">
+          Every Monday morning: last week&apos;s numbers for {workspaceName}, the Growth Advisor&apos;s take, and what&apos;s scheduled this week.
+        </p>
+      </div>
+      <Switch
+        id="digest-toggle"
+        checked={on}
+        disabled={pending}
+        onCheckedChange={async (v) => {
+          setOn(v);
+          const r = await run({ enabled: v });
+          if (!r?.ok) setOn(!v);
+        }}
+      />
+    </div>
   );
 }
 

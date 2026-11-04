@@ -3,5 +3,8 @@
   "framework": "nextjs",
   "regions": ["sin1"],
   "buildCommand": "npm run build:pg && npm run db:pg:deploy",
-  "crons": [{ "path": "/api/jobs/run", "schedule": "0 1 * * *" }]
+  "crons": [
+    { "path": "/api/jobs/run", "schedule": "0 1 * * *" },
+    { "path": "/api/digest/run", "schedule": "30 2 * * 1" }
+  ]
 }

@@ -1,0 +1,79 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { db } from "@/lib/db";
+import { sendWeeklyDigests, unsubscribeUrl } from "@/lib/digest/send";
+
+/**
+ * Integration tests (SQLite): who gets the weekly digest, and that it's sent at most once a week.
+ * No email provider is configured in tests, so messages land in the email outbox.
+ */
+const stamp = Date.now();
+const email = (who: string) => `${who}-${stamp}@digest.test`;
+let workspaceId: string;
+
+async function member(who: string, opts: { verified?: boolean; digest?: boolean } = {}) {
+  const user = await db.user.create({
+    data: { email: email(who), name: `${who} Tester`, passwordHash: "x", emailVerifiedAt: opts.verified === false ? null : new Date() },
+  });
+  return db.workspaceMember.create({ data: { workspaceId, userId: user.id, role: "editor", weeklyDigest: opts.digest ?? true } });
+}
+
+const outboxFor = (who: string) => db.emailOutbox.findMany({ where: { to: email(who) } });
+
+beforeAll(async () => {
+  const owner = await db.user.create({ data: { email: email("owner"), name: "Owner Tester", passwordHash: "x", emailVerifiedAt: new Date() } });
+  const ws = await db.workspace.create({ data: { name: "Digest Bakery", ownerUserId: owner.id } });
+  workspaceId = ws.id;
+  await db.workspaceMember.create({ data: { workspaceId, userId: owner.id, role: "owner" } });
+  const now = new Date();
+  await db.subscription.create({
+    data: { workspaceId, planId: "growth", status: "trialing", currentPeriodStart: now, currentPeriodEnd: new Date(now.getTime() + 14 * 86400_000) },
+  });
+  await db.socialAccount.create({ data: { workspaceId, platform: "linkedin", platformAccountId: `digest-${stamp}`, username: "digest", displayName: "Digest", isDemo: true } });
+});
+
+describe("weekly digest sending", () => {
+  it("sends once to opted-in, verified members and never twice in the same week", async () => {
+    await member("optedin");
+    await member("optedout", { digest: false });
+    await member("unverified", { verified: false });
+
+    const now = new Date();
+    await sendWeeklyDigests(now);
+    const mails = await outboxFor("optedin");
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.subject).toMatch(/^Digest Bakery: your week on social/);
+    expect(mails[0]!.text).toContain("GROWTH ADVISOR");
+    expect(mails[0]!.text).toContain("/unsubscribe?m=");
+    expect(await outboxFor("owner")).toHaveLength(1);
+    expect(await outboxFor("optedout")).toHaveLength(0);
+    expect(await outboxFor("unverified")).toHaveLength(0);
+
+    // A retry the same day, or two days later, sends nothing new.
+    await sendWeeklyDigests(now);
+    await sendWeeklyDigests(new Date(now.getTime() + 2 * 86400_000));
+    expect(await outboxFor("optedin")).toHaveLength(1);
+
+    // A week later it goes out again.
+    await sendWeeklyDigests(new Date(now.getTime() + 7 * 86400_000));
+    expect(await outboxFor("optedin")).toHaveLength(2);
+  });
+
+  it("puts a signed unsubscribe link in each email", async () => {
+    const m = await member("linkcheck");
+    const url = new URL(unsubscribeUrl(m.id));
+    expect(url.pathname).toBe("/unsubscribe");
+    expect(url.searchParams.get("m")).toBe(m.id);
+    expect(url.searchParams.get("t")).toMatch(/^[\w-]{32}$/);
+  });
+
+  it("skips workspaces whose plan has lapsed", async () => {
+    const owner = await db.user.create({ data: { email: email("lapsed"), name: "Lapsed Tester", passwordHash: "x", emailVerifiedAt: new Date() } });
+    const ws = await db.workspace.create({ data: { name: "Lapsed Shop", ownerUserId: owner.id } });
+    await db.workspaceMember.create({ data: { workspaceId: ws.id, userId: owner.id, role: "owner" } });
+    const past = new Date(Date.now() - 86400_000);
+    await db.subscription.create({ data: { workspaceId: ws.id, planId: "growth", status: "trialing", currentPeriodStart: past, currentPeriodEnd: past } });
+    await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "linkedin", platformAccountId: `lapsed-${stamp}`, username: "l", displayName: "L", isDemo: true } });
+    await sendWeeklyDigests();
+    expect(await outboxFor("lapsed")).toHaveLength(0);
+  });
+});

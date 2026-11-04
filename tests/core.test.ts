@@ -5,7 +5,8 @@ import { featureEnabled, PLANS } from "@/lib/billing/plans";
 import { growthAdvice } from "@/lib/analytics/advisor";
 import { campaignRoi, formatRoi } from "@/lib/roi";
 import { scoreContent, type ScoreInput } from "@/lib/ai/score";
-import { encryptSecret, decryptSecret, sha256 } from "@/lib/crypto";
+import { composeDigest, type DigestInput } from "@/lib/digest/compose";
+import { encryptSecret, decryptSecret, sha256, signValue, verifySignedValue } from "@/lib/crypto";
 import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
 import { verifyWebhookSignature } from "@/lib/billing/razorpay";
@@ -51,6 +52,45 @@ describe("growth advisor", () => {
     const out = growthAdvice({ days: 30, posts, prevPosts: [], bestTime: null, formatLabel: label });
     expect(out.insights.find((i) => i.kind === "format")).toBeUndefined();
     expect(out.trend).toBe("unknown");
+  });
+});
+
+describe("weekly digest", () => {
+  const input: DigestInput = {
+    userName: "Asha Raman", workspaceName: "Sunrise Bakery", periodLabel: "28 Oct – 4 Nov", isDemo: false,
+    kpis: { posts: 9, postsPrev: 11, reach: 12340, reachChange: 6.4, engagementRate: 7.3, engagementRateChange: -0.2, followerChange: 25, clicks: 64, clicksChange: 3, leads: 2, leadsPrev: 0, wonRevenue: 1500 },
+    advisor: { headline: "Your engagement rate held steady at 7.3%.", suggestion: "Try publishing more reels." },
+    upcoming: [{ when: "Thu, 6 Nov, 9:00 am", platform: "LinkedIn", title: "We're hiring bakers" }],
+    links: { dashboard: "https://x.test/app", calendar: "https://x.test/app/calendar", settings: "https://x.test/app/settings", unsubscribe: "https://x.test/unsubscribe?m=1&t=2" },
+  };
+
+  it("summarises last week, the advisor and this week's posts", () => {
+    const { subject, text } = composeDigest(input);
+    expect(subject).toBe("Sunrise Bakery: your week on social, reach up 6%");
+    expect(text).toMatch(/^Hi Asha,/);
+    expect(text).toContain("- Reach: 12,340 (up 6% vs the week before)");
+    expect(text).toContain("- Engagement rate: 7.3% (down 0.2 pts)");
+    expect(text).toContain("- New leads: 2 (0 the week before)");
+    expect(text).toContain("- Won revenue: ₹1,500 (entered by your team)");
+    expect(text).toContain("Try publishing more reels.");
+    expect(text).toContain("- Thu, 6 Nov, 9:00 am · LinkedIn · We're hiring bakers");
+    expect(text).toContain("Stop these emails: https://x.test/unsubscribe?m=1&t=2");
+    expect(text).not.toContain("demo account");
+  });
+
+  it("nudges to plan when nothing is scheduled, and labels demo data", () => {
+    const { subject, text } = composeDigest({ ...input, isDemo: true, upcoming: [], kpis: { ...input.kpis, reachChange: 2, wonRevenue: 0 } });
+    expect(subject).toBe("Sunrise Bakery: your week on social");
+    expect(text).toContain("Nothing scheduled yet. Plan your week: https://x.test/app/calendar");
+    expect(text).toContain("demo account");
+    expect(text).not.toContain("Won revenue");
+  });
+
+  it("signs unsubscribe links so they can't be forged or reused for another purpose", () => {
+    const sig = signValue("digest-unsubscribe", "member-1");
+    expect(verifySignedValue("digest-unsubscribe", "member-1", sig)).toBe(true);
+    expect(verifySignedValue("digest-unsubscribe", "member-2", sig)).toBe(false);
+    expect(verifySignedValue("other-purpose", "member-1", sig)).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 function key(): Buffer {
   const raw = process.env.ENCRYPTION_KEY;
@@ -37,6 +37,18 @@ export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);
   return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+/**
+ * HMAC signature for values placed in links that work without signing in (e.g. email unsubscribe).
+ * The purpose is mixed in so a signature for one link type can't be reused for another.
+ */
+export function signValue(purpose: string, value: string): string {
+  return createHmac("sha256", key()).update(`${purpose}:${value}`).digest("base64url").slice(0, 32);
+}
+
+export function verifySignedValue(purpose: string, value: string, signature: string): boolean {
+  return safeEqual(signValue(purpose, value), signature);
 }
 
 /** Short URL-safe code for tracked links. */

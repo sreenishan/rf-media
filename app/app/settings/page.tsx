@@ -8,7 +8,7 @@ import { formatDateTime, cn } from "@/lib/utils";
 import { PageHeader, EmptyState, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace } from "./client";
+import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace, DigestToggle } from "./client";
 
 export const metadata = { title: "Settings" };
 
@@ -71,6 +71,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const isAdmin = ctx.can("workspace.manage");
   const visible = TABS.filter((t) => isAdmin || (t.key !== "audit" && t.key !== "workspace"));
   const tab = visible.find((t) => t.key === raw)?.key ?? visible[0]!.key;
+  const membership = await db.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: ctx.workspace.id, userId: ctx.user.id } }, select: { weeklyDigest: true } });
+  const digestEnabled = membership?.weeklyDigest ?? true;
 
   return (
     <>
@@ -110,6 +112,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <CardHeader title="Profile" description={`Signed in as ${ctx.user.email} · ${ROLE_LABELS[ctx.role as Role]?.label}`} />
             <CardBody>
               <ProfileForm name={ctx.user.name} />
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Email" description="Emails about your account, such as password resets and invitations, are always sent." />
+            <CardBody>
+              <DigestToggle enabled={digestEnabled} workspaceName={ctx.workspace.name} />
             </CardBody>
           </Card>
           <Card>

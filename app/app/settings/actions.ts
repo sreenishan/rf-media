@@ -36,6 +36,12 @@ export const updateWorkspace = workspaceAction(
   },
 );
 
+export const updateDigestPreference = workspaceAction("view", z.object({ enabled: z.boolean() }), async ({ enabled }, ctx) => {
+  await db.workspaceMember.updateMany({ where: { workspaceId: ctx.workspace.id, userId: ctx.user.id }, data: { weeklyDigest: enabled } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? "Weekly summary turned on" : "Weekly summary turned off" };
+});
+
 export const updateProfile = workspaceAction("view", z.object({ name: z.string().trim().min(2, "Enter your name").max(80) }), async ({ name }, ctx) => {
   await db.user.update({ where: { id: ctx.user.id }, data: { name } });
   revalidatePath("/app", "layout");

@@ -96,6 +96,9 @@ model WorkspaceMember {
   userId      String
   role        String
   status      String    @default("active")
+  /// Monday email summary for this workspace; members can turn it off in Settings or via the email link.
+  weeklyDigest       Boolean   @default(true)
+  lastDigestSentAt   DateTime?
   createdAt   DateTime  @default(now())
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
