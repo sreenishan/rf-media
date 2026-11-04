@@ -6,7 +6,7 @@ import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, re
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
 import { verifyWebhookSignature } from "@/lib/billing/razorpay";
 import { composeCaption, reviewContent, validateForPlatform } from "@/lib/ai/review";
-import { offlineTemplate } from "@/lib/ai/generate";
+import { offlineTemplate, flagUnsupportedClaims } from "@/lib/ai/generate";
 import { zonedWallTimeToUtc, utcToZonedWallTime, dayKey } from "@/lib/time";
 import { generateWeeklyPlan, similarity } from "@/lib/strategy";
 import { signUpSchema, contentSchema } from "@/lib/validation";
@@ -120,6 +120,26 @@ describe("content safety & platform validation", () => {
     expect(out.script.length).toBeGreaterThan(0);
     expect(out.reviewFlags.length).toBeGreaterThan(0);
     expect(out.caption).not.toMatch(/\d+%/);
+  });
+  it("flags claims the AI added that aren't in the brief or brand profile", () => {
+    const draft = {
+      hook: "Rise and shine with our brand-new millet bread this Sunday!",
+      caption: "Crafted with locally sourced millet, baked fresh at 7am every Sunday. Our bakers have perfected the recipe. Pre-order now — limited batches each week!",
+      script: "", cta: "Pre-order now", hashtags: [], altText: "", rationale: "", platformNotes: "", reviewFlags: [],
+    };
+    const brief = "Topic: This Sunday we launch a new millet bread, baked fresh at 7 am. Invite people to pre-order.";
+    const flags = flagUnsupportedClaims(draft, brief).reviewFlags.join("\n");
+    expect(flags).toMatch(/locally sourced/i);
+    expect(flags).toMatch(/every Sunday/i);
+    expect(flags).toMatch(/limited batches/i);
+    expect(flags).toMatch(/perfected/i);
+  });
+  it("does not flag claims that the brief or brand profile states", () => {
+    const draft = {
+      hook: "Fresh every Sunday", caption: "Made with locally sourced millet.", script: "", cta: "", hashtags: [], altText: "", rationale: "", platformNotes: "", reviewFlags: ["existing"],
+    };
+    const out = flagUnsupportedClaims(draft, "Differentiators: locally sourced millet. Topic: new bread, baked every Sunday.");
+    expect(out.reviewFlags).toEqual(["existing"]);
   });
 });
 

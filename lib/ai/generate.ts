@@ -10,7 +10,7 @@ import { misplacedKeyWarning, resolveAiProvider, type AiProvider } from "@/lib/a
 import { CHAT_ENDPOINTS, buildChatRequest, parseChatResponse } from "@/lib/ai/chat-completions";
 
 /** Bump when the prompt changes so stored drafts record which prompt produced them. */
-export const PROMPT_VERSION = "content-v1";
+export const PROMPT_VERSION = "content-v2";
 
 export const generatedSchema = z.object({
   hook: z.string(),
@@ -45,7 +45,16 @@ const SYSTEM_PROMPT = `You write social media content for small businesses and c
 
 Rules you must follow:
 - Use only facts given in the brand context or the request. Never invent testimonials, customer names, statistics, percentages, awards, endorsements, prices, or product claims.
-- If the post would be stronger with a fact you don't have (a price, a result, a review), write a clearly marked placeholder in square brackets, e.g. [add a real customer review], and add a reviewFlags entry explaining what to fill in.
+- A "fact" is anything a reader could check or rely on. Do not add any of these unless the brand context or request states them:
+  - ingredients, materials, sourcing or origin (e.g. "locally sourced", "organic", "handmade", "imported")
+  - how often or when something happens (e.g. "every Sunday", "daily", "all week", opening hours, delivery times)
+  - quantities, stock or scarcity (e.g. "limited batches", "only a few left", "while stocks last", "selling fast")
+  - quality, health or process claims (e.g. "perfected recipe", "healthy", "sugar-free", "award-winning", "the best in town")
+  - deadlines, discounts, free items, guarantees, or how to order/pay/deliver beyond what is given
+  Words that only set the mood ("delicious", "fresh out of the oven" when freshness is stated, "we can't wait") are fine.
+- Restate the given facts exactly. Do not turn a one-time event into a recurring one, or widen a detail (e.g. "7 am on Sunday" must not become "7 am every day").
+- If the post would be stronger with a fact you don't have (a price, a result, a review, an ingredient detail), write a clearly marked placeholder in square brackets, e.g. [add the price] or [add a real customer review], and add a reviewFlags entry explaining what to fill in.
+- Before answering, re-read your hook, caption, script and CTA and remove any fact that is not in the brand context or request, or replace it with a [placeholder].
 - Never promise guaranteed results, followers, virality, or sales.
 - Add a reviewFlags entry for anything that may be a regulated claim (health, finance, legal), or that a human should check.
 - Respect the requested language, tone, platform conventions, and length.
@@ -54,6 +63,31 @@ Rules you must follow:
 - "altText" describes the suggested visual for screen-reader users in one or two sentences.
 - "rationale" explains in one or two sentences why this angle fits the goal and audience.
 - "platformNotes" gives one practical posting tip for this platform and format.`;
+
+/**
+ * Claim types models tend to add on their own. Each pattern catches a phrase that states a checkable
+ * fact; if the draft uses it but the brand context and request don't, a human must confirm it.
+ */
+const CLAIM_CHECKS: { label: string; pattern: RegExp }[] = [
+  { label: "sourcing or origin", pattern: /\b(locally[- ]sourced|locally[- ]grown|farm[- ]fresh|organic|imported|hand-?made|home-?made|artisan(al)?|natural ingredients|all[- ]natural)\b/i },
+  { label: "frequency or schedule", pattern: /\b(every|each) (day|morning|evening|night|week|weekend|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b|\b(daily|weekly|24\/7|all week|round the clock)\b/i },
+  { label: "stock or scarcity", pattern: /\b(limited (batch(es)?|stock|quantit(y|ies)|edition|seats|slots|time)|while stocks? lasts?|only \d+ (left|available)|selling (out )?fast|sells? out|few left)\b/i },
+  { label: "quality or health claim", pattern: /\b(award[- ]winning|best in (town|the city|the area)|no\.? ?1|number one|perfected|guaranteed|sugar[- ]free|gluten[- ]free|preservative[- ]free|chemical[- ]free|healthy|healthiest|clinically|certified)\b/i },
+  { label: "discount or free offer", pattern: /\b(\d+ ?% off|discount|free (delivery|shipping|gift|sample|trial)|buy one get one|bogo)\b/i },
+];
+
+/** Adds a review flag for each claim the draft makes that isn't backed by the brand context or the request. */
+export function flagUnsupportedClaims(content: Generated, sourceText: string): Generated {
+  const draft = [content.hook, content.caption, content.script, content.cta].join("\n");
+  const flags: string[] = [];
+  for (const { label, pattern } of CLAIM_CHECKS) {
+    const match = draft.match(pattern);
+    if (!match) continue;
+    if (pattern.test(sourceText)) continue;
+    flags.push(`Check this ${label}: “${match[0]}” wasn't in your brief or brand profile. Remove it or confirm it's true.`);
+  }
+  return flags.length ? { ...content, reviewFlags: [...content.reviewFlags, ...flags] } : content;
+}
 
 function buildUserPrompt(input: GenerateInput, brand: BrandContext, pillar: string | null) {
   const p = getPlatform(input.platform);
@@ -93,10 +127,17 @@ let client: Anthropic | null = null;
 
 export async function generateContent(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {
   const provider = resolveAiProvider(env);
-  if (provider === "xai" || provider === "groq") return generateWithChatApi(provider, input, brand, pillar);
   if (provider === "offline-template") {
     return { content: offlineTemplate(input, brand, pillar), provider: "offline-template", model: "template", promptVersion: PROMPT_VERSION };
   }
+  const result =
+    provider === "xai" || provider === "groq"
+      ? await generateWithChatApi(provider, input, brand, pillar)
+      : await generateWithAnthropic(input, brand, pillar);
+  return { ...result, content: flagUnsupportedClaims(result.content, buildUserPrompt(input, brand, pillar)) };
+}
+
+async function generateWithAnthropic(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {
   client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 90_000, maxRetries: 2 });
   try {
     const response = await client.beta.messages.parse({
