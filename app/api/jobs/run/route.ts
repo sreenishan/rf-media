@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
 import { runDueJobs, scheduleDailySyncs } from "@/lib/jobs/runner";
+import { runCampaignAlerts } from "@/lib/alerts-run";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,7 +18,12 @@ async function run(req: Request) {
   }
   const scheduled = await scheduleDailySyncs();
   const results = await runDueJobs(25);
-  return NextResponse.json({ processed: results.length, results, accountsScheduled: scheduled });
+  // Campaign alerts never repeat within a week, so running them on every call is safe.
+  const alerts = await runCampaignAlerts().catch((err) => {
+    console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);
+    return { alertsSent: 0, error: true };
+  });
+  return NextResponse.json({ processed: results.length, results, accountsScheduled: scheduled, ...alerts });
 }
 
 export const GET = run;
