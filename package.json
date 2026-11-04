@@ -14,7 +14,7 @@
     "worker": "node scripts/worker.mjs",
     "build:pg": "node scripts/postgres-schema.mjs --check && prisma generate --schema prisma/postgres/schema.prisma && next build",
     "db:pg:schema": "node scripts/postgres-schema.mjs",
-    "db:pg:deploy": "prisma migrate deploy --schema prisma/postgres/schema.prisma",
+    "db:pg:deploy": "node scripts/pg-migrate-deploy.mjs",
     "db:pg:seed": "tsx prisma/seed.ts",
     "start:standalone": "node .next/standalone/server.js"
   },
