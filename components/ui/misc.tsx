@@ -15,13 +15,15 @@ export function PageHeader({
   eyebrow?: React.ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div className="min-w-0">
+    // Actions sit beside the title when there's room and wrap below it otherwise, so a wide toolbar
+    // never squeezes the title into a narrow column (e.g. a 1024px window with the sidebar open).
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="min-w-0 grow basis-80">
         {eyebrow && <div className="mb-2">{eyebrow}</div>}
         <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] break-words text-fg sm:text-[26px]">{title}</h1>
         {description && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-muted">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
