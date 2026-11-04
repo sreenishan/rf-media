@@ -7,7 +7,7 @@ import { getPlatform, FORMAT_LABELS, type Format } from "@/lib/platforms";
 import { UserError } from "@/lib/action";
 import type { GenerateInput } from "@/lib/validation";
 import { misplacedKeyWarning, resolveAiProvider, type AiProvider } from "@/lib/ai/provider";
-import { XAI_URL, buildXaiRequest, parseXaiResponse } from "@/lib/ai/xai";
+import { CHAT_ENDPOINTS, buildChatRequest, parseChatResponse } from "@/lib/ai/chat-completions";
 
 /** Bump when the prompt changes so stored drafts record which prompt produced them. */
 export const PROMPT_VERSION = "content-v1";
@@ -93,7 +93,7 @@ let client: Anthropic | null = null;
 
 export async function generateContent(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {
   const provider = resolveAiProvider(env);
-  if (provider === "xai") return generateWithXai(input, brand, pillar);
+  if (provider === "xai" || provider === "groq") return generateWithChatApi(provider, input, brand, pillar);
   if (provider === "offline-template") {
     return { content: offlineTemplate(input, brand, pillar), provider: "offline-template", model: "template", promptVersion: PROMPT_VERSION };
   }
@@ -129,21 +129,34 @@ export async function generateContent(input: GenerateInput, brand: BrandContext,
   }
 }
 
-async function generateWithXai(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {
-  const body = JSON.stringify(buildXaiRequest(env.XAI_MODEL, SYSTEM_PROMPT, buildUserPrompt(input, brand, pillar), generatedSchema));
+const CHAT_PROVIDERS = {
+  xai: { name: "xAI", keyName: "XAI_API_KEY", key: () => env.XAI_API_KEY, model: () => env.XAI_MODEL },
+  groq: { name: "Groq", keyName: "GROQ_API_KEY", key: () => env.GROQ_API_KEY, model: () => env.GROQ_MODEL },
+} as const;
+
+/** xAI (Grok) and Groq share the OpenAI-compatible chat completions API with strict JSON schema output. */
+async function generateWithChatApi(
+  provider: keyof typeof CHAT_PROVIDERS,
+  input: GenerateInput,
+  brand: BrandContext,
+  pillar: string | null,
+): Promise<GenerationResult> {
+  const cfg = CHAT_PROVIDERS[provider];
+  const model = cfg.model();
+  const body = JSON.stringify(buildChatRequest(model, SYSTEM_PROMPT, buildUserPrompt(input, brand, pillar), generatedSchema));
   let res: Response | null = null;
   // Same policy as the Anthropic SDK: retry rate limits and server errors twice with a short backoff.
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
     try {
-      res = await fetch(XAI_URL, {
+      res = await fetch(CHAT_ENDPOINTS[provider], {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${env.XAI_API_KEY}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${cfg.key()}` },
         body,
         signal: AbortSignal.timeout(90_000),
       });
     } catch (err) {
-      console.error("[ai] xAI request failed", err instanceof Error ? err.name : err);
+      console.error(`[ai] ${cfg.name} request failed`, err instanceof Error ? err.name : err);
       res = null;
       continue;
     }
@@ -152,21 +165,21 @@ async function generateWithXai(input: GenerateInput, brand: BrandContext, pillar
   if (!res) throw new UserError("The AI service had a problem. Please try again.");
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    console.error("[ai] xAI error", res.status, detail.slice(0, 300));
+    console.error(`[ai] ${cfg.name} error`, res.status, detail.slice(0, 300));
     // xAI reports a bad key as 400 "invalid-argument", not 401.
     if (res.status === 401 || res.status === 403 || /api key/i.test(detail)) {
-      console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? "check XAI_API_KEY"}`);
+      console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? `check ${cfg.keyName}`}`);
       throw new UserError("AI generation is misconfigured. Contact your workspace admin.");
     }
     if (res.status === 429) throw new UserError("The AI service is busy. Please try again in a minute.");
     throw new UserError("The AI service had a problem. Please try again.");
   }
-  const outcome = parseXaiResponse(await res.json(), generatedSchema, env.XAI_MODEL);
+  const outcome = parseChatResponse(await res.json(), generatedSchema, model);
   if (!outcome.ok) {
     if (outcome.reason === "refusal") throw new UserError("The AI declined this request. Try rephrasing the topic.");
     throw new UserError("The AI returned an incomplete draft. Please try again.");
   }
-  return { content: outcome.data, provider: "xai", model: outcome.model, promptVersion: PROMPT_VERSION };
+  return { content: outcome.data, provider, model: outcome.model, promptVersion: PROMPT_VERSION };
 }
 
 /**

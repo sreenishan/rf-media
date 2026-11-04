@@ -15,10 +15,13 @@ const schema = z.object({
   CRON_SECRET: z.string().optional(),
   ANTHROPIC_API_KEY: apiKey,
   AI_MODEL: z.string().default("claude-opus-5-5"),
-  // Which AI provider writes drafts. Unset = Anthropic if its key is present, else xAI (Grok), else offline templates.
-  AI_PROVIDER: z.enum(["anthropic", "xai"]).optional(),
+  // Which AI provider writes drafts. Unset = the first with a key: Anthropic, xAI (Grok), Groq; else offline templates.
+  AI_PROVIDER: z.enum(["anthropic", "xai", "groq"]).optional(),
   XAI_API_KEY: apiKey,
   XAI_MODEL: z.string().default("grok-4.7"),
+  GROQ_API_KEY: apiKey,
+  // Must support strict JSON schema output on Groq.
+  GROQ_MODEL: z.string().default("openai/gpt-oss-120b"),
   AI_MONTHLY_CREDITS_OVERRIDE: z.coerce.number().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default("RF Media <no-reply@example.com>"),

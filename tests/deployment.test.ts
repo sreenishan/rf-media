@@ -10,6 +10,7 @@ const base = {
   CRON_SECRET: "x".repeat(32),
   AI_MODEL: "claude-opus-5-5",
   XAI_MODEL: "grok-4.7",
+  GROQ_MODEL: "openai/gpt-oss-120b",
   EMAIL_FROM: "x",
   LINKEDIN_PRODUCTS: "share",
   LINKEDIN_API_VERSION: "202610",

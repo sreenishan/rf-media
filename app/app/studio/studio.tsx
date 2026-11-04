@@ -44,7 +44,7 @@ export type StudioOptions = {
   requireApproval: boolean;
   can: { create: boolean; approve: boolean; publish: boolean };
   emailVerified: boolean;
-  ai: { provider: "anthropic" | "xai" | "offline-template"; used: number; limit: number };
+  ai: { provider: "anthropic" | "xai" | "groq" | "offline-template"; used: number; limit: number };
   bestTimes: { day: number; startHour: number; label: string; confidence: string }[];
 };
 export type StudioItem = {

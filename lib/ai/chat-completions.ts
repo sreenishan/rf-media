@@ -1,9 +1,12 @@
 import { z } from "zod/v4";
 
-/** xAI (Grok) chat completions API, which is OpenAI-compatible. */
-export const XAI_URL = "https://api.x.ai/v1/chat/completions";
+/** OpenAI-compatible chat completions APIs used for drafts: xAI (Grok) and Groq. */
+export const CHAT_ENDPOINTS = {
+  xai: "https://api.x.ai/v1/chat/completions",
+  groq: "https://api.groq.com/openai/v1/chat/completions",
+} as const;
 
-export function buildXaiRequest(model: string, system: string, user: string, schema: z.ZodType) {
+export function buildChatRequest(model: string, system: string, user: string, schema: z.ZodType) {
   return {
     model,
     messages: [
@@ -14,12 +17,12 @@ export function buildXaiRequest(model: string, system: string, user: string, sch
   };
 }
 
-export type XaiOutcome<T> =
+export type ChatOutcome<T> =
   | { ok: true; data: T; model: string }
   | { ok: false; reason: "refusal" | "incomplete" };
 
 /** Turns a chat completion body into validated content, or the reason it can't be used. */
-export function parseXaiResponse<T>(body: unknown, schema: z.ZodType<T>, fallbackModel: string): XaiOutcome<T> {
+export function parseChatResponse<T>(body: unknown, schema: z.ZodType<T>, fallbackModel: string): ChatOutcome<T> {
   const choice = (body as { choices?: { finish_reason?: string; message?: { content?: string | null; refusal?: string | null } }[] })?.choices?.[0];
   if (choice?.message?.refusal) return { ok: false, reason: "refusal" };
   if (!choice?.message?.content || choice.finish_reason === "length") return { ok: false, reason: "incomplete" };
