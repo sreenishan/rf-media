@@ -153,7 +153,8 @@ async function generateWithXai(input: GenerateInput, brand: BrandContext, pillar
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     console.error("[ai] xAI error", res.status, detail.slice(0, 300));
-    if (res.status === 401 || res.status === 403) {
+    // xAI reports a bad key as 400 "invalid-argument", not 401.
+    if (res.status === 401 || res.status === 403 || /api key/i.test(detail)) {
       console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? "check XAI_API_KEY"}`);
       throw new UserError("AI generation is misconfigured. Contact your workspace admin.");
     }

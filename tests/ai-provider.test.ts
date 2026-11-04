@@ -35,6 +35,7 @@ describe("AI provider selection", () => {
   it("names a key pasted into the wrong setting", () => {
     expect(misplacedKeyWarning({ ANTHROPIC_API_KEY: "xai-abc" })).toMatch(/XAI_API_KEY/);
     expect(misplacedKeyWarning({ XAI_API_KEY: "sk-ant-abc" })).toMatch(/ANTHROPIC_API_KEY/);
+    expect(misplacedKeyWarning({ XAI_API_KEY: "gsk_abc" })).toMatch(/Groq/);
     expect(misplacedKeyWarning({ ANTHROPIC_API_KEY: "sk-ant-abc", XAI_API_KEY: "xai-abc" })).toBeNull();
   });
 });

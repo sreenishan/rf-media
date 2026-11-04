@@ -18,5 +18,7 @@ export function resolveAiProvider(s: AiSettings): AiProvider {
 export function misplacedKeyWarning(s: AiSettings): string | null {
   if (s.ANTHROPIC_API_KEY?.startsWith("xai-")) return "ANTHROPIC_API_KEY holds an xAI (Grok) key. Move it to XAI_API_KEY.";
   if (s.XAI_API_KEY?.startsWith("sk-ant-")) return "XAI_API_KEY holds an Anthropic key. Move it to ANTHROPIC_API_KEY.";
+  if (s.XAI_API_KEY?.startsWith("gsk_") || s.ANTHROPIC_API_KEY?.startsWith("gsk_"))
+    return "The AI key is a Groq key (groq.com), not an xAI Grok key. Create one at console.x.ai.";
   return null;
 }
