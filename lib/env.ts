@@ -23,7 +23,7 @@ const schema = z.object({
   // Must support strict JSON schema output on Groq.
   GROQ_MODEL: z.string().default("openai/gpt-oss-120b"),
   AI_MONTHLY_CREDITS_OVERRIDE: z.coerce.number().optional(),
-  RESEND_API_KEY: z.string().optional(),
+  RESEND_API_KEY: apiKey,
   EMAIL_FROM: z.string().default("RF Media <no-reply@example.com>"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),

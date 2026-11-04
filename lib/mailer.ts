@@ -13,7 +13,12 @@ export async function sendEmail(to: string, subject: string, text: string) {
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: env.EMAIL_FROM, to, subject, text }),
     });
-    if (!res.ok) throw new Error(`Email provider error (${res.status})`);
+    if (!res.ok) {
+      // Resend explains rejections (e.g. unverified sending domain) in the body; log it for the operator.
+      const detail = await res.text().catch(() => "");
+      console.error("[email] Resend error", res.status, detail.slice(0, 300));
+      throw new Error(`Email provider error (${res.status})`);
+    }
     await db.emailOutbox.create({ data: { to, subject, text: "[sent via provider]", sentVia: "resend" } });
     return;
   }
