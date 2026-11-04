@@ -11,7 +11,7 @@ import { PageHeader, EmptyState, Stat, Table, Th, Td } from "@/components/ui/mis
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { UpgradeCard } from "@/components/upgrade-card";
+import { TrialFeatureNote, UpgradeCard } from "@/components/upgrade-card";
 import { CopyButton } from "@/components/copy-button";
 import { CampaignDialog, CampaignRowActions, LinkBuilderDialog, DeleteLinkButton } from "./client";
 
@@ -78,6 +78,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           }
         />
         {!canCreate && <UpgradeCard feature="campaigns" />}
+      {canCreate && ent.status === "trialing" && <TrialFeatureNote feature="campaigns" trialPlanId={ent.plan.id} />}
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Stat label="Link clicks" value={formatNumber(clicks)} icon={MousePointerClick} tip="Clicks on this campaign's tracked short links. Bots and repeat clicks may be included." />
           <Stat label="Leads" value={formatNumber(leads.length)} icon={Users} tip="Leads attributed to this campaign (entered manually or via a tracked link)." />
@@ -119,6 +120,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         }
       />
       {!canCreate && <UpgradeCard feature="campaigns" />}
+      {canCreate && ent.status === "trialing" && <TrialFeatureNote feature="campaigns" trialPlanId={ent.plan.id} />}
       <Card>
         <CardHeader
           title="Campaigns"

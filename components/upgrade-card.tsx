@@ -2,6 +2,22 @@ import { Sparkles } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { FEATURE_LABELS, PLANS, type Feature } from "@/lib/billing/plans";
 
+/** Shown during a trial on features that need a higher plan than the trial plan once the trial ends. */
+export function TrialFeatureNote({ feature, trialPlanId }: { feature: Feature; trialPlanId: string }) {
+  const info = FEATURE_LABELS[feature];
+  const plan = PLANS[info.plan];
+  if (PLANS[trialPlanId as keyof typeof PLANS]?.features.includes(feature)) return null;
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-sm">
+      <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
+      <p className="text-muted">
+        <span className="font-semibold text-fg">Included in your free trial.</span> After the trial, {info.label.toLowerCase()} is part of the{" "}
+        {plan.name} plan. Anything you create stays visible on every plan.
+      </p>
+    </div>
+  );
+}
+
 /** Shown when a feature isn't included in the workspace's current plan. */
 export function UpgradeCard({ feature, description }: { feature: Feature; description?: string }) {
   const info = FEATURE_LABELS[feature];

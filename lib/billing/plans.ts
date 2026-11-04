@@ -72,6 +72,15 @@ export const FEATURE_LABELS: Record<Feature, { label: string; plan: PlanId }> = 
   advanced_reports: { label: "Advanced reports", plan: "agency" },
 };
 
+/**
+ * Whether a workspace can use a feature. An active trial unlocks every feature so people can try the
+ * whole product (usage limits still come from the trial plan); paid plans get only their own features.
+ */
+export function featureEnabled(plan: Plan, feature: Feature, state: { trialing: boolean; readOnly: boolean }): boolean {
+  if (state.readOnly) return false;
+  return state.trialing || plan.features.includes(feature);
+}
+
 export function getPlan(id: string): Plan {
   return PLANS[(id in PLANS ? id : "growth") as PlanId];
 }

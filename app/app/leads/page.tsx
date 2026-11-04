@@ -7,7 +7,7 @@ import { formatCurrency, formatDate, formatNumber, formatPercent } from "@/lib/u
 import { PageHeader, EmptyState, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { UpgradeCard } from "@/components/upgrade-card";
+import { TrialFeatureNote, UpgradeCard } from "@/components/upgrade-card";
 import { InfoTip } from "@/components/ui/tooltip";
 import { DemoBadge } from "@/components/domain";
 import { RangeLinks } from "@/components/range-links";
@@ -89,6 +89,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         }
       />
       {!canCreate && <UpgradeCard feature="leads" />}
+      {canCreate && ent.status === "trialing" && <TrialFeatureNote feature="leads" trialPlanId={ent.plan.id} />}
 
       <Card className="mb-6">
         <CardHeader

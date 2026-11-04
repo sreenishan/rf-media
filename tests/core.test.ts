@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import { can, assignableRoles } from "@/lib/permissions";
+import { featureEnabled, PLANS } from "@/lib/billing/plans";
 import { encryptSecret, decryptSecret, sha256 } from "@/lib/crypto";
 import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
@@ -10,6 +11,25 @@ import { offlineTemplate, flagUnsupportedClaims } from "@/lib/ai/generate";
 import { zonedWallTimeToUtc, utcToZonedWallTime, dayKey } from "@/lib/time";
 import { generateWeeklyPlan, similarity } from "@/lib/strategy";
 import { signUpSchema, contentSchema } from "@/lib/validation";
+
+describe("plan features", () => {
+  it("unlocks every feature during an active trial, including Agency-only ones", () => {
+    const trial = { trialing: true, readOnly: false };
+    expect(featureEnabled(PLANS.growth, "campaigns", trial)).toBe(true);
+    expect(featureEnabled(PLANS.growth, "leads", trial)).toBe(true);
+    expect(featureEnabled(PLANS.starter, "audit", trial)).toBe(true);
+  });
+  it("limits paid plans to their own features", () => {
+    const paid = { trialing: false, readOnly: false };
+    expect(featureEnabled(PLANS.growth, "campaigns", paid)).toBe(false);
+    expect(featureEnabled(PLANS.growth, "audit", paid)).toBe(true);
+    expect(featureEnabled(PLANS.agency, "leads", paid)).toBe(true);
+  });
+  it("locks everything once a trial or plan has lapsed", () => {
+    expect(featureEnabled(PLANS.agency, "leads", { trialing: true, readOnly: true })).toBe(false);
+    expect(featureEnabled(PLANS.agency, "leads", { trialing: false, readOnly: true })).toBe(false);
+  });
+});
 
 describe("roles & permissions", () => {
   it("enforces the role matrix", () => {

@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { getPlan, type Feature, type Plan } from "@/lib/billing/plans";
+import { featureEnabled, getPlan, type Feature, type Plan } from "@/lib/billing/plans";
 import { UserError } from "@/lib/action";
 
 export type Entitlements = {
@@ -44,7 +44,7 @@ export const getEntitlements = cache(async (workspaceId: string): Promise<Entitl
     inGrace,
     periodEnd: sub.currentPeriodEnd,
     cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
-    has: (feature) => !readOnly && plan.features.includes(feature),
+    has: (feature) => featureEnabled(plan, feature, { trialing: sub.status === "trialing", readOnly }),
   };
 });
 

@@ -21,7 +21,7 @@ const baseRows = ["Brand profile & AI context", "AI content studio", "Content ca
 export default function PricingPage() {
   return (
     <>
-      <PageHero eyebrow="Pricing" title="Plans for every stage" description="Start with a 14-day trial of Growth. No card required. Change plans whenever you need to." />
+      <PageHero eyebrow="Pricing" title="Plans for every stage" description="Try every feature free for 14 days, including campaigns and leads. No card required. Change plans whenever you need to." />
       <Section className="pt-12 sm:pt-16">
         <PricingCards />
       </Section>
