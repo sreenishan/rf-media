@@ -20,7 +20,7 @@ export function RangeLinks({ current, options = [7, 30, 90], size = "md" }: { cu
             aria-current={d === current ? "true" : undefined}
             className={cn(
               "inline-flex items-center rounded-md font-medium whitespace-nowrap transition-colors",
-              size === "sm" ? "h-[26px] px-2.5 text-xs" : "h-[30px] px-3 text-[13px]",
+              size === "sm" ? "h-8 px-3 text-xs sm:h-[26px] sm:px-2.5" : "h-[38px] px-3.5 text-sm sm:h-[30px] sm:px-3 sm:text-[13px]",
               d === current ? "bg-surface text-fg shadow-[var(--shadow-card)]" : "text-muted hover:text-fg",
             )}
           >

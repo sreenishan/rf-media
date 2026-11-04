@@ -50,7 +50,7 @@ export function Segmented<T extends string>({
   /** Accessible name of the group, e.g. "Billing period". */
   label?: string;
   "aria-labelledby"?: string;
-  /** "sm" (32px overall) for switches inside card headers; "md" (36px) matches toolbars. */
+  /** "sm" (32px overall) for switches inside card headers; "md" (36px) matches toolbars. Both grow on phones. */
   size?: "md" | "sm";
 }) {
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -90,7 +90,7 @@ export function Segmented<T extends string>({
           onKeyDown={(e) => onKeyDown(e, i)}
           className={cn(
             "inline-flex shrink-0 items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
-            size === "sm" ? "h-[26px] px-2.5 text-xs" : "h-[30px] px-3 text-[13px]",
+            size === "sm" ? "h-8 px-3 text-xs sm:h-[26px] sm:px-2.5" : "h-[38px] px-3.5 text-sm sm:h-[30px] sm:px-3 sm:text-[13px]",
             value === o.value ? "bg-surface text-fg shadow-[var(--shadow-card)]" : "text-muted hover:text-fg",
           )}
         >

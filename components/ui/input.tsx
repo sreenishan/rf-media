@@ -3,11 +3,12 @@ import { cn } from "@/lib/utils";
 import { InfoTip } from "@/components/ui/tooltip";
 
 const fieldBase =
-  "w-full rounded-lg border border-border bg-surface px-3 text-sm text-fg placeholder:text-faint shadow-[var(--shadow-card)] transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15 disabled:bg-subtle disabled:text-muted aria-invalid:border-danger aria-invalid:ring-danger/10 aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/15";
+  // 16px text below sm: iOS zooms the page when a focused field's text is smaller.
+  "w-full rounded-lg border border-border bg-surface px-3 text-base text-fg sm:text-sm placeholder:text-faint shadow-[var(--shadow-card)] transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15 disabled:bg-subtle disabled:text-muted aria-invalid:border-danger aria-invalid:ring-danger/10 aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/15";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {
-    return <input ref={ref} className={cn(fieldBase, "h-9", className)} {...props} />;
+    return <input ref={ref} className={cn(fieldBase, "h-11 sm:h-9", className)} {...props} />;
   },
 );
 
@@ -23,7 +24,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
       <select
         ref={ref}
         // select-chevron is a background image; forced-colors modes drop those, so fall back to the native arrow there.
-        className={cn(fieldBase, "h-9 cursor-pointer appearance-none select-chevron pr-8 disabled:cursor-not-allowed forced-colors:appearance-auto", className)}
+        className={cn(fieldBase, "h-11 sm:h-9 cursor-pointer appearance-none select-chevron pr-8 disabled:cursor-not-allowed forced-colors:appearance-auto", className)}
         {...props}
       >
         {children}

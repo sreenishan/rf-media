@@ -308,7 +308,7 @@ export function LeadFilters({ q, status }: { q: string; status: string }) {
           aria-label="Search leads"
         />
       </div>
-      <Select value={status} onChange={(e) => update({ status: e.target.value })} className="h-9 w-32 shrink-0 sm:w-40" aria-label="Filter by status">
+      <Select value={status} onChange={(e) => update({ status: e.target.value })} className="w-32 shrink-0 sm:w-40" aria-label="Filter by status">
         <option value="">All statuses</option>
         {LEAD_STATUS_OPTIONS.map((s) => (
           <option key={s.value} value={s.value}>

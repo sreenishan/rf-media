@@ -65,6 +65,14 @@ In local development, emails (verification, password reset, invitations) are wri
 
 OAuth redirect URI to register with each provider: `${APP_URL}/api/oauth/<platform>/callback`.
 
+## Mobile app (installable web app)
+
+RF Media is mobile-first and installs as a web app (PWA) on Android and iOS. The PRD defers native apps until the responsive web app is validated.
+
+- **Install:** Android (Chrome): menu ⋮ → *Install app*. iPhone (Safari): Share → *Add to Home Screen*. It opens full-screen from the home-screen icon, with shortcuts to Create post, Calendar and Analytics.
+- **Phone UX:** bottom tab bar (Home, Calendar, Create, Analytics, More), bottom-sheet dialogs, 44px touch targets, 16px form text (no iOS zoom on focus), safe-area padding for notches and the home indicator.
+- **Files:** `app/manifest.ts`, `app/icon.svg`, `app/apple-icon.png`, `public/icons/*`, `components/shell/mobile-nav.tsx`.
+
 ## Architecture overview
 
 ```

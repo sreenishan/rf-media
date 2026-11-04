@@ -8,7 +8,6 @@ import * as Popover from "@radix-ui/react-popover";
 import {
   Bell,
   BellOff,
-  Menu as MenuIcon,
   Search,
   LogOut,
   User,
@@ -25,10 +24,12 @@ import {
 import { ALL_NAV_ITEMS, titleFor } from "@/components/shell/nav";
 import { PlanStatus, SidebarNav } from "@/components/shell/sidebar";
 import { WorkspaceSwitcher, type WorkspaceOption } from "@/components/shell/workspace-switcher";
+import { LogoMark } from "@/components/logo";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Avatar, Kbd } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { useNavigate, usePendingReporter } from "@/components/nav-progress";
+import { useMobileNav } from "@/components/shell/mobile-nav";
 import { markNotificationsRead, searchWorkspace } from "@/components/shell/actions";
 import { signOut } from "@/app/(auth)/actions";
 import { statusMeta } from "@/lib/content";
@@ -56,7 +57,8 @@ export function Topbar({
   readOnly?: boolean;
 }) {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = React.useState(false);
+  // Opened by "More" in the bottom tab bar (below lg).
+  const { open: mobileOpen, setOpen: setMobileOpen } = useMobileNav();
   const [searchOpen, setSearchOpen] = React.useState(false);
   // "Ctrl K" everywhere until mounted, then "⌘ K" on Apple devices (the handler accepts both).
   const [shortcut, setShortcut] = React.useState("Ctrl K");
@@ -73,18 +75,22 @@ export function Topbar({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Phones: like iOS large titles, the bar shows the page title only once the page's own heading scrolls away.
+  const [scrolled, setScrolled] = React.useState(false);
+  React.useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 64);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [pathname]);
+
   // Close the drawer after any navigation, including a workspace switch while already on /app.
-  React.useEffect(() => setMobileOpen(false), [pathname, activeWorkspaceId]);
+  React.useEffect(() => setMobileOpen(false), [pathname, activeWorkspaceId, setMobileOpen]);
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 print:hidden items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md sm:px-6">
-      {/* Mobile navigation */}
+    <header className="sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-3 border-b border-border bg-bg/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:px-6 print:hidden">
+      {/* Full navigation drawer for phones and tablets */}
       <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogPrimitive.Trigger asChild>
-          <Button variant="ghost" size="icon" className="-ml-1.5 shrink-0 lg:hidden" aria-label="Open navigation">
-            <MenuIcon />
-          </Button>
-        </DialogPrimitive.Trigger>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-zinc-950/30 animate-fade-in lg:hidden" />
           <DialogPrimitive.Content
@@ -105,7 +111,7 @@ export function Topbar({
             </div>
             <SidebarNav collapsed={false} badges={badges} variant="drawer" onNavigate={() => setMobileOpen(false)} />
             {(trial || readOnly) && (
-              <div className="flex shrink-0 border-t border-border p-3">
+              <div className="flex shrink-0 border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
                 <PlanStatus trial={trial} readOnly={readOnly} onNavigate={() => setMobileOpen(false)} />
               </div>
             )}
@@ -113,7 +119,20 @@ export function Topbar({
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
 
-      <p className="min-w-0 truncate text-sm font-medium text-fg lg:hidden">{titleFor(pathname)}</p>
+      <div className="relative flex h-full min-w-0 flex-1 items-center lg:hidden">
+        <Link href="/app" aria-label="Dashboard" className={cn("transition-opacity duration-200", scrolled && "pointer-events-none opacity-0")}>
+          <LogoMark />
+        </Link>
+        <p
+          aria-hidden={!scrolled}
+          className={cn(
+            "absolute inset-y-0 left-0 flex max-w-full items-center truncate text-[15px] font-semibold tracking-tight text-fg transition-[opacity,transform] duration-200",
+            scrolled ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0",
+          )}
+        >
+          {titleFor(pathname)}
+        </p>
+      </div>
 
       <button
         type="button"

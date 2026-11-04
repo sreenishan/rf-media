@@ -14,7 +14,8 @@ export function ApprovalActions({ id }: { id: string }) {
   const approve = useAction(approveContent);
   const reject = useAction(rejectContent, { onSuccess: () => setOpen(false) });
   return (
-    <div className="flex gap-2 sm:flex-col">
+    // Stacked full-width on phones: big, easy thumb targets that never overflow narrow screens.
+    <div className="flex flex-col gap-2">
       <Button loading={approve.pending} onClick={() => approve.run({ id, note: "" })}>
         <Check /> Approve
       </Button>
