@@ -5,6 +5,7 @@ import { stringList, parseJson } from "@/lib/json";
 import { integrationStatus } from "@/lib/integrations/oauth";
 import { getPlatform } from "@/lib/platforms";
 import { env } from "@/lib/env";
+import { resolveAiProvider } from "@/lib/ai/provider";
 import { uploadsEnabled } from "@/lib/media";
 import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlements";
 import { bestTimeFor } from "@/lib/analytics/queries";
@@ -59,7 +60,7 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
     requireApproval: ctx.workspace.requireApproval,
     can: { create: ctx.can("content.create"), approve: ctx.can("content.approve"), publish: ctx.can("content.publish") },
     emailVerified: !!ctx.user.emailVerifiedAt,
-    ai: { provider: env.ANTHROPIC_API_KEY ? "anthropic" : "offline-template", used, limit: aiLimit(ent.plan) },
+    ai: { provider: resolveAiProvider(env), used, limit: aiLimit(ent.plan) },
     bestTimes:
       best?.status === "ok"
         ? best.recommendations.map((r) => ({ day: r.day, startHour: WINDOWS[r.window]!.start, label: r.label, confidence: r.confidence }))

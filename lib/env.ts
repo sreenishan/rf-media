@@ -1,18 +1,24 @@
 import "server-only";
 import { z } from "zod";
 
+// Pasted keys often carry stray whitespace or quotes, which the APIs reject as invalid.
+const apiKey = z
+  .string()
+  .transform((v) => v.trim().replace(/^["']|["']$/g, ""))
+  .optional();
+
 const schema = z.object({
   APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
   APP_URL: z.string().url().default("http://localhost:3000"),
   DATABASE_URL: z.string().min(1),
   ENCRYPTION_KEY: z.string().min(1, "ENCRYPTION_KEY is required (32 bytes, base64)"),
   CRON_SECRET: z.string().optional(),
-  // Pasted keys often carry stray whitespace or quotes, which the API rejects as invalid.
-  ANTHROPIC_API_KEY: z
-    .string()
-    .transform((v) => v.trim().replace(/^["']|["']$/g, ""))
-    .optional(),
+  ANTHROPIC_API_KEY: apiKey,
   AI_MODEL: z.string().default("claude-opus-5-5"),
+  // Which AI provider writes drafts. Unset = Anthropic if its key is present, else xAI (Grok), else offline templates.
+  AI_PROVIDER: z.enum(["anthropic", "xai"]).optional(),
+  XAI_API_KEY: apiKey,
+  XAI_MODEL: z.string().default("grok-4.7"),
   AI_MONTHLY_CREDITS_OVERRIDE: z.coerce.number().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default("RF Media <no-reply@example.com>"),

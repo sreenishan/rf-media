@@ -6,6 +6,8 @@ import { env } from "@/lib/env";
 import { getPlatform, FORMAT_LABELS, type Format } from "@/lib/platforms";
 import { UserError } from "@/lib/action";
 import type { GenerateInput } from "@/lib/validation";
+import { misplacedKeyWarning, resolveAiProvider, type AiProvider } from "@/lib/ai/provider";
+import { XAI_URL, buildXaiRequest, parseXaiResponse } from "@/lib/ai/xai";
 
 /** Bump when the prompt changes so stored drafts record which prompt produced them. */
 export const PROMPT_VERSION = "content-v1";
@@ -37,7 +39,7 @@ export type BrandContext = {
   website: string;
 };
 
-export type GenerationResult = { content: Generated; provider: "anthropic" | "offline-template"; model: string; promptVersion: string };
+export type GenerationResult = { content: Generated; provider: AiProvider; model: string; promptVersion: string };
 
 const SYSTEM_PROMPT = `You write social media content for small businesses and creators.
 
@@ -90,7 +92,9 @@ function buildUserPrompt(input: GenerateInput, brand: BrandContext, pillar: stri
 let client: Anthropic | null = null;
 
 export async function generateContent(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {
-  if (!env.ANTHROPIC_API_KEY) {
+  const provider = resolveAiProvider(env);
+  if (provider === "xai") return generateWithXai(input, brand, pillar);
+  if (provider === "offline-template") {
     return { content: offlineTemplate(input, brand, pillar), provider: "offline-template", model: "template", promptVersion: PROMPT_VERSION };
   }
   client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 90_000, maxRetries: 2 });
@@ -114,7 +118,7 @@ export async function generateContent(input: GenerateInput, brand: BrandContext,
     if (err instanceof UserError) throw err;
     if (err instanceof Anthropic.RateLimitError) throw new UserError("The AI service is busy. Please try again in a minute.");
     if (err instanceof Anthropic.AuthenticationError) {
-      console.error("[ai] authentication failed — check ANTHROPIC_API_KEY");
+      console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? "check ANTHROPIC_API_KEY"}`);
       throw new UserError("AI generation is misconfigured. Contact your workspace admin.");
     }
     if (err instanceof Anthropic.APIError) {
@@ -123,6 +127,45 @@ export async function generateContent(input: GenerateInput, brand: BrandContext,
     }
     throw err;
   }
+}
+
+async function generateWithXai(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {
+  const body = JSON.stringify(buildXaiRequest(env.XAI_MODEL, SYSTEM_PROMPT, buildUserPrompt(input, brand, pillar), generatedSchema));
+  let res: Response | null = null;
+  // Same policy as the Anthropic SDK: retry rate limits and server errors twice with a short backoff.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+    try {
+      res = await fetch(XAI_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${env.XAI_API_KEY}` },
+        body,
+        signal: AbortSignal.timeout(90_000),
+      });
+    } catch (err) {
+      console.error("[ai] xAI request failed", err instanceof Error ? err.name : err);
+      res = null;
+      continue;
+    }
+    if (res.status !== 429 && res.status < 500) break;
+  }
+  if (!res) throw new UserError("The AI service had a problem. Please try again.");
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    console.error("[ai] xAI error", res.status, detail.slice(0, 300));
+    if (res.status === 401 || res.status === 403) {
+      console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? "check XAI_API_KEY"}`);
+      throw new UserError("AI generation is misconfigured. Contact your workspace admin.");
+    }
+    if (res.status === 429) throw new UserError("The AI service is busy. Please try again in a minute.");
+    throw new UserError("The AI service had a problem. Please try again.");
+  }
+  const outcome = parseXaiResponse(await res.json(), generatedSchema, env.XAI_MODEL);
+  if (!outcome.ok) {
+    if (outcome.reason === "refusal") throw new UserError("The AI declined this request. Try rephrasing the topic.");
+    throw new UserError("The AI returned an incomplete draft. Please try again.");
+  }
+  return { content: outcome.data, provider: "xai", model: outcome.model, promptVersion: PROMPT_VERSION };
 }
 
 /**

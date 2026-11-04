@@ -55,7 +55,7 @@ In local development, emails (verification, password reset, invitations) are wri
 | `ENCRYPTION_KEY` | OAuth token encryption (AES-256-GCM) | 32 random bytes, base64 |
 | `CRON_SECRET` | job runner endpoint | long random string |
 | `APP_URL` | links in emails, OAuth redirects | |
-| `ANTHROPIC_API_KEY` | AI content generation | Without it the studio uses a clearly labelled offline template generator. Model: `AI_MODEL` (default `claude-opus-5-5`) |
+| `ANTHROPIC_API_KEY` or `XAI_API_KEY` | AI content generation | Anthropic (`AI_MODEL`, default `claude-opus-5-5`) or xAI Grok (`XAI_MODEL`, default `grok-4.7`). Anthropic is used first when both are set; `AI_PROVIDER=xai` overrides. Without either, the studio uses a clearly labelled offline template generator |
 | `RESEND_API_KEY`, `EMAIL_FROM` | real email delivery | otherwise dev outbox |
 | `META_APP_ID/SECRET` | Instagram & Facebook Pages | Meta app review required for `instagram_content_publish`, `pages_manage_posts`, insights scopes |
 | `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |

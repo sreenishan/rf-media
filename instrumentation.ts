@@ -2,6 +2,9 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { env } = await import("./lib/env");
-    console.log(`[startup] RF Media ${env.APP_ENV} · storage=${env.STORAGE_DRIVER} · ai=${env.ANTHROPIC_API_KEY ? "anthropic" : "offline-template"}`);
+    const { resolveAiProvider, misplacedKeyWarning } = await import("./lib/ai/provider");
+    console.log(`[startup] RF Media ${env.APP_ENV} · storage=${env.STORAGE_DRIVER} · ai=${resolveAiProvider(env)}`);
+    const keyWarning = misplacedKeyWarning(env);
+    if (keyWarning) console.error(`[startup] ${keyWarning}`);
   }
 }

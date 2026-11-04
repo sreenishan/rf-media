@@ -9,6 +9,7 @@ const base = {
   ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
   CRON_SECRET: "x".repeat(32),
   AI_MODEL: "claude-opus-5-5",
+  XAI_MODEL: "grok-4.7",
   EMAIL_FROM: "x",
   LINKEDIN_PRODUCTS: "share",
   LINKEDIN_API_VERSION: "202610",
