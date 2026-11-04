@@ -26,7 +26,7 @@ export function WorkspaceSwitcher({ workspaces, activeId, compact }: { workspace
       disabled={pending}
       aria-busy={pending || undefined}
       aria-label={`Switch workspace (current: ${active?.name ?? ""})`}
-      className="flex size-8 shrink-0 items-center justify-center rounded-md bg-fg text-xs font-semibold text-white hover:opacity-90 disabled:opacity-70 data-[state=open]:ring-2 data-[state=open]:ring-primary/30"
+      className="flex size-8 shrink-0 items-center justify-center rounded-md bg-fg bg-brand-gradient text-xs font-semibold text-white shadow-[var(--shadow-primary)] hover:opacity-90 disabled:opacity-70 data-[state=open]:ring-2 data-[state=open]:ring-primary/30"
     >
       {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : active?.name[0]?.toUpperCase()}
     </MenuTrigger>
@@ -36,7 +36,7 @@ export function WorkspaceSwitcher({ workspaces, activeId, compact }: { workspace
       aria-busy={pending || undefined}
       className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left hover:bg-hover disabled:opacity-80 data-[state=open]:bg-hover"
     >
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-fg text-xs font-semibold text-white">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-fg bg-brand-gradient text-xs font-semibold text-white shadow-[var(--shadow-primary)]">
         {active?.name[0]?.toUpperCase()}
       </span>
       <span className="min-w-0 flex-1">

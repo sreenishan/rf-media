@@ -18,6 +18,8 @@
   --color-primary-hover: #4338ca;
   --color-primary-soft: #eef0ff;
   --color-primary-fg: #ffffff;
+  /* Second stop of the brand gradient (primary -> accent). Decorative only, never for text. */
+  --color-accent: #7c3aed;
 
   --color-success: #15803d;
   --color-success-soft: #ecfdf3;
@@ -28,7 +30,8 @@
   --color-info: #0369a1;
   --color-info-soft: #eff8ff;
 
-  --shadow-card: 0 1px 2px 0 rgb(24 24 27 / 0.04), 0 1px 3px 0 rgb(24 24 27 / 0.04);
+  --shadow-card: 0 1px 2px 0 rgb(24 24 27 / 0.04), 0 2px 8px -2px rgb(24 24 27 / 0.05);
+  --shadow-primary: 0 1px 2px 0 rgb(49 46 129 / 0.25), 0 4px 12px -4px rgb(79 70 229 / 0.45), inset 0 1px 0 0 rgb(255 255 255 / 0.16);
   --shadow-pop: 0 10px 30px -10px rgb(24 24 27 / 0.18), 0 2px 6px -2px rgb(24 24 27 / 0.08);
 
   --animate-fade-in: fade-in 160ms ease-out;
@@ -72,6 +75,22 @@
   * {
     border-color: var(--color-border);
   }
+}
+
+/* Primary actions: a gentle top-to-bottom brand gradient with a coloured lift. */
+@utility btn-primary {
+  background-image: linear-gradient(180deg, #5d55f2, var(--color-primary));
+  box-shadow: var(--shadow-primary);
+  &:hover {
+    background-image: linear-gradient(180deg, var(--color-primary), var(--color-primary-hover));
+  }
+  @media (forced-colors: active) {
+    background-image: none;
+  }
+}
+
+@utility bg-brand-gradient {
+  background-image: linear-gradient(135deg, var(--color-primary), var(--color-accent));
 }
 
 @utility tabular {

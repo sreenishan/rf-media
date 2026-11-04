@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const variants = {
-  primary: "bg-primary text-primary-fg hover:bg-primary-hover shadow-sm",
+  primary: "bg-primary btn-primary text-primary-fg hover:bg-primary-hover",
   secondary: "bg-surface text-fg border border-border hover:bg-subtle shadow-[var(--shadow-card)]",
   ghost: "text-fg-2 hover:bg-hover hover:text-fg",
   danger: "bg-danger text-white hover:bg-red-700 shadow-sm",

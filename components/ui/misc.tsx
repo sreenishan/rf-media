@@ -18,7 +18,7 @@ export function PageHeader({
     <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <div className="min-w-0">
         {eyebrow && <div className="mb-2">{eyebrow}</div>}
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.015em] break-words text-fg sm:text-2xl">{title}</h1>
+        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] break-words text-fg sm:text-[26px]">{title}</h1>
         {description && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-muted">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">{actions}</div>}
@@ -44,7 +44,7 @@ export function EmptyState({
       {Icon && (
         <div className="relative mb-4">
           <div className="absolute inset-0 -m-3 rounded-full bg-primary/5 blur-md" aria-hidden />
-          <div className="relative flex size-12 items-center justify-center rounded-2xl border border-border bg-surface text-primary shadow-[var(--shadow-card)]">
+          <div className="relative flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-soft to-surface text-primary shadow-[var(--shadow-card)] ring-1 ring-primary/15">
             <Icon className="size-5" />
           </div>
         </div>
@@ -147,7 +147,7 @@ export function Stat({
     <div className="group min-w-0 rounded-xl border border-border bg-surface p-4 shadow-[var(--shadow-card)]">
       <div className="flex items-center gap-2">
         {Icon && (
-          <span className="hidden size-7 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary sm:flex">
+          <span className="hidden size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-soft to-surface text-primary ring-1 ring-primary/10 sm:flex">
             <Icon className="size-3.5" />
           </span>
         )}

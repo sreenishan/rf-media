@@ -98,7 +98,7 @@ export function SidebarNav({
                       className={cn(
                         "group relative flex items-center rounded-lg px-2.5 font-medium transition-colors",
                         drawer ? "h-10 gap-3 text-[15px]" : "h-8 gap-2.5 text-[13.5px]",
-                        active ? "bg-primary-soft text-primary" : "text-fg-2 hover:bg-subtle hover:text-fg",
+                        active ? "bg-gradient-to-r from-primary-soft to-primary-soft/40 text-primary" : "text-fg-2 hover:bg-subtle hover:text-fg",
                         collapsed && "justify-center px-0",
                       )}
                     >

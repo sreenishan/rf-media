@@ -52,7 +52,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           readOnly={ent.readOnly}
         />
         {!ctx.user.emailVerifiedAt && <VerifyEmailBanner email={ctx.user.email} showOutbox={demoAllowed} />}
-        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="relative isolate mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-[radial-gradient(60%_100%_at_30%_0%,rgb(79_70_229/0.11),rgb(124_58_237/0.04)_45%,transparent_75%)] print:hidden"
+          />
+          {children}
+        </main>
       </div>
     </div>
     </NavProgressProvider>

@@ -199,7 +199,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </CardBody>
             </Card>
 
-            <Card>
+            {/* The day's main to-do list: a brand accent line sets it apart from the data cards. */}
+            <Card className="relative overflow-hidden before:absolute before:inset-x-0 before:top-0 before:h-[3px] before:bg-brand-gradient">
               <CardHeader
                 title="Your next best actions"
                 description="Prioritised from your audit and analytics."
