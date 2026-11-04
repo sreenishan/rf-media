@@ -6,6 +6,7 @@ import { growthAdvice } from "@/lib/analytics/advisor";
 import { campaignRoi, formatRoi } from "@/lib/roi";
 import { scoreContent, type ScoreInput } from "@/lib/ai/score";
 import { composeDigest, type DigestInput } from "@/lib/digest/compose";
+import { extractHashtags, hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
 import { encryptSecret, decryptSecret, sha256, signValue, verifySignedValue } from "@/lib/crypto";
 import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
@@ -52,6 +53,37 @@ describe("growth advisor", () => {
     const out = growthAdvice({ days: 30, posts, prevPosts: [], bestTime: null, formatLabel: label });
     expect(out.insights.find((i) => i.kind === "format")).toBeUndefined();
     expect(out.trend).toBe("unknown");
+  });
+});
+
+describe("hashtag insights", () => {
+  const post = (caption: string, likes: number) => ({ caption, reach: 1000, impressions: null, likes, comments: 0, shares: 0, saves: 0 });
+
+  it("extracts hashtags in any script, once each, lower-cased", () => {
+    expect(extractHashtags("Fresh bread! #MilletBread #chennai_eats #MilletBread #சென்னை no#tag? #2026")).toEqual(["milletbread", "chennai_eats", "சென்னை", "2026"]);
+    expect(extractHashtags("No tags here")).toEqual([]);
+  });
+
+  it("compares hashtags used 3+ times with the overall rate", () => {
+    const posts = [
+      ...Array.from({ length: 4 }, () => post("Review #happycustomers #bakery", 120)),
+      ...Array.from({ length: 4 }, () => post("Sale #offer #bakery", 40)),
+      post("Once #rare", 80),
+    ];
+    const out = hashtagPerformance(posts);
+    expect(out.status).toBe("ok");
+    expect(out.tags.map((t) => t.tag)).toEqual(["happycustomers", "bakery", "offer"]);
+    expect(out.rareCount).toBe(1);
+    expect(strongHashtags(out).map((t) => t.tag)).toEqual(["happycustomers"]);
+  });
+
+  it("reads Hindi hashtags whole", () => {
+    expect(extractHashtags("नई ब्रेड #ताज़ा_ब्रेड")).toEqual(["ताज़ा_ब्रेड"]);
+  });
+
+  it("says there isn't enough data when few posts use hashtags", () => {
+    const out = hashtagPerformance([post("#a", 10), post("#a", 10), post("#a", 10), post("plain", 10)]);
+    expect(out.status).toBe("insufficient");
   });
 });
 

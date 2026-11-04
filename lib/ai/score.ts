@@ -11,6 +11,8 @@ export type AccountPerformance = {
   overall: number | null;
   byFormat: Record<string, GroupPerf>;
   byPillar: Record<string, GroupPerf>;
+  /** Hashtags used 3+ times on this account whose posts beat its average engagement. */
+  topHashtags?: { tag: string; er: number; uses: number }[];
 };
 
 export type ScorePart = { key: string; label: string; points: number; max: number; reason: string };

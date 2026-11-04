@@ -183,6 +183,8 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
   const errors = validations.filter((v) => v.level === "error");
   const fullText = composeCaption(c);
   const route = routeFor(account, c.format);
+  // The account's own above-average hashtags that aren't on this post yet.
+  const suggestedTags = (account ? (options.performance[account.id]?.topHashtags ?? []) : []).filter((t) => !c.hashtags.some((h) => h.toLowerCase() === t.tag)).slice(0, 5);
   const score = scoreContent({
     platform: platform.id,
     format: c.format,
@@ -603,6 +605,22 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                   }
                 >
                   <TagInput id="hashtags" value={c.hashtags} onChange={(v) => set("hashtags", v.map((h) => h.replace(/^#/, "").replace(/\s+/g, "")))} prefix="#" max={platform.hashtagLimit} placeholder="Type a hashtag, press Enter" />
+                  {!readOnly && suggestedTags.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="text-muted">Worked well for you:</span>
+                      {suggestedTags.map((t) => (
+                        <button
+                          key={t.tag}
+                          type="button"
+                          onClick={() => set("hashtags", [...c.hashtags, t.tag])}
+                          title={`Posts with #${t.tag} averaged ${t.er.toFixed(1)}% engagement (${t.uses} posts). Click to add.`}
+                          className="rounded-full border border-border bg-surface px-2 py-0.5 font-medium text-fg-2 transition-colors hover:border-primary/40 hover:text-primary"
+                        >
+                          + #{t.tag} <span className="font-normal text-muted">{t.er.toFixed(1)}%</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </RegenField>
                 <RegenField label="Alt text" field="altText" onRegen={generate} busy={regenField === "altText"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.altText.trim()} tip="Describes your image for people using screen readers.">
                   <Textarea id="altText" className="min-h-16" value={c.altText} onChange={(e) => set("altText", e.target.value)} />

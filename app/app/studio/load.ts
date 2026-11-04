@@ -11,6 +11,7 @@ import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlem
 import { bestTimeFor, loadPosts } from "@/lib/analytics/queries";
 import { aggregateEngagementRate, groupBy } from "@/lib/analytics/metrics";
 import type { AccountPerformance } from "@/lib/ai/score";
+import { hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
 import { WINDOWS } from "@/lib/analytics/best-time";
 import type { StudioOptions, StudioItem } from "./studio";
 
@@ -37,6 +38,7 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
       overall: aggregateEngagementRate(posts),
       byFormat: toMap(groupBy(posts, (p) => p.format)),
       byPillar: toMap(groupBy(posts, (p) => p.pillar?.name ?? null)),
+      topHashtags: strongHashtags(hashtagPerformance(posts)).map((t) => ({ tag: t.tag, er: t.engagementRate!, uses: t.uses })),
     };
   }
   return {

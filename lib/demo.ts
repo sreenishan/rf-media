@@ -46,6 +46,24 @@ const CAPTIONS = [
   "Your questions, answered live",
 ];
 
+/** Demo hashtags follow each post's pillar and format, so hashtag insights have real differences to show. */
+const PILLAR_TAGS: Record<string, string[]> = {
+  Education: ["tips", "howto"],
+  "Product & services": ["newarrivals"],
+  "Customer proof": ["happycustomers", "reviews"],
+  "Behind the scenes": ["behindthescenes"],
+  Offers: ["offer", "sale"],
+  Community: ["local", "community"],
+};
+
+function demoCaption(base: string, pillarName: string | null, format: string, i: number) {
+  // Chosen by index, not rand(), so adding hashtags doesn't change the generated metrics.
+  const tags = [...(pillarName ? (PILLAR_TAGS[pillarName] ?? []) : []), ...(format === "reel" ? ["reels"] : []), ...(i % 3 === 0 ? ["smallbusiness"] : [])];
+  return tags.length ? `${base}
+
+${tags.map((t) => `#${t}`).join(" ")}` : base;
+}
+
 export async function createDemoAccount(workspaceId: string, platform: PlatformId) {
   const meta = getPlatform(platform);
   const h = DEMO_HANDLES[platform];
@@ -131,7 +149,7 @@ export async function generateDemoData(socialAccountId: string) {
       contentPillarId: pIndex >= 0 ? pillars[pIndex]!.id : null,
       platformPostId: `demo-${account.id.slice(0, 8)}-${i}`,
       format,
-      caption: CAPTIONS[Math.floor(rand() * CAPTIONS.length)]!,
+      caption: demoCaption(CAPTIONS[Math.floor(rand() * CAPTIONS.length)]!, pIndex >= 0 ? pillars[pIndex]!.name : null, format, i),
       publishedAt,
       reach,
       impressions: Math.round(reach * 1.4),

@@ -14,6 +14,8 @@ import { TrendChart, CompareBars } from "@/components/charts";
 import { RangeLinks } from "@/components/range-links";
 import { NavLink } from "@/components/nav-progress";
 import { AccountFilter } from "./account-filter";
+import { hashtagPerformance } from "@/lib/analytics/hashtags";
+import { HashtagInsightsCard } from "@/components/hashtag-insights";
 
 export const metadata = { title: "Analytics" };
 
@@ -207,6 +209,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
               </CardBody>
             </Card>
           </div>
+
+          <HashtagInsightsCard result={hashtagPerformance(ov.posts)} />
 
           <Card className="mb-6">
             <CardHeader title="Accounts" description="Per-account summary for this period. Post reach adds up each post's reach, so it can differ from the account Reach total above." />
