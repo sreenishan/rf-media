@@ -91,6 +91,7 @@ export async function overview(workspaceId: string, range: Range, accountIds?: s
     hasData: posts.length > 0 || cur.length > 0,
     lastSync,
     posts,
+    prevPosts,
     totals: {
       posts: posts.length,
       postsPrev: prevPosts.length,

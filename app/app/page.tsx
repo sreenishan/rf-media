@@ -7,6 +7,8 @@ import { requireWorkspace } from "@/lib/workspace";
 import { overview, rangeFromParam, bestTimeFor } from "@/lib/analytics/queries";
 import { FORMULAS, engagementRate } from "@/lib/analytics/metrics";
 import { WINDOWS } from "@/lib/analytics/best-time";
+import { growthAdvice } from "@/lib/analytics/advisor";
+import { GrowthAdvisorCard } from "@/components/growth-advisor";
 import { parseJson } from "@/lib/json";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
 import { formatInZone } from "@/lib/time";
@@ -52,6 +54,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const order = { high: 0, medium: 1, low: 2 } as Record<string, number>;
   const topRecs = recs.sort((a, b) => (order[a.priority] ?? 1) - (order[b.priority] ?? 1)).slice(0, 4);
   const recentPosts = ov.posts.slice(0, 5);
+  const toAdvisorPost = (p: (typeof ov.posts)[number]) => ({ ...p, pillar: p.pillar?.name ?? null });
+  const advice = growthAdvice({
+    days: range.days,
+    posts: ov.posts.map(toAdvisorPost),
+    prevPosts: ov.prevPosts.map(toAdvisorPost),
+    bestTime: best.status === "ok" ? (best.recommendations[0] ?? null) : null,
+    formatLabel: (f) => FORMAT_LABELS[f as Format] ?? f,
+  });
 
   const setup = [
     { done: !!brand?.audienceDescription, label: "Complete your brand profile", href: "/app/brand" },
@@ -185,6 +195,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               icon={Link2}
             />
           </div>
+
+          <GrowthAdvisorCard advice={advice} days={range.days} />
 
           <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
             <Card className="xl:col-span-2">

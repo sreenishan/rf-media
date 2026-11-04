@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import { can, assignableRoles } from "@/lib/permissions";
 import { featureEnabled, PLANS } from "@/lib/billing/plans";
+import { growthAdvice } from "@/lib/analytics/advisor";
 import { encryptSecret, decryptSecret, sha256 } from "@/lib/crypto";
 import { buildUtmUrl, suggestUtm, normalizeUtmValue, deviceTypeFromUserAgent, referrerHost } from "@/lib/utm";
 import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
@@ -11,6 +12,45 @@ import { offlineTemplate, flagUnsupportedClaims } from "@/lib/ai/generate";
 import { zonedWallTimeToUtc, utcToZonedWallTime, dayKey } from "@/lib/time";
 import { generateWeeklyPlan, similarity } from "@/lib/strategy";
 import { signUpSchema, contentSchema } from "@/lib/validation";
+
+describe("growth advisor", () => {
+  const post = (format: string, reach: number, likes: number, pillar: string | null = null) => ({
+    format, pillar, reach, impressions: null, likes, comments: 0, shares: 0, saves: 0, linkClicks: null, videoViews: null,
+  });
+  const label = (f: string) => ({ reel: "Reel", post: "Single post", carousel: "Carousel" })[f] ?? f;
+
+  it("explains a drop, names the stronger format and pillar, and suggests a time to test", () => {
+    const posts = [
+      ...Array.from({ length: 4 }, () => post("reel", 1000, 120, "Education")),
+      ...Array.from({ length: 6 }, () => post("post", 1000, 50, null)),
+    ];
+    const prevPosts = Array.from({ length: 16 }, () => post("reel", 1000, 100, "Education"));
+    const out = growthAdvice({
+      days: 30, posts, prevPosts, formatLabel: label,
+      bestTime: { day: 4, window: 1, label: "Thu 9 am–12 pm", index: 1.3, samples: 4, confidence: "low", liftPercent: 30 },
+    });
+    expect(out.status).toBe("ok");
+    expect(out.trend).toBe("down");
+    expect(out.headline).toMatch(/fell 22%.*10\.0% → 7\.8%/);
+    const kinds = out.insights.map((i) => i.kind);
+    expect(kinds).toEqual(expect.arrayContaining(["frequency", "format", "pillar", "weak_format", "time"]));
+    expect(out.insights.find((i) => i.kind === "format")!.evidence).toMatch(/down from 16/);
+    expect(out.suggestion).toBe("Try publishing more reels about “Education” and test posting on Thu 9 am–12 pm.");
+  });
+
+  it("says so instead of guessing when there are too few posts", () => {
+    const out = growthAdvice({ days: 30, posts: [post("reel", 100, 5)], prevPosts: [], bestTime: null, formatLabel: label });
+    expect(out.status).toBe("insufficient");
+    expect(out.insights).toEqual([]);
+  });
+
+  it("doesn't call a small group a winner", () => {
+    const posts = [post("reel", 1000, 300), post("reel", 1000, 300), ...Array.from({ length: 6 }, () => post("post", 1000, 50))];
+    const out = growthAdvice({ days: 30, posts, prevPosts: [], bestTime: null, formatLabel: label });
+    expect(out.insights.find((i) => i.kind === "format")).toBeUndefined();
+    expect(out.trend).toBe("unknown");
+  });
+});
 
 describe("plan features", () => {
   it("unlocks every feature during an active trial, including Agency-only ones", () => {
