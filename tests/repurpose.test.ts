@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { repurposeFormat, repurposeTitle, repurposeTopic } from "@/lib/repurpose";
-import { flagUnsupportedClaims } from "@/lib/ai/generate";
+import { flagUnsupportedClaims, isRetryableModelSlip } from "@/lib/ai/generate";
 import { generateSchema } from "@/lib/validation";
 
 describe("content repurposing", () => {
@@ -33,5 +33,10 @@ describe("content repurposing", () => {
     const flags = flagUnsupportedClaims(draft, "<source>\nOur millet is locally sourced from Salem farms.\n</source>").reviewFlags.join("\n");
     expect(flags).not.toMatch(/locally sourced/);
     expect(flags).toMatch(/limited batches/i);
+  });
+
+  it("retries the model's invalid-JSON slips but not real bad requests", () => {
+    expect(isRetryableModelSlip('{"error":{"message":"Failed to generate JSON. Please adjust your prompt.","code":"json_validate_failed"}}')).toBe(true);
+    expect(isRetryableModelSlip('{"error":{"message":"Invalid API Key","code":"invalid_api_key"}}')).toBe(false);
   });
 });

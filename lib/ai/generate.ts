@@ -177,6 +177,11 @@ const CHAT_PROVIDERS = {
   groq: { name: "Groq", keyName: "GROQ_API_KEY", key: () => env.GROQ_API_KEY, model: () => env.GROQ_MODEL },
 } as const;
 
+/** A 400 caused by the model's own output (invalid JSON), which usually succeeds on retry. */
+export function isRetryableModelSlip(body: string): boolean {
+  return /json_validate_failed|failed to generate json/i.test(body);
+}
+
 /** xAI (Grok) and Groq share the OpenAI-compatible chat completions API with strict JSON schema output. */
 async function generateWithChatApi(
   provider: keyof typeof CHAT_PROVIDERS,
@@ -201,6 +206,12 @@ async function generateWithChatApi(
     } catch (err) {
       console.error(`[ai] ${cfg.name} request failed`, err instanceof Error ? err.name : err);
       res = null;
+      continue;
+    }
+    // Groq sometimes returns 400 json_validate_failed when the model produced invalid JSON once;
+    // that's a one-off model slip, not a bad request, so it's worth another attempt.
+    if (res.status === 400 && attempt < 2 && isRetryableModelSlip(await res.clone().text().catch(() => ""))) {
+      console.warn(`[ai] ${cfg.name} returned invalid JSON; retrying`);
       continue;
     }
     if (res.status !== 429 && res.status < 500) break;
