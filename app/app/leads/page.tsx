@@ -237,7 +237,6 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                         Score <InfoTip>{LEAD_SCORE_HELP}</InfoTip>
                       </span>
                     </Th>
-                    <Th>Source</Th>
                     <Th>Campaign</Th>
                     <Th>Status</Th>
                     <Th className="text-right">Value</Th>
@@ -250,12 +249,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     <tr key={l.id} className="hover:bg-subtle/50">
                       <Td>
                         <p className="font-medium text-fg">{l.name}</p>
-                        {l.contact && <p className="text-xs text-muted">{l.contact}</p>}
+                        <p className="text-xs text-muted">{[sourceLabel(l.source), l.contact].filter(Boolean).join(" · ")}</p>
                       </Td>
                       <Td>
                         <LeadScoreBadge score={scoreOf.get(l.id) ?? null} />
                       </Td>
-                      <Td>{sourceLabel(l.source)}</Td>
                       <Td>{l.campaign?.name ?? <span className="text-faint">—</span>}</Td>
                       <Td>
                         <LeadStatusSelect id={l.id} status={l.status} name={l.name} />
