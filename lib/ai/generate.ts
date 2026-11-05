@@ -10,7 +10,7 @@ import { misplacedKeyWarning, resolveAiProvider, type AiProvider } from "@/lib/a
 import { CHAT_ENDPOINTS, buildChatRequest, parseChatResponse } from "@/lib/ai/chat-completions";
 
 /** Bump when the prompt changes so stored drafts record which prompt produced them. */
-export const PROMPT_VERSION = "content-v2";
+export const PROMPT_VERSION = "content-v3";
 
 export const generatedSchema = z.object({
   hook: z.string(),
@@ -55,6 +55,7 @@ Rules you must follow:
 - Restate the given facts exactly. Do not turn a one-time event into a recurring one, or widen a detail (e.g. "7 am on Sunday" must not become "7 am every day").
 - If the post would be stronger with a fact you don't have (a price, a result, a review, an ingredient detail), write a clearly marked placeholder in square brackets, e.g. [add the price] or [add a real customer review], and add a reviewFlags entry explaining what to fill in.
 - Before answering, re-read your hook, caption, script and CTA and remove any fact that is not in the brand context or request, or replace it with a [placeholder].
+- When a <source> block is given, the post repurposes that material: pick the one or two points that suit this platform and audience, and rewrite them natively for the platform (don't paste paragraphs). Facts in the source count as given facts; anything else still needs a [placeholder]. Don't quote people from the source unless the source quotes them.
 - Never promise guaranteed results, followers, virality, or sales.
 - Add a reviewFlags entry for anything that may be a regulated claim (health, finance, legal), or that a human should check.
 - Respect the requested language, tone, platform conventions, and length.
@@ -119,6 +120,7 @@ function buildUserPrompt(input: GenerateInput, brand: BrandContext, pillar: stri
     input.include && `Must include: ${input.include}`,
     input.exclude && `Must avoid: ${input.exclude}`,
     `</request>`,
+    ...(input.source ? [``, `<source>`, input.source, `</source>`] : []),
   ];
   return lines.filter((l) => l !== false && l !== null && l !== undefined && l !== "").join("\n");
 }

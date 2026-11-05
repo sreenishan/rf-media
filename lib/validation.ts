@@ -73,6 +73,8 @@ export const generateSchema = z.object({
   cta: z.string().trim().max(200).default(""),
   include: z.string().trim().max(300).default(""),
   exclude: z.string().trim().max(300).default(""),
+  /** Material to repurpose (blog post, video script, newsletter); its facts count as given. */
+  source: z.string().trim().max(12000).optional(),
   /** Partial regeneration: only regenerate these fields. */
   fields: z.array(z.enum(["hook", "caption", "script", "cta", "hashtags", "altText"])).optional(),
 });

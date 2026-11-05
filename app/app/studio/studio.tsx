@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle, ArrowLeft, CalendarClock, Check, CheckCircle2, ChevronDown, Copy, ExternalLink, History, ImagePlus, MoreHorizontal,
-  RefreshCw, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2,
+  RefreshCw, Repeat2, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -313,6 +313,11 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
         }
         actions={
           <>
+            {!item && !hasDraft && options.can.create && (
+              <Link href="/app/studio/repurpose" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary-soft">
+                <Repeat2 className="size-4" /> Repurpose content
+              </Link>
+            )}
             {undo && !readOnly && (
               <Button variant="ghost" onClick={() => { setC(undo); setUndo(null); setDirty(true); }}>
                 <Undo2 /> Undo generation
