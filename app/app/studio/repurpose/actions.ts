@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
-import { stringList, toJson } from "@/lib/json";
+import { toJson } from "@/lib/json";
+import { loadBrandContext } from "@/lib/brand-context";
 import { generateContent } from "@/lib/ai/generate";
 import { reviewContent, validateForPlatform } from "@/lib/ai/review";
 import { aiLimit, assertCan, recordUsage, usageThisMonth } from "@/lib/billing/entitlements";
@@ -52,20 +53,7 @@ export const repurposeContent = workspaceAction("content.create", repurposeSchem
   if (input.pillarId && !(await db.contentPillar.count({ where: { id: input.pillarId, workspaceId: ws } }))) throw new UserError("That content pillar doesn't exist.");
   if (input.campaignId && !(await db.campaign.count({ where: { id: input.campaignId, workspaceId: ws } }))) throw new UserError("That campaign doesn't exist.");
 
-  const b = await db.brandProfile.findUnique({ where: { workspaceId: ws } });
-  const brand = {
-    businessName: b?.businessName ?? "",
-    category: b?.category ?? "",
-    audienceDescription: b?.audienceDescription ?? "",
-    location: b?.location ?? "",
-    productsServices: stringList(b?.productsServices),
-    differentiators: b?.differentiators ?? "",
-    offers: b?.offers ?? "",
-    ctaPreferences: stringList(b?.ctaPreferences),
-    avoidTerms: stringList(b?.avoidTerms),
-    complianceNotes: b?.complianceNotes ?? "",
-    website: b?.website ?? "",
-  };
+  const brand = await loadBrandContext(ws);
   const pillar = input.pillarId ? await db.contentPillar.findUnique({ where: { id: input.pillarId } }) : null;
   const title = repurposeTitle(input.source);
 

@@ -10,7 +10,7 @@ import { misplacedKeyWarning, resolveAiProvider, type AiProvider } from "@/lib/a
 import { CHAT_ENDPOINTS, buildChatRequest, parseChatResponse } from "@/lib/ai/chat-completions";
 
 /** Bump when the prompt changes so stored drafts record which prompt produced them. */
-export const PROMPT_VERSION = "content-v3";
+export const PROMPT_VERSION = "content-v4";
 
 export const generatedSchema = z.object({
   hook: z.string(),
@@ -37,6 +37,8 @@ export type BrandContext = {
   avoidTerms: string[];
   complianceNotes: string;
   website: string;
+  /** The brand's own past captions, used to imitate style only (optional). */
+  voiceExamples?: string[];
 };
 
 export type GenerationResult = { content: Generated; provider: AiProvider; model: string; promptVersion: string };
@@ -55,6 +57,7 @@ Rules you must follow:
 - Restate the given facts exactly. Do not turn a one-time event into a recurring one, or widen a detail (e.g. "7 am on Sunday" must not become "7 am every day").
 - If the post would be stronger with a fact you don't have (a price, a result, a review, an ingredient detail), write a clearly marked placeholder in square brackets, e.g. [add the price] or [add a real customer review], and add a reviewFlags entry explaining what to fill in.
 - Before answering, re-read your hook, caption, script and CTA and remove any fact that is not in the brand context or request, or replace it with a [placeholder].
+- When <voice_examples> are given, write in that voice: similar sentence length, formality, emoji and hashtag habits, punctuation and how posts open and close. They show style only: never reuse their facts, prices, dates, offers, names or claims, and never copy their sentences. Facts still come only from the brand context, request or source.
 - When a <source> block is given, the post repurposes that material: pick the one or two points that suit this platform and audience, and rewrite them natively for the platform (don't paste paragraphs). Facts in the source count as given facts; anything else still needs a [placeholder]. Don't quote people from the source unless the source quotes them.
 - Never promise guaranteed results, followers, virality, or sales.
 - Add a reviewFlags entry for anything that may be a regulated claim (health, finance, legal), or that a human should check.
@@ -90,7 +93,12 @@ export function flagUnsupportedClaims(content: Generated, sourceText: string): G
   return flags.length ? { ...content, reviewFlags: [...content.reviewFlags, ...flags] } : content;
 }
 
-function buildUserPrompt(input: GenerateInput, brand: BrandContext, pillar: string | null) {
+/**
+ * `forClaimCheck` leaves out the voice examples: they're style references, so a claim that appears
+ * in an old caption must still be flagged when it shows up in a new draft.
+ */
+export function buildUserPrompt(input: GenerateInput, brand: BrandContext, pillar: string | null, opts: { forClaimCheck?: boolean } = {}) {
+  const examples = opts.forClaimCheck ? [] : (brand.voiceExamples ?? []).slice(0, 10);
   const p = getPlatform(input.platform);
   const lengthHint = { short: "under 300 characters", medium: "about 400–800 characters", long: "up to 1,500 characters" }[input.length];
   const lines = [
@@ -106,6 +114,9 @@ function buildUserPrompt(input: GenerateInput, brand: BrandContext, pillar: stri
     brand.avoidTerms.length > 0 && `Never use these words/topics: ${brand.avoidTerms.join(", ")}`,
     brand.complianceNotes && `Compliance notes: ${brand.complianceNotes}`,
     `</brand>`,
+    ...(examples.length
+      ? [``, `<voice_examples>`, `Past captions from this brand. Match the voice; do not reuse any facts from them.`, ...examples.map((e, i) => `--- Example ${i + 1}\n${e}`), `</voice_examples>`]
+      : []),
     ``,
     `<request>`,
     `Platform: ${p.name} (caption limit ${p.captionLimit} characters, ${p.recommendedHashtags[0]}–${p.recommendedHashtags[1]} hashtags recommended)`,
@@ -136,7 +147,7 @@ export async function generateContent(input: GenerateInput, brand: BrandContext,
     provider === "xai" || provider === "groq"
       ? await generateWithChatApi(provider, input, brand, pillar)
       : await generateWithAnthropic(input, brand, pillar);
-  return { ...result, content: flagUnsupportedClaims(result.content, buildUserPrompt(input, brand, pillar)) };
+  return { ...result, content: flagUnsupportedClaims(result.content, buildUserPrompt(input, brand, pillar, { forClaimCheck: true })) };
 }
 
 async function generateWithAnthropic(input: GenerateInput, brand: BrandContext, pillar: string | null): Promise<GenerationResult> {

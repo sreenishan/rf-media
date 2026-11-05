@@ -16,6 +16,7 @@ import { publishRoute } from "@/lib/integrations/adapters";
 import { logAudit, notify } from "@/lib/activity";
 import { statusMeta } from "@/lib/content";
 import { runRecurringPosts } from "@/lib/recurrence-run";
+import { loadBrandContext } from "@/lib/brand-context";
 import { describeRecurrence } from "@/lib/recurrence";
 
 const idSchema = z.object({ id: z.string().uuid() });
@@ -31,22 +32,8 @@ async function getItem(ctx: WorkspaceContext, id: string) {
   return item;
 }
 
-async function brandContext(workspaceId: string) {
-  const b = await db.brandProfile.findUnique({ where: { workspaceId } });
-  return {
-    businessName: b?.businessName ?? "",
-    category: b?.category ?? "",
-    audienceDescription: b?.audienceDescription ?? "",
-    location: b?.location ?? "",
-    productsServices: stringList(b?.productsServices),
-    differentiators: b?.differentiators ?? "",
-    offers: b?.offers ?? "",
-    ctaPreferences: stringList(b?.ctaPreferences),
-    avoidTerms: stringList(b?.avoidTerms),
-    complianceNotes: b?.complianceNotes ?? "",
-    website: b?.website ?? "",
-  };
-}
+/** Brand details for the AI (shared with repurposing). */
+const brandContext = loadBrandContext;
 
 async function activity(contentItemId: string, actorUserId: string, action: string, note = "") {
   await db.contentActivity.create({ data: { contentItemId, actorUserId, action, note } });

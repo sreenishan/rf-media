@@ -150,6 +150,8 @@ model BrandProfile {
   avoidTerms          String    @default("[]") // string[]
   complianceNotes     String    @default("")
   brandColors         String    @default("[]") // string[] hex
+  /// Up to 10 of the brand's own captions the AI imitates for style (string[]). Style only, never facts.
+  voiceExamples       String    @default("[]")
   updatedAt           DateTime  @updatedAt
   workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
