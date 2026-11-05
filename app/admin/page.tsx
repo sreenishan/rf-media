@@ -20,7 +20,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const data = await adminOverview({ q: q?.trim() || undefined });
   const t = data.totals;
   const j = data.jobs;
-  const lastRunMins = j.lastSucceededAt ? Math.round((Date.now() - j.lastSucceededAt.getTime()) / 60_000) : null;
+  const mins = (d: Date | null) => (d ? Math.round((Date.now() - d.getTime()) / 60_000) : null);
+  const schedulerMins = mins(j.schedulerCalledAt);
+  const lastJobMins = mins(j.lastSucceededAt);
+  const ago = (m: number | null) => (m === null ? "never" : m < 1 ? "just now" : `${formatNumber(m)} min ago`);
 
   return (
     <div className="min-h-dvh bg-bg">
@@ -49,9 +52,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <Stat label="Paying" value={formatNumber(t.paying)} />
           <Stat label="Payment overdue" value={formatNumber(t.pastDue)} />
           <Stat
-            label="Job runner"
-            value={lastRunMins === null ? "No runs yet" : lastRunMins < 2 ? "Healthy" : `${formatNumber(lastRunMins)} min ago`}
-            hint={`${formatNumber(j.due)} due now · ${formatNumber(j.overdue)} overdue >10 min · ${formatNumber(j.stuck)} stuck`}
+            label="Scheduler"
+            value={schedulerMins === null ? "Never called" : schedulerMins <= 5 ? "Healthy" : `Silent ${formatNumber(schedulerMins)} min`}
+            hint={`Last call ${ago(schedulerMins)} · last job run ${ago(lastJobMins)} · ${formatNumber(j.due)} due · ${formatNumber(j.overdue)} overdue · ${formatNumber(j.stuck)} stuck`}
           />
         </div>
 

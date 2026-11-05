@@ -1,6 +1,7 @@
 import "server-only";
 import { db, searchText } from "@/lib/db";
 import { getPlan } from "@/lib/billing/plans";
+import { SCHEDULER_HEARTBEAT_KEY } from "@/lib/jobs/queue";
 
 const DAY = 86400_000;
 
@@ -11,7 +12,7 @@ export async function adminOverview(opts: { q?: string } = {}, now = new Date())
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const stuckBefore = new Date(now.getTime() - 10 * 60_000);
 
-  const [users, newUsers, verifiedUsers, workspaces, subs, jobsDue, jobsOverdue, jobsStuck, deadJobs, lastSucceeded, recentAccess] = await Promise.all([
+  const [users, newUsers, verifiedUsers, workspaces, subs, jobsDue, jobsOverdue, jobsStuck, deadJobs, lastSucceeded, recentAccess, heartbeat] = await Promise.all([
     db.user.count(),
     db.user.count({ where: { createdAt: { gte: weekAgo } } }),
     db.user.count({ where: { emailVerifiedAt: { not: null } } }),
@@ -26,8 +27,9 @@ export async function adminOverview(opts: { q?: string } = {}, now = new Date())
     db.job.count({ where: { status: "queued", runAt: { lte: new Date(now.getTime() - 10 * 60_000) } } }),
     db.job.count({ where: { status: "running", lockedAt: { lt: stuckBefore } } }),
     db.job.findMany({ where: { status: { in: ["dead", "failed"] }, updatedAt: { gte: new Date(now.getTime() - 7 * DAY) } }, orderBy: { updatedAt: "desc" }, take: 25 }),
-    db.job.findFirst({ where: { status: "succeeded" }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } }),
+    db.job.findFirst({ where: { status: "succeeded", idempotencyKey: { not: SCHEDULER_HEARTBEAT_KEY } }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } }),
     db.adminAccessLog.findMany({ orderBy: { createdAt: "desc" }, take: 20 }),
+    db.job.findUnique({ where: { idempotencyKey: SCHEDULER_HEARTBEAT_KEY }, select: { updatedAt: true } }),
   ]);
 
   const ids = workspaces.map((w) => w.id);
@@ -61,7 +63,7 @@ export async function adminOverview(opts: { q?: string } = {}, now = new Date())
       paying: planCounts.active ?? 0,
       pastDue: planCounts.past_due ?? 0,
     },
-    jobs: { due: jobsDue, overdue: jobsOverdue, stuck: jobsStuck, lastSucceededAt: lastSucceeded?.updatedAt ?? null, dead: deadJobs },
+    jobs: { due: jobsDue, overdue: jobsOverdue, stuck: jobsStuck, lastSucceededAt: lastSucceeded?.updatedAt ?? null, schedulerCalledAt: heartbeat?.updatedAt ?? null, dead: deadJobs },
     workspaces: workspaces.map((w) => {
       const sub = subOf.get(w.id);
       return {

@@ -45,6 +45,9 @@ export async function enqueue(
 
 const LOCK_TIMEOUT_MS = 10 * 60_000;
 
+/** Job row the scheduler endpoint updates on every call (see app/api/jobs/run). Never queued. */
+export const SCHEDULER_HEARTBEAT_KEY = "scheduler:heartbeat";
+
 /** Atomically claim due jobs. A job is only claimed if its row still matches the expected state. */
 export async function claimDueJobs(workerId: string, limit = 10) {
   const now = new Date();

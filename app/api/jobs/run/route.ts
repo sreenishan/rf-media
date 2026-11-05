@@ -4,6 +4,8 @@ import { safeEqual } from "@/lib/crypto";
 import { runDueJobs, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
+import { db } from "@/lib/db";
+import { SCHEDULER_HEARTBEAT_KEY } from "@/lib/jobs/queue";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,6 +19,13 @@ async function run(req: Request) {
   if (!env.CRON_SECRET || !safeEqual(auth, `Bearer ${env.CRON_SECRET}`)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  // Heartbeat: lets the admin dashboard show the scheduler is calling even when no job is due.
+  // Stored as a finished job row, which the queue never picks up (it only claims queued jobs).
+  await db.job.upsert({
+    where: { idempotencyKey: SCHEDULER_HEARTBEAT_KEY },
+    create: { type: "scheduler_heartbeat", idempotencyKey: SCHEDULER_HEARTBEAT_KEY, status: "succeeded" },
+    update: { status: "succeeded", attempts: 0 },
+  });
   const scheduled = await scheduleDailySyncs();
   const results = await runDueJobs(25);
   // Campaign alerts never repeat within a week, so running them on every call is safe.
