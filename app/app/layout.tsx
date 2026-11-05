@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { db } from "@/lib/db";
+import { runDueJobsOpportunistically } from "@/lib/jobs/opportunistic";
 import { requireWorkspace } from "@/lib/workspace";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { demoAllowed } from "@/lib/env";
@@ -10,6 +12,10 @@ import { MobileNavProvider, MobileTabBar } from "@/components/shell/mobile-nav";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireWorkspace();
+  // Publish anything that's due once this page has been sent (the daily cron alone is too slow).
+  after(() =>
+    runDueJobsOpportunistically().catch((err) => console.error("[jobs] background run failed", err instanceof Error ? err.message : err)),
+  );
   const [ent, notifications, unread, reviewCount, failedCount] = await Promise.all([
     getEntitlements(ctx.workspace.id),
     db.notification.findMany({
