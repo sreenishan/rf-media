@@ -12,6 +12,8 @@ import { rateLimit } from "@/lib/rate-limit";
 import { WORKSPACE_COOKIE } from "@/lib/workspace";
 import { SESSION_COOKIE } from "@/lib/auth/session";
 import { sha256 } from "@/lib/crypto";
+import { cleanColor, cleanLogoUrl } from "@/lib/report-branding";
+import { getEntitlements } from "@/lib/billing/entitlements";
 
 function isValidTimezone(tz: string) {
   try {
@@ -33,6 +35,28 @@ export const updateWorkspace = workspaceAction(
     await logAudit(ctx.workspace.id, ctx.user.id, "workspace.updated", "workspace", ctx.workspace.id, input);
     revalidatePath("/app", "layout");
     return { ok: true, message: "Workspace settings saved" };
+  },
+);
+
+export const updateReportBranding = workspaceAction(
+  "workspace.manage",
+  z.object({
+    name: z.string().trim().max(80, "Keep the name under 80 characters").default(""),
+    color: z.string().trim().refine((v) => v === "" || cleanColor(v) !== null, "Use a colour like #4f46e5").default(""),
+    logoUrl: z.string().trim().refine((v) => v === "" || cleanLogoUrl(v) !== null, "Use a full https:// link to an image").default(""),
+    hideCredit: z.boolean().default(false),
+  }),
+  async (input, ctx) => {
+    const ent = await getEntitlements(ctx.workspace.id);
+    if (input.hideCredit && !ent.has("white_label")) throw new UserError("Removing the RF Media credit is part of the Agency plan.");
+    await db.workspace.update({
+      where: { id: ctx.workspace.id },
+      data: { reportBrandName: input.name, reportBrandColor: input.color ? cleanColor(input.color)! : "", reportLogoUrl: input.logoUrl ? cleanLogoUrl(input.logoUrl)! : "", reportHideCredit: input.hideCredit },
+    });
+    await logAudit(ctx.workspace.id, ctx.user.id, "workspace.report_branding", "workspace", ctx.workspace.id, { name: input.name, hasLogo: !!input.logoUrl, hideCredit: input.hideCredit });
+    revalidatePath("/app/settings");
+    revalidatePath("/app/reports", "layout");
+    return { ok: true, message: "Report branding saved" };
   },
 );
 

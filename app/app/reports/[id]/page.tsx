@@ -14,10 +14,20 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { DemoNotice, PlatformIcon } from "@/components/domain";
 import { TrendChart, CompareBars } from "@/components/charts";
 import { BRAND } from "@/lib/brand";
+import { getEntitlements } from "@/lib/billing/entitlements";
+import { resolveReportBranding } from "@/lib/report-branding";
 import type { ReportData } from "../actions";
 import { PrintButton } from "../client";
 
-export const metadata = { title: "Report" };
+/** White-labelled reports leave "RF Media" out of the title, which browsers print in the PDF header. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireWorkspace("analytics.view");
+  const { id } = await params;
+  const report = await db.report.findFirst({ where: { id, workspaceId: ctx.workspace.id }, select: { title: true } });
+  if (!report) return { title: "Report" };
+  const branding = resolveReportBranding(ctx.workspace, (await getEntitlements(ctx.workspace.id)).has("white_label"));
+  return branding.showPlatformCredit ? { title: report.title } : { title: { absolute: branding.name ? `${report.title} · ${branding.name}` : report.title } };
+}
 
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireWorkspace("analytics.view");
@@ -27,6 +37,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
   const d = parseJson<ReportData | null>(report.dataJson, null);
   if (!d) notFound();
   const tz = d.timezone;
+  const branding = resolveReportBranding(ctx.workspace, (await getEntitlements(ctx.workspace.id)).has("white_label"));
 
   return (
     <div className="mx-auto max-w-4xl print:max-w-none">
@@ -46,6 +57,17 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       </div>
 
       <header className="mb-8 border-b border-border pb-6">
+        {/* White-label: the agency's colour as an accent bar (never as text, so any colour stays readable). */}
+        <div className="mb-5 h-1.5 rounded-full print:[print-color-adjust:exact]" style={{ background: branding.color ?? "var(--color-brand)" }} aria-hidden />
+        {(branding.logoUrl || branding.name) && (
+          <div className="mb-4 flex items-center gap-3">
+            {branding.logoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={branding.logoUrl} alt={branding.name ? `${branding.name} logo` : "Logo"} referrerPolicy="no-referrer" className="h-10 max-w-40 object-contain" />
+            )}
+            {branding.name && <p className="text-sm text-muted">Prepared by <span className="font-medium text-fg">{branding.name}</span></p>}
+          </div>
+        )}
         <p className="text-sm font-medium text-primary">{d.workspaceName}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{report.title}</h1>
         <p className="mt-1 text-sm text-muted">
@@ -173,7 +195,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         </Card>
         {d.revenue && (
           <Card className="break-inside-avoid">
-            <CardHeader title="Leads & revenue" description="Recorded in RF Media. Attribution is click-based and not proof of causation." />
+            <CardHeader title="Leads & revenue" description={`${branding.showPlatformCredit ? `Recorded in ${BRAND.name}. ` : ""}Attribution is click-based and not proof of causation.`} />
             <CardBody className="grid grid-cols-2 gap-4 text-sm">
               <div><p className="text-xs text-muted">Tracked link clicks</p><p className="text-lg font-semibold tabular">{formatNumber(d.revenue.clicks)}</p></div>
               <div><p className="text-xs text-muted">Leads</p><p className="text-lg font-semibold tabular">{d.revenue.leads}</p></div>
@@ -188,7 +210,10 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         <p>
           Sources: {d.hasDemo ? "demo data and " : ""}platform-reported metrics{d.lastSync ? `, last synced ${formatDateTime(d.lastSync, tz)}` : ""}. Engagement rate = {FORMULAS.engagementRate}. Missing metrics are shown as “—” and never estimated.
         </p>
-        <p className="mt-1">Generated with {BRAND.name}. Accounts: {d.accounts.map((a) => `${getPlatform(a.platform).name} · ${a.name}`).join(", ")}.</p>
+        <p className="mt-1">
+          {branding.showPlatformCredit ? `Generated with ${BRAND.name}. ` : branding.name ? `Prepared by ${branding.name}. ` : ""}
+          Accounts: {d.accounts.map((a) => `${getPlatform(a.platform).name} · ${a.name}`).join(", ")}.
+        </p>
       </footer>
     </div>
   );

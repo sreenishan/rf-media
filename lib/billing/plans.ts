@@ -7,6 +7,7 @@ export type Feature =
   | "campaigns"
   | "leads"
   | "advanced_reports"
+  | "white_label"
   | "team";
 
 export type PlanId = "starter" | "growth" | "agency";
@@ -54,8 +55,8 @@ export const PLANS: Record<PlanId, Plan> = {
     monthly: 4999,
     annual: 49990,
     limits: { accounts: 25, scheduledPostsPerMonth: 1500, aiGenerationsPerMonth: 2000, seats: 10, analyticsHistoryDays: 730, competitors: 20 },
-    features: ["audit", "best_time", "competitors", "action_plan", "team", "campaigns", "leads", "advanced_reports"],
-    highlights: ["Everything in Growth", "25 accounts · 10 seats", "Campaigns, UTM links & leads", "Conversion & ROI reporting", "Approval workflows for clients"],
+    features: ["audit", "best_time", "competitors", "action_plan", "team", "campaigns", "leads", "advanced_reports", "white_label"],
+    highlights: ["Everything in Growth", "25 accounts · 10 seats", "Campaigns, UTM links & leads", "Conversion & ROI reporting", "White-label client reports", "Approval workflows for clients"],
   },
 };
 
@@ -70,6 +71,7 @@ export const FEATURE_LABELS: Record<Feature, { label: string; plan: PlanId }> = 
   campaigns: { label: "Campaigns & tracked links", plan: "agency" },
   leads: { label: "Leads & revenue", plan: "agency" },
   advanced_reports: { label: "Advanced reports", plan: "agency" },
+  white_label: { label: "White-label reports", plan: "agency" },
 };
 
 /**

@@ -8,9 +8,9 @@ function tokens(block: string): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/--color-([\w-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1]!, m[2]!.toLowerCase()]));
 }
 const light = tokens(css.slice(css.indexOf("@theme"), css.indexOf("@layer base")));
-const darkBlock = css.slice(css.indexOf(':root[data-theme="dark"]'), css.indexOf("@media (prefers-color-scheme: dark)"));
+const darkBlock = css.slice(css.indexOf(':root[data-theme="dark"]'), css.indexOf("@media screen and (prefers-color-scheme: dark)"));
 const dark = { ...light, ...tokens(darkBlock) };
-const systemDark = { ...light, ...tokens(css.slice(css.indexOf("@media (prefers-color-scheme: dark)"), css.indexOf("@layer base {\n  html"))) };
+const systemDark = { ...light, ...tokens(css.slice(css.indexOf("@media screen and (prefers-color-scheme: dark)"), css.indexOf("@layer base {\n  html"))) };
 
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -47,6 +47,12 @@ describe.each([
 });
 
 describe("theme switching", () => {
+  it("dark colours apply on screens only, so printed reports stay light", () => {
+    expect(css).toMatch(/@media screen \{\s*:root\[data-theme="dark"\]/);
+    expect(css).toContain("@media screen and (prefers-color-scheme: dark)");
+    expect(css).not.toMatch(/@media \(prefers-color-scheme: dark\)/);
+  });
+
   it("System mode uses exactly the same dark colours as the Dark choice", () => {
     expect(systemDark).toEqual(dark);
   });

@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { useAction } from "@/components/use-action";
-import { updateWorkspace, updateProfile, changePassword, deleteWorkspace, updateDigestPreference } from "./actions";
+import { updateWorkspace, updateProfile, changePassword, deleteWorkspace, updateDigestPreference, updateReportBranding } from "./actions";
+import { cleanColor, cleanLogoUrl } from "@/lib/report-branding";
+import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/tabs";
 
 /** Display-only "Local time there" line. Computed after mount (no hydration mismatch); shows nothing while the value isn't a valid zone. */
@@ -81,6 +83,93 @@ export function ProfileForm({ name }: { name: string }) {
       <div className="flex justify-end">
         <Button type="submit" loading={pending}>
           Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function ReportBrandingForm({
+  initial,
+  workspaceName,
+  canWhiteLabel,
+}: {
+  initial: { name: string; color: string; logoUrl: string; hideCredit: boolean };
+  workspaceName: string;
+  canWhiteLabel: boolean;
+}) {
+  const [f, setF] = React.useState(initial);
+  const [logoOk, setLogoOk] = React.useState(true);
+  const { run, pending, fieldErrors } = useAction(updateReportBranding);
+  const color = cleanColor(f.color);
+  const logo = cleanLogoUrl(f.logoUrl);
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run({ ...f, hideCredit: canWhiteLabel && f.hideCredit });
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Agency or brand name" htmlFor="rb-name" optional hint="Shown as “Prepared by …” on every report." error={fieldErrors.name}>
+          <Input id="rb-name" value={f.name} maxLength={80} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Pixel Studio" />
+        </Field>
+        <Field label="Brand colour" htmlFor="rb-color" optional hint="Used for the accent bar, not for text." error={fieldErrors.color}>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label="Pick brand colour"
+              value={color ?? "#4f46e5"}
+              onChange={(e) => setF({ ...f, color: e.target.value })}
+              className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-border bg-surface p-1"
+            />
+            <Input id="rb-color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} placeholder="#4f46e5" maxLength={7} />
+          </div>
+        </Field>
+      </div>
+      <Field
+        label="Logo image link"
+        htmlFor="rb-logo"
+        optional
+        hint="A full https:// link to a PNG, JPG or SVG of your logo (uploads aren't available yet)."
+        error={fieldErrors.logoUrl ?? (f.logoUrl && !logo ? ["Use a full https:// link to an image"] : undefined)}
+      >
+        <Input id="rb-logo" value={f.logoUrl} onChange={(e) => { setF({ ...f, logoUrl: e.target.value }); setLogoOk(true); }} placeholder="https://example.com/logo.png" />
+      </Field>
+      <label className={cn("flex items-start gap-2.5 text-sm", !canWhiteLabel && "opacity-60")}>
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-[var(--color-primary)]"
+          checked={canWhiteLabel && f.hideCredit}
+          disabled={!canWhiteLabel}
+          onChange={(e) => setF({ ...f, hideCredit: e.target.checked })}
+        />
+        <span>
+          <span className="font-medium text-fg">Remove the “Generated with RF Media” line</span>
+          <span className="block text-xs text-muted">{canWhiteLabel ? "Reports then carry only your branding." : "Part of the Agency plan."}</span>
+        </span>
+      </label>
+
+      {/* Live preview of the report header. */}
+      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+        <div className="h-1.5" style={{ background: color ?? "var(--color-brand)" }} aria-hidden />
+        <div className="flex items-center gap-3 px-4 py-3">
+          {logo && logoOk && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt="" referrerPolicy="no-referrer" onError={() => setLogoOk(false)} className="h-9 max-w-32 object-contain" />
+          )}
+          <div className="min-w-0">
+            <p className="text-xs text-muted">{f.name.trim() ? `Prepared by ${f.name.trim()} for` : "Report for"}</p>
+            <p className="truncate text-sm font-semibold text-fg">{workspaceName}</p>
+          </div>
+        </div>
+        {!logoOk && <p className="px-4 pb-3 text-xs text-danger">That logo link didn&apos;t load as an image. Check the link opens an image in your browser.</p>}
+      </div>
+
+      <div className="flex justify-end">
+        <Button type="submit" loading={pending}>
+          Save branding
         </Button>
       </div>
     </form>

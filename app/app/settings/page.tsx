@@ -9,7 +9,8 @@ import { PageHeader, EmptyState, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
 import { ThemeSwitcher } from "@/components/theme";
-import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace, DigestToggle } from "./client";
+import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace, DigestToggle, ReportBrandingForm } from "./client";
+import { getEntitlements } from "@/lib/billing/entitlements";
 
 export const metadata = { title: "Settings" };
 
@@ -74,6 +75,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const tab = visible.find((t) => t.key === raw)?.key ?? visible[0]!.key;
   const membership = await db.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: ctx.workspace.id, userId: ctx.user.id } }, select: { weeklyDigest: true } });
   const digestEnabled = membership?.weeklyDigest ?? true;
+  const canWhiteLabel = (await getEntitlements(ctx.workspace.id)).has("white_label");
 
   return (
     <>
@@ -103,6 +105,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <CardHeader title="Workspace" description="The timezone is used for scheduling, the calendar and best-time analysis." />
           <CardBody>
             <WorkspaceForm name={ctx.workspace.name} timezone={ctx.workspace.timezone} />
+          </CardBody>
+        </Card>
+      )}
+
+      {tab === "workspace" && (
+        <Card className="mt-6 max-w-2xl">
+          <CardHeader title="Report branding" description="Put your agency's name, colour and logo on this workspace's reports, for clients." />
+          <CardBody>
+            <ReportBrandingForm
+              initial={{ name: ctx.workspace.reportBrandName, color: ctx.workspace.reportBrandColor, logoUrl: ctx.workspace.reportLogoUrl, hideCredit: ctx.workspace.reportHideCredit }}
+              workspaceName={ctx.workspace.name}
+              canWhiteLabel={canWhiteLabel}
+            />
           </CardBody>
         </Card>
       )}

@@ -66,6 +66,11 @@ model Workspace {
   timezone              String    @default("Asia/Kolkata")
   requireApproval       Boolean   @default(false)
   onboardingCompletedAt DateTime?
+  /// White-label report branding (agencies): shown on reports instead of / alongside RF Media.
+  reportBrandName       String    @default("")
+  reportBrandColor      String    @default("")
+  reportLogoUrl         String    @default("")
+  reportHideCredit      Boolean   @default(false)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

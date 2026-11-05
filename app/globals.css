@@ -72,11 +72,13 @@
 /*
  * Dark theme. Applied when the user picks Dark, or picks System (no data-theme) and the device
  * prefers dark. Text colours keep at least 4.5:1 contrast on surface and bg (checked in tests).
+ * Screen only: printed reports and PDFs always use the light palette.
  */
 @layer base {
   :root {
     color-scheme: light;
   }
+  @media screen {
   :root[data-theme="dark"] {
     color-scheme: dark;
     --color-bg: #0e0e11;
@@ -108,7 +110,8 @@
     --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 2px 8px -2px rgb(0 0 0 / 0.35);
     --shadow-pop: 0 10px 30px -10px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
   }
-  @media (prefers-color-scheme: dark) {
+  }
+  @media screen and (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       color-scheme: dark;
       --color-bg: #0e0e11;
