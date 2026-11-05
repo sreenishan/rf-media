@@ -54,6 +54,9 @@ export function validateForPlatform(input: ReviewInput & { mediaCount: number })
   const needsMedia = ["instagram", "youtube", "tiktok", "pinterest"].includes(p.id) || ["carousel", "reel", "short", "video", "story", "pin"].includes(input.format ?? "");
   if (needsMedia && input.mediaCount === 0) out.push({ level: "error", message: `Add at least one image or video — ${p.name} requires media for this format.` });
   if (input.format === "carousel" && input.mediaCount > 0 && input.mediaCount < 2) out.push({ level: "error", message: "Carousels need at least 2 media items." });
+  // AI drafts mark missing facts as [placeholders]; they must never reach a platform unfilled.
+  const placeholder = [input.hook ?? "", input.caption, input.cta ?? ""].join("\n").match(/\[[^\]\n]{2,80}\]/);
+  if (placeholder) out.push({ level: "error", message: `Replace the placeholder ${placeholder[0]} with real details (or remove it) before scheduling.` });
   return out;
 }
 

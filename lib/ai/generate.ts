@@ -78,7 +78,7 @@ Rules you must follow:
 const CLAIM_CHECKS: { label: string; pattern: RegExp }[] = [
   { label: "sourcing or origin", pattern: /\b(locally[- ]sourced|locally[- ]grown|farm[- ]fresh|organic|imported|hand-?made|home-?made|artisan(al)?|natural ingredients|all[- ]natural)\b/i },
   { label: "frequency or schedule", pattern: /\b(every|each) (day|morning|evening|night|week|weekend|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b|\b(daily|weekly|24\/7|all week|round the clock)\b/i },
-  { label: "stock or scarcity", pattern: /\b(limited (batch(es)?|stock|quantit(y|ies)|edition|seats|slots|time)|while stocks? lasts?|only \d+ (left|available)|selling (out )?fast|sells? out|few left)\b/i },
+  { label: "stock or scarcity", pattern: /\b(limited[- ](batch(es)?|stock|quantit(y|ies)|edition|seats|slots|time)|while stocks? lasts?|only \d+ (left|available)|selling (out )?fast|sells? out|few left)\b/i },
   { label: "quality or health claim", pattern: /\b(award[- ]winning|best in (town|the city|the area)|no\.? ?1|number one|perfected|guaranteed|sugar[- ]free|gluten[- ]free|preservative[- ]free|chemical[- ]free|healthy|healthiest|clinically|certified)\b/i },
   // Superlative boasts: claims about being better than others that the brand hasn't stated.
   { label: "quality boast", pattern: /\b(finest|freshest|premium|(top|best|highest|finest)[- ]quality|world[- ]class|unbeatable|unmatched|superior|second to none|like no other)\b/i },
@@ -87,9 +87,15 @@ const CLAIM_CHECKS: { label: string; pattern: RegExp }[] = [
   { label: "customer story or review", pattern: /\b(customer (story|stories|review|reviews|says|said)|testimonial|our customers (love|say|rave))\b/i },
 ];
 
+/** Models often write non-breaking or Unicode hyphens ("limited‑time"); match them like "-". */
+export function normalizeHyphens(text: string) {
+  return text.replace(/[­‐-―−]/g, "-");
+}
+
 /** Adds a review flag for each claim the draft makes that isn't backed by the brand context or the request. */
-export function flagUnsupportedClaims(content: Generated, sourceText: string): Generated {
-  const draft = [content.hook, content.caption, content.script, content.cta].join("\n");
+export function flagUnsupportedClaims(content: Generated, source: string): Generated {
+  const draft = normalizeHyphens([content.hook, content.caption, content.script, content.cta].join("\n"));
+  const sourceText = normalizeHyphens(source);
   const flags: string[] = [];
   for (const { label, pattern } of CLAIM_CHECKS) {
     const match = draft.match(pattern);

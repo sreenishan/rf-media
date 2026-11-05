@@ -322,6 +322,11 @@ describe("content safety & platform validation", () => {
     expect(flags.some((f) => /Superlative/.test(f))).toBe(true);
     expect(flags.some((f) => /avoid list/.test(f))).toBe(true);
   });
+  it("blocks scheduling while AI placeholders are unfilled", () => {
+    const v = validateForPlatform({ platform: "linkedin", format: "post", caption: "Our [add the seasonal theme] cake is here.", hashtags: [], mediaCount: 0 });
+    expect(v.some((x) => x.level === "error" && /\[add the seasonal theme\]/.test(x.message))).toBe(true);
+    expect(validateForPlatform({ platform: "linkedin", format: "post", caption: "Our mango cake is here.", hashtags: [], mediaCount: 0 }).filter((x) => x.level === "error")).toEqual([]);
+  });
   it("blocks over-limit captions, missing media and unsupported formats", () => {
     const long = validateForPlatform({ platform: "x", format: "post", caption: "a".repeat(300), hashtags: [], mediaCount: 0 });
     expect(long.some((v) => v.level === "error" && /280/.test(v.message))).toBe(true);
@@ -368,6 +373,10 @@ describe("content safety & platform validation", () => {
     expect(flags).toMatch(/free coffee/i);
     expect(flags).toMatch(/partnered with/i);
     expect(flags).toMatch(/customer review/i);
+  });
+  it("matches claims written with Unicode hyphens", () => {
+    const draft = { hook: "", caption: "A limited‑time seasonal cake is coming.", script: "", cta: "", hashtags: [], altText: "", rationale: "", platformNotes: "", reviewFlags: [] };
+    expect(flagUnsupportedClaims(draft, "Business: Sunrise Bakery.").reviewFlags.join("\n")).toMatch(/limited-time/i);
   });
   it("does not flag claims that the brief or brand profile states", () => {
     const draft = {
