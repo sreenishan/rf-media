@@ -109,7 +109,7 @@ function LeadFormFields({
           </Select>
         </Field>
         <Field label="Value (₹)" htmlFor="ld-value" optional error={errors.valueAmount} hint="Expected or actual sale value.">
-          <Input id="ld-value" type="number" min={0} inputMode="decimal" value={form.valueAmount} onChange={(e) => setForm({ ...form, valueAmount: e.target.value })} />
+          <Input id="ld-value" inputMode="decimal" placeholder="e.g. 2500" value={form.valueAmount} onChange={(e) => setForm({ ...form, valueAmount: e.target.value })} />
         </Field>
       </div>
       <Field label="Notes" htmlFor="ld-notes" optional>

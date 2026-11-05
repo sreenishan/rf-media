@@ -21,7 +21,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 /** Form strings → action input: empty dates and spend become null. */
 function toInput(form: CampaignForm) {
   const { spend, ...rest } = form;
-  return { ...rest, startDate: form.startDate || null, endDate: form.endDate || null, spendAmount: spend.trim() === "" ? null : Number(spend) } as never;
+  return { ...rest, startDate: form.startDate || null, endDate: form.endDate || null, spendAmount: spend.trim() === "" ? null : spend } as never;
 }
 
 const CAMPAIGN_DESCRIPTION = "Campaigns group posts, tracked links and leads so you can compare results.";
@@ -82,10 +82,7 @@ function CampaignFields({
       >
         <Input
           id={`${idPrefix}-spend`}
-          type="number"
           inputMode="decimal"
-          min={0}
-          step="any"
           value={form.spend}
           onChange={(e) => setForm({ ...form, spend: e.target.value })}
           placeholder="e.g. 5000"

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { parseTypedNumber } from "@/lib/parse-number";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { assertCan, getEntitlements } from "@/lib/billing/entitlements";
@@ -49,7 +50,7 @@ export const deleteCompetitor = workspaceAction("insights.manage", z.object({ id
   return { ok: true, message: "Removed." };
 });
 
-const num = z.preprocess((v) => (v === "" || v === null || v === undefined ? null : Number(v)), z.number().int().min(0).max(10_000_000).nullable());
+const num = z.preprocess(parseTypedNumber, z.number({ message: "Enter a whole number, e.g. 12 or 1,200" }).int("Enter a whole number").min(0).max(10_000_000).nullable());
 
 export const logObservation = workspaceAction(
   "insights.manage",

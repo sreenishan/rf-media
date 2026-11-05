@@ -121,14 +121,14 @@ function ObservationDialog({ id, handle, onClose }: { id: string; handle: string
           }}
         >
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Posts in last 30 days" htmlFor="oposts">
-              <Input id="oposts" name="posts" type="number" min={0} inputMode="numeric" />
+            <Field label="Posts in last 30 days" htmlFor="oposts" error={log.fieldErrors.postsLast30}>
+              <Input id="oposts" name="posts" inputMode="numeric" />
             </Field>
-            <Field label="Typical likes" htmlFor="olikes" optional>
-              <Input id="olikes" name="likes" type="number" min={0} />
+            <Field label="Typical likes" htmlFor="olikes" optional error={log.fieldErrors.typicalLikes}>
+              <Input id="olikes" name="likes" inputMode="numeric" />
             </Field>
-            <Field label="Typical comments" htmlFor="ocomments" optional>
-              <Input id="ocomments" name="comments" type="number" min={0} />
+            <Field label="Typical comments" htmlFor="ocomments" optional error={log.fieldErrors.typicalComments}>
+              <Input id="ocomments" name="comments" inputMode="numeric" />
             </Field>
           </div>
           <Field label="Main themes" htmlFor="othemes" hint="e.g. recipes, team, offers, events">

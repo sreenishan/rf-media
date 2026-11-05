@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { assertCan } from "@/lib/billing/entitlements";
 import { logAudit } from "@/lib/activity";
+import { parseTypedNumber } from "@/lib/parse-number";
 import { after } from "next/server";
 import { emitLeadEvent } from "@/lib/webhooks-send";
 import { runDueJobs } from "@/lib/jobs/runner";
@@ -31,8 +32,8 @@ const leadSchema = z.object({
     .union([z.number(), z.string()])
     .nullable()
     .optional()
-    .transform((v) => (v === "" || v === null || v === undefined ? null : Number(v)))
-    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v < 1e10), "Enter a valid amount"),
+    .transform(parseTypedNumber)
+    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v < 1e10), "Enter a number, e.g. 2500 or 2,500"),
   notes: z.string().trim().max(2000).default(""),
 });
 

@@ -9,6 +9,7 @@ import { logAudit } from "@/lib/activity";
 import { shortCode } from "@/lib/crypto";
 import { buildUtmUrl } from "@/lib/utm";
 import { toJson } from "@/lib/json";
+import { parseTypedNumber } from "@/lib/parse-number";
 
 const CAMPAIGN_STATUSES = ["planned", "active", "completed", "archived"] as const;
 const OBJECTIVES = ["awareness", "engagement", "leads", "sales", "retention"] as const;
@@ -29,7 +30,12 @@ const campaignSchema = z
     startDate: optionalDate,
     endDate: optionalDate,
     status: z.enum(CAMPAIGN_STATUSES).default("planned"),
-    spendAmount: z.number({ message: "Enter an amount in rupees" }).min(0, "Spend can't be negative").max(1_000_000_000).nullable().optional(),
+    spendAmount: z
+      .union([z.number(), z.string()])
+      .nullable()
+      .optional()
+      .transform((v) => parseTypedNumber(v))
+      .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 1_000_000_000), "Enter an amount in rupees, e.g. 5000 or 5,000"),
   })
   .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, { message: "End date must be after the start date", path: ["endDate"] });
 
