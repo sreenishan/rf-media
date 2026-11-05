@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { ShieldCheck, Search } from "lucide-react";
 import { requireSuperAdmin } from "@/lib/admin-guard";
+import { isSuperAdmin, parseAdminEmails } from "@/lib/admin";
+import { getCurrentUser } from "@/lib/auth/session";
+import { env } from "@/lib/env";
 import { adminOverview } from "@/lib/admin-data";
 import { formatDate, formatDateTime, formatNumber, cn } from "@/lib/utils";
 import { Stat } from "@/components/ui/misc";
@@ -8,7 +11,14 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Logo } from "@/components/logo";
 
-export const metadata = { title: "Internal admin", robots: { index: false, follow: false } };
+/**
+ * The title is only set for admins: static metadata is sent even with a 404, which would reveal that
+ * this page exists to anyone who requests it.
+ */
+export async function generateMetadata() {
+  const admin = isSuperAdmin(await getCurrentUser(), parseAdminEmails(env.SUPERADMIN_EMAILS));
+  return { title: admin ? "Internal admin" : "Page not found", robots: { index: false, follow: false } };
+}
 export const dynamic = "force-dynamic";
 
 const STATUS_TONE = { trialing: "info", active: "success", past_due: "warning", canceled: "neutral", none: "neutral" } as const;
