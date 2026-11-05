@@ -21,6 +21,7 @@ import {
   Settings,
   LifeBuoy,
   LayoutGrid,
+  MessageCircleQuestion,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,7 +31,10 @@ export type NavGroup = { label: string | null; items: NavItem[] };
 export const NAV: NavGroup[] = [
   {
     label: null,
-    items: [{ href: "/app", label: "Dashboard", icon: LayoutDashboard, description: "Your overview and next best actions" }],
+    items: [
+      { href: "/app", label: "Dashboard", icon: LayoutDashboard, description: "Your overview and next best actions" },
+      { href: "/app/assistant", label: "AI assistant", icon: MessageCircleQuestion, description: "Ask questions about your own data", keywords: "ask chat question help ai" },
+    ],
   },
   {
     label: "Grow",

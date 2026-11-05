@@ -185,7 +185,7 @@ async function generateWithAnthropic(input: GenerateInput, brand: BrandContext, 
   }
 }
 
-const CHAT_PROVIDERS = {
+export const CHAT_PROVIDERS = {
   xai: { name: "xAI", keyName: "XAI_API_KEY", key: () => env.XAI_API_KEY, model: () => env.XAI_MODEL },
   groq: { name: "Groq", keyName: "GROQ_API_KEY", key: () => env.GROQ_API_KEY, model: () => env.GROQ_MODEL },
 } as const;
