@@ -14,6 +14,11 @@ import { RangeLinks } from "@/components/range-links";
 import { LeadDialog, LeadRowActions, LeadFilters, LeadStatusSelect } from "./client";
 import { conversion, totalConversion, type ConversionRow } from "@/lib/conversion";
 import { ConversionTable, type ConversionTableRow } from "@/components/conversion-table";
+import { scoreLead, scoringContext } from "@/lib/lead-score";
+import { LeadScoreBadge, biggestGap } from "@/components/lead-score";
+
+const LEAD_SCORE_HELP =
+  "0–100 from stage, expected value, how often leads from this source close, the campaign's track record and how recently the lead was updated. Hover a score for the reasons. Won and lost leads aren't scored.";
 
 export const metadata = { title: "Leads & revenue" };
 
@@ -27,7 +32,7 @@ function sourceLabel(source: string) {
   return s ? s[0]!.toUpperCase() + s.slice(1) : s;
 }
 
-export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; range?: string }> }) {
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; range?: string; sort?: string }> }) {
   const ctx = await requireWorkspace("revenue.manage");
   const sp = await searchParams;
   const ent = await getEntitlements(ctx.workspace.id);
@@ -42,7 +47,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     ...(sp.q && { OR: [{ name: searchText(sp.q) }, { contact: searchText(sp.q) }, { notes: searchText(sp.q) }] }),
   };
 
-  const [leads, campaigns, links, reachAgg, demoPosts, clicks, rangeLeads, clicksByLink, linkCampaigns] = await Promise.all([
+  const [leadRows, campaigns, links, reachAgg, demoPosts, clicks, rangeLeads, clicksByLink, linkCampaigns, history] = await Promise.all([
     db.lead.findMany({ where, orderBy: { createdAt: "desc" }, take: 200, include: { campaign: { select: { name: true } } } }),
     db.campaign.findMany({ where: { workspaceId: wsId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }),
     db.trackedLink.findMany({ where: { workspaceId: wsId }, select: { id: true, label: true }, orderBy: { createdAt: "desc" } }),
@@ -52,7 +57,15 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     db.lead.findMany({ where: { workspaceId: wsId, createdAt: { gte: since } }, select: { status: true, valueAmount: true, campaignId: true } }),
     db.linkClick.groupBy({ by: ["trackedLinkId"], where: { occurredAt: { gte: since }, trackedLink: { workspaceId: wsId } }, _count: { _all: true } }),
     db.trackedLink.findMany({ where: { workspaceId: wsId }, select: { id: true, campaignId: true } }),
+    db.lead.findMany({ where: { workspaceId: wsId }, select: { id: true, source: true, campaignId: true, status: true, valueAmount: true } }),
   ]);
+
+  // Lead scores from this workspace's own won/lost history; closed leads aren't scored.
+  const scoring = scoringContext(history);
+  const now = new Date();
+  const scoreOf = new Map(leadRows.map((l) => [l.id, scoreLead(l, scoring, sourceLabel, now)]));
+  const sortByScore = sp.sort === "score";
+  const leads = sortByScore ? [...leadRows].sort((a, b) => (scoreOf.get(b.id)?.score ?? -1) - (scoreOf.get(a.id)?.score ?? -1)) : leadRows;
 
   // Conversion by campaign for the same period: link clicks, leads and wins per campaign.
   const campaignOfLink = new Map(linkCampaigns.map((l) => [l.id, l.campaignId]));
@@ -191,7 +204,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           title="Leads"
           description={`${formatNumber(leads.length)} shown`}
           className="max-sm:*:w-full"
-          action={<LeadFilters q={sp.q ?? ""} status={sp.status ?? ""} />}
+          action={<LeadFilters q={sp.q ?? ""} status={sp.status ?? ""} sort={sortByScore ? "score" : ""} />}
         />
         {leads.length === 0 ? (
           <EmptyState
@@ -219,6 +232,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 <thead>
                   <tr>
                     <Th>Lead</Th>
+                    <Th>
+                      <span className="inline-flex items-center gap-1">
+                        Score <InfoTip>{LEAD_SCORE_HELP}</InfoTip>
+                      </span>
+                    </Th>
                     <Th>Source</Th>
                     <Th>Campaign</Th>
                     <Th>Status</Th>
@@ -233,6 +251,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                       <Td>
                         <p className="font-medium text-fg">{l.name}</p>
                         {l.contact && <p className="text-xs text-muted">{l.contact}</p>}
+                      </Td>
+                      <Td>
+                        <LeadScoreBadge score={scoreOf.get(l.id) ?? null} />
                       </Td>
                       <Td>{sourceLabel(l.source)}</Td>
                       <Td>{l.campaign?.name ?? <span className="text-faint">—</span>}</Td>
@@ -272,6 +293,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     <LeadRowActions lead={toLeadForm(l)} campaigns={campaigns} links={links} />
                   </div>
                   <p className="text-xs text-muted">{[sourceLabel(l.source), l.campaign?.name, formatDate(l.createdAt)].filter(Boolean).join(" · ")}</p>
+                  {scoreOf.get(l.id) && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <LeadScoreBadge score={scoreOf.get(l.id)!} />
+                      <span className="min-w-0 text-muted">{biggestGap(scoreOf.get(l.id)!)?.reason}</span>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -272,7 +272,7 @@ export function LeadStatusSelect({ id, status, name, className }: { id: string; 
   );
 }
 
-export function LeadFilters({ q, status }: { q: string; status: string }) {
+export function LeadFilters({ q, status, sort }: { q: string; status: string; sort: string }) {
   const { push, pending } = useNavigate();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -289,7 +289,7 @@ export function LeadFilters({ q, status }: { q: string; status: string }) {
   };
   return (
     <form
-      className={cn("flex w-full items-center gap-2 sm:w-auto", pending && "opacity-70")}
+      className={cn("flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap", pending && "opacity-70")}
       aria-busy={pending}
       onSubmit={(e) => {
         e.preventDefault();
@@ -297,7 +297,7 @@ export function LeadFilters({ q, status }: { q: string; status: string }) {
       }}
       role="search"
     >
-      <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+      <div className="relative min-w-0 basis-full sm:w-56 sm:flex-none sm:basis-auto">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
         <Input
           value={query}
@@ -315,6 +315,10 @@ export function LeadFilters({ q, status }: { q: string; status: string }) {
             {s.label}
           </option>
         ))}
+      </Select>
+      <Select value={sort} onChange={(e) => update({ sort: e.target.value })} className="w-36 shrink-0 sm:w-40" aria-label="Sort leads">
+        <option value="">Newest first</option>
+        <option value="score">Highest score</option>
       </Select>
       {(q || status) && (
         <Button
