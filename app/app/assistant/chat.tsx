@@ -20,7 +20,11 @@ export function AssistantChat({ ai }: { ai: { used: number; limit: number } }) {
   const end = React.useRef<HTMLDivElement>(null);
   const { run, pending } = useAction(askQuestion, { success: () => undefined });
 
-  React.useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [messages, pending]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and React would try to call
+  // an effect's return value as its cleanup function.
+  React.useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, pending]);
 
   const ask = async (q: string) => {
     const question = q.trim();
