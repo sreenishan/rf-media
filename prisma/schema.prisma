@@ -225,6 +225,12 @@ model ContentItem {
   createdById     String
   approvedById    String?
   approvedAt      DateTime?
+  /// weekly | monthly. Future copies are created as drafts for review, never published automatically.
+  recurrence           String?
+  recurrenceUntil      DateTime?
+  /// On a copy: the post it repeats, and the occurrence it was created for (one copy per occurrence).
+  recurrenceSourceId   String?
+  recurrenceOccurrence DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -238,6 +244,7 @@ model ContentItem {
 
   @@index([workspaceId, status])
   @@index([workspaceId, scheduledAt])
+  @@unique([recurrenceSourceId, recurrenceOccurrence])
 }
 
 model ContentVersion {

@@ -13,6 +13,7 @@ import { aggregateEngagementRate, groupBy } from "@/lib/analytics/metrics";
 import type { AccountPerformance } from "@/lib/ai/score";
 import { hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
 import { WINDOWS } from "@/lib/analytics/best-time";
+import { describeRecurrence } from "@/lib/recurrence";
 import type { StudioOptions, StudioItem } from "./studio";
 
 export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOptions> {
@@ -122,6 +123,13 @@ export async function loadStudioItem(ctx: WorkspaceContext, id: string): Promise
     lastError: item.lastError,
     rejectionReason: item.rejectionReason,
     createdById: item.createdById,
+    recurrence: {
+      recurrence: item.recurrence,
+      until: item.recurrenceUntil?.toISOString() ?? null,
+      sourceId: item.recurrenceSourceId,
+      hasDate: !!item.scheduledAt,
+      summary: describeRecurrence(item.recurrence, item.recurrenceUntil, ctx.workspace.timezone),
+    },
     versions: item.versions.map((v) => ({ versionNumber: v.versionNumber, createdAt: v.createdAt.toISOString(), by: nameOf(v.createdById) })),
     activities: item.activities.map((a) => ({ id: a.id, action: a.action, note: a.note, by: nameOf(a.actorUserId), createdAt: a.createdAt.toISOString() })),
   };

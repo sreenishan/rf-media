@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
 import { runDueJobs, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
+import { runRecurringPosts } from "@/lib/recurrence-run";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,7 +24,12 @@ async function run(req: Request) {
     console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);
     return { alertsSent: 0, error: true };
   });
-  return NextResponse.json({ processed: results.length, results, accountsScheduled: scheduled, ...alerts });
+  // Recurring posts: one draft copy per occurrence (unique index), so repeated runs are harmless.
+  const recurring = await runRecurringPosts().catch((err) => {
+    console.error("[recurring] failed", err instanceof Error ? err.message : err);
+    return { recurringDraftsCreated: 0, error: true };
+  });
+  return NextResponse.json({ processed: results.length, results, accountsScheduled: scheduled, ...alerts, ...recurring });
 }
 
 export const GET = run;

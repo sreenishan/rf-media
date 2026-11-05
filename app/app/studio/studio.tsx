@@ -27,6 +27,7 @@ import { GOALS, LANGUAGES, TONES, statusMeta } from "@/lib/content";
 import { composeCaption, validateForPlatform } from "@/lib/ai/review";
 import { scoreContent, type AccountPerformance } from "@/lib/ai/score";
 import { ContentScoreCard } from "@/components/content-score";
+import { RecurrenceCard, type RecurrenceInfo } from "@/components/recurrence-card";
 import { formatInZone, timeZoneLabel, utcToZonedWallTime, zonedWallTimeToUtc } from "@/lib/time";
 import { cn, relativeTime } from "@/lib/utils";
 import {
@@ -78,6 +79,7 @@ export type StudioItem = {
   lastError: string | null;
   rejectionReason: string | null;
   createdById: string;
+  recurrence: RecurrenceInfo;
   versions: { versionNumber: number; createdAt: string; by: string }[];
   activities: { id: string; action: string; note: string; by: string; createdAt: string }[];
 };
@@ -750,6 +752,8 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
             persist={persist}
             text={fullText}
           />
+
+          {item && !["published", "publishing"].includes(item.status) && <RecurrenceCard itemId={item.id} info={item.recurrence} readOnly={readOnly} />}
 
           {item && <HistoryCard item={item} readOnly={readOnly} />}
         </div>

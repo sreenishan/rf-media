@@ -15,6 +15,8 @@ import { runDueJobs } from "@/lib/jobs/runner";
 import { publishRoute } from "@/lib/integrations/adapters";
 import { logAudit, notify } from "@/lib/activity";
 import { statusMeta } from "@/lib/content";
+import { runRecurringPosts } from "@/lib/recurrence-run";
+import { describeRecurrence } from "@/lib/recurrence";
 
 const idSchema = z.object({ id: z.string().uuid() });
 
@@ -347,6 +349,8 @@ export const duplicateContent = workspaceAction("content.create", idSchema, asyn
 export const deleteContent = workspaceAction("content.create", idSchema, async ({ id }, ctx) => {
   const item = await getItem(ctx, id);
   if (item.status === "publishing") throw new UserError("This post is being published right now.");
+  // Copies of a deleted recurring post become ordinary drafts instead of pointing at nothing.
+  await db.contentItem.updateMany({ where: { workspaceId: ctx.workspace.id, recurrenceSourceId: id }, data: { recurrenceSourceId: null, recurrenceOccurrence: null } });
   await db.contentItem.delete({ where: { id } });
   await logAudit(ctx.workspace.id, ctx.user.id, "content.deleted", "content_item", id, { status: item.status });
   revalidateContent();
@@ -401,5 +405,32 @@ export const setPlannedDate = workspaceAction(
     await db.contentItem.update({ where: { id }, data: { scheduledAt: date } });
     revalidateContent(id);
     return { ok: true, message: date ? "Planned date updated." : "Planned date cleared." };
+  },
+);
+
+/**
+ * Turns repeating on or off for a post. Copies are drafts on the calendar, created up to 14 days
+ * ahead; turning it off keeps copies already made (they're drafts, so nothing publishes on its own).
+ */
+export const setRecurrence = workspaceAction(
+  "content.create",
+  z.object({ id: z.string().uuid(), recurrence: z.enum(["weekly", "monthly"]).nullable(), until: z.coerce.date().nullable().optional() }),
+  async ({ id, recurrence, until }, ctx) => {
+    await assertCan(ctx.workspace.id, { write: true });
+    const item = await getItem(ctx, id);
+    if (item.recurrenceSourceId) throw new UserError("This is a copy of a recurring post. Change the repeat on the original post.");
+    if (item.status === "cancelled") throw new UserError("Cancelled posts can't repeat.");
+    if (recurrence && !item.scheduledAt) throw new UserError("Pick a date for this post first, then set it to repeat.");
+    if (recurrence && until && item.scheduledAt && until < item.scheduledAt) throw new UserError("The end date must be after the post's date.");
+    await db.contentItem.update({ where: { id }, data: { recurrence, recurrenceUntil: recurrence ? (until ?? null) : null } });
+    await activity(id, ctx.user.id, "recurrence", describeRecurrence(recurrence, until ?? null, ctx.workspace.timezone) ?? "Stopped repeating.");
+    const { recurringDraftsCreated } = recurrence ? await runRecurringPosts(new Date(), { sourceId: id }) : { recurringDraftsCreated: 0 };
+    revalidateContent(id);
+    const made = recurringDraftsCreated ? ` ${recurringDraftsCreated} upcoming cop${recurringDraftsCreated === 1 ? "y is" : "ies are"} on the calendar as drafts.` : "";
+    return {
+      ok: true,
+      data: { created: recurringDraftsCreated },
+      message: recurrence ? `Set to repeat ${recurrence === "weekly" ? "every week" : "every month"}.${made}` : "Stopped repeating. Copies already created stay as drafts.",
+    };
   },
 );

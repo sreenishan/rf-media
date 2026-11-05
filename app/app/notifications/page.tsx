@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ComponentType } from "react";
 import {
-  AlertTriangle, Bell, BellRing, CheckCheck, CheckCircle2, CreditCard, FileText, Gauge, MessageSquareWarning, Plug, Send, TrendingDown, Users,
+  AlertTriangle, Bell, BellRing, CheckCheck, CheckCircle2, CreditCard, FileText, Gauge, MessageSquareWarning, Plug, Repeat2, Send, TrendingDown, Users,
 } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
@@ -33,6 +33,7 @@ const TYPE_META: Record<string, TypeMeta> = {
   usage: { label: "Usage", icon: Gauge, chip: NEUTRAL, cta: "View" },
   report: { label: "Report", icon: FileText, chip: NEUTRAL, cta: "View" },
   campaign_alert: { label: "Campaign", icon: TrendingDown, chip: "bg-warning-soft text-warning", cta: "Open campaign" },
+  recurring_post: { label: "Recurring", icon: Repeat2, chip: "bg-primary-soft text-primary", cta: "Review draft" },
   // Legacy types.
   approval: { label: "Approval", icon: Bell, chip: NEUTRAL, cta: "View" },
   publishing: { label: "Publishing", icon: Bell, chip: NEUTRAL, cta: "View" },
