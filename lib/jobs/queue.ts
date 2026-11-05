@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 
-export type JobType = "publish_content" | "sync_account";
+export type JobType = "publish_content" | "sync_account" | "deliver_webhook";
 
 /** Exponential backoff: 1, 4, 16, 64 … minutes, capped at 6 hours. */
 export function backoffMs(attempt: number) {

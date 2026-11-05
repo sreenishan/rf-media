@@ -9,6 +9,7 @@ import { notify } from "@/lib/activity";
 import { getPlatform } from "@/lib/platforms";
 import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/tokens";
 import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin";
+import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
@@ -23,7 +24,7 @@ export async function runDueJobs(limit = 20) {
       await completeJob(job.id);
       results.push({ id: job.id, type: job.type, outcome });
     } catch (err) {
-      const retryable = err instanceof PublishError ? err.retryable : true;
+      const retryable = err instanceof PublishError || err instanceof WebhookError ? err.retryable : true;
       const message = err instanceof Error ? err.message : "Unknown error";
       const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable);
       if (job.type === "publish_content") await onPublishFailure(job, message, willRetry);
@@ -37,6 +38,7 @@ async function handle(job: Job): Promise<string> {
   const payload = JSON.parse(job.payload) as Record<string, string>;
   if (job.type === "publish_content") return handlePublish(job, payload.contentId!, payload.scheduledAt!);
   if (job.type === "sync_account") return handleSync(payload.socialAccountId!);
+  if (job.type === "deliver_webhook") return deliverWebhook(payload.deliveryId!);
   throw new PublishError(`Unknown job type ${job.type}`, false);
 }
 

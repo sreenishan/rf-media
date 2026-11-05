@@ -72,6 +72,7 @@ model Workspace {
   updatedAt             DateTime  @updatedAt
 
   members         WorkspaceMember[]
+  webhookEndpoints WebhookEndpoint[]
   invitations     Invitation[]
   brandProfile    BrandProfile?
   socialAccounts  SocialAccount[]
@@ -641,4 +642,43 @@ model AdminAccessLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+/// Outgoing webhook (e.g. Zapier, Make, a CRM). Deliveries are signed with the endpoint's secret.
+model WebhookEndpoint {
+  id              String    @id @default(uuid())
+  workspaceId     String
+  url             String
+  /// Encrypted at rest (AES-GCM, lib/crypto.ts). Used to sign each delivery.
+  secretEncrypted String
+  /// JSON array of event names, e.g. ["lead.created","lead.updated"].
+  events          String    @default("[]")
+  active          Boolean   @default(true)
+  createdById     String
+  createdAt       DateTime  @default(now())
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deliveries      WebhookDelivery[]
+
+  @@index([workspaceId])
+}
+
+/// One attempt-tracked delivery of one event to one endpoint. Retries run through the job queue.
+model WebhookDelivery {
+  id             String          @id @default(uuid())
+  endpointId     String
+  workspaceId    String
+  event          String
+  payload        String
+  /// pending | succeeded | failed (will retry) | dead (gave up)
+  status         String          @default("pending")
+  attempts       Int             @default(0)
+  responseStatus Int?
+  responseBody   String          @default("")
+  lastError      String?
+  createdAt      DateTime        @default(now())
+  deliveredAt    DateTime?
+  endpoint       WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId, createdAt])
+  @@index([workspaceId, createdAt])
 }

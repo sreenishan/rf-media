@@ -6,6 +6,16 @@ import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { assertCan } from "@/lib/billing/entitlements";
 import { logAudit } from "@/lib/activity";
+import { after } from "next/server";
+import { emitLeadEvent } from "@/lib/webhooks-send";
+import { runDueJobs } from "@/lib/jobs/runner";
+import type { WebhookEvent } from "@/lib/webhooks";
+
+/** Queue CRM webhooks for a lead change, then start delivering once the response has been sent. */
+async function notifyWebhooks(workspaceId: string, event: WebhookEvent, leadId: string, snapshot?: Parameters<typeof emitLeadEvent>[3]) {
+  await emitLeadEvent(workspaceId, event, leadId, snapshot);
+  after(() => runDueJobs(5).then(() => undefined).catch(() => undefined));
+}
 
 const LEAD_STATUSES = ["new", "contacted", "qualified", "won", "lost"] as const;
 
@@ -39,12 +49,14 @@ export const saveLead = workspaceAction("revenue.manage", leadSchema, async (inp
     const updated = await db.lead.updateMany({ where: { id, workspaceId: ctx.workspace.id }, data: payload });
     if (updated.count === 0) throw new UserError("Lead not found.");
     await logAudit(ctx.workspace.id, ctx.user.id, "lead.updated", "lead", id);
+    await notifyWebhooks(ctx.workspace.id, "lead.updated", id);
     revalidatePath("/app/leads");
     return { ok: true, message: "Lead updated" };
   }
   await assertCan(ctx.workspace.id, { feature: "leads", write: true });
   const lead = await db.lead.create({ data: { ...payload, workspaceId: ctx.workspace.id } });
   await logAudit(ctx.workspace.id, ctx.user.id, "lead.created", "lead", lead.id);
+  await notifyWebhooks(ctx.workspace.id, "lead.created", lead.id);
   revalidatePath("/app/leads");
   return { ok: true, message: "Lead added" };
 });
@@ -55,14 +67,21 @@ export const setLeadStatus = workspaceAction(
   async ({ id, status }, ctx) => {
     const updated = await db.lead.updateMany({ where: { id, workspaceId: ctx.workspace.id }, data: { status } });
     if (updated.count === 0) throw new UserError("Lead not found.");
+    await notifyWebhooks(ctx.workspace.id, "lead.updated", id);
     revalidatePath("/app/leads");
     return { ok: true, message: `Marked as ${status}` };
   },
 );
 
 export const deleteLead = workspaceAction("revenue.manage", z.object({ id: z.string().uuid() }), async ({ id }, ctx) => {
+  // Captured before deleting, so the webhook can still say which lead was removed.
+  const snapshot = await db.lead.findFirst({
+    where: { id, workspaceId: ctx.workspace.id },
+    include: { campaign: { select: { id: true, name: true } }, trackedLink: { select: { id: true, label: true } } },
+  });
   const deleted = await db.lead.deleteMany({ where: { id, workspaceId: ctx.workspace.id } });
   if (deleted.count === 0) throw new UserError("Lead not found.");
+  if (snapshot) await notifyWebhooks(ctx.workspace.id, "lead.deleted", id, snapshot);
   await logAudit(ctx.workspace.id, ctx.user.id, "lead.deleted", "lead", id);
   revalidatePath("/app/leads");
   return { ok: true, message: "Lead deleted" };

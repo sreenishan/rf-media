@@ -9,15 +9,19 @@ import { PageHeader, EmptyState, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
 import { ThemeSwitcher } from "@/components/theme";
+import { WebhooksPanel, type EndpointView } from "./webhooks";
+import { MAX_ENDPOINTS } from "@/lib/webhooks";
+import { stringList } from "@/lib/json";
 import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace, DigestToggle, ReportBrandingForm } from "./client";
 import { getEntitlements } from "@/lib/billing/entitlements";
 
 export const metadata = { title: "Settings" };
 
 // `short` is the phone label, so all four tabs fit in a 390px viewport.
-const TABS: { key: "workspace" | "profile" | "data" | "audit"; label: string; short: string }[] = [
+const TABS: { key: "workspace" | "profile" | "integrations" | "data" | "audit"; label: string; short: string }[] = [
   { key: "workspace", label: "Workspace", short: "Workspace" },
   { key: "profile", label: "Profile", short: "Profile" },
+  { key: "integrations", label: "Integrations", short: "Integrations" },
   { key: "data", label: "Data & privacy", short: "Privacy" },
   { key: "audit", label: "Audit log", short: "Audit log" },
 ];
@@ -71,7 +75,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const ctx = await requireWorkspace("view");
   const { tab: raw } = await searchParams;
   const isAdmin = ctx.can("workspace.manage");
-  const visible = TABS.filter((t) => isAdmin || (t.key !== "audit" && t.key !== "workspace"));
+  const visible = TABS.filter((t) => isAdmin || (t.key !== "audit" && t.key !== "workspace" && t.key !== "integrations"));
   const tab = visible.find((t) => t.key === raw)?.key ?? visible[0]!.key;
   const membership = await db.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: ctx.workspace.id, userId: ctx.user.id } }, select: { weeklyDigest: true } });
   const digestEnabled = membership?.weeklyDigest ?? true;
@@ -189,6 +193,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       )}
 
       {tab === "audit" && <AuditLog workspaceId={ctx.workspace.id} timezone={ctx.workspace.timezone} />}
+
+      {tab === "integrations" && <Integrations workspaceId={ctx.workspace.id} timezone={ctx.workspace.timezone} />}
     </>
   );
 }
@@ -241,5 +247,64 @@ async function AuditLog({ workspaceId, timezone }: { workspaceId: string; timezo
         </Table>
       )}
     </Card>
+  );
+}
+
+async function Integrations({ workspaceId, timezone }: { workspaceId: string; timezone: string }) {
+  const [ent, endpoints] = await Promise.all([
+    getEntitlements(workspaceId),
+    db.webhookEndpoint.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "asc" },
+      include: { deliveries: { orderBy: { createdAt: "desc" }, take: 8 } },
+    }),
+  ]);
+  const canAdd = ent.has("leads");
+  const view: EndpointView[] = endpoints.map((e) => ({
+    id: e.id,
+    url: e.url,
+    events: stringList(e.events),
+    active: e.active,
+    createdAt: e.createdAt.toISOString(),
+    deliveries: e.deliveries.map((d) => ({
+      id: d.id,
+      event: d.event,
+      status: d.status,
+      attempts: d.attempts,
+      responseStatus: d.responseStatus,
+      lastError: d.lastError,
+      createdAt: d.createdAt.toISOString(),
+      test: d.payload.includes('"test":true'),
+    })),
+  }));
+  return (
+    <div className="max-w-3xl space-y-6">
+      <Card>
+        <CardHeader
+          title="CRM webhooks"
+          description="Send new and updated leads to Zapier, Make or your CRM as they happen. Each delivery is signed and retried for about 1.5 hours if your receiver is down."
+        />
+        <CardBody>
+          {!canAdd && endpoints.length === 0 ? (
+            <p className="text-sm text-muted">Webhooks are part of the Agency plan, alongside Leads &amp; revenue.</p>
+          ) : (
+            <WebhooksPanel endpoints={view} canAdd={canAdd} atLimit={endpoints.length >= MAX_ENDPOINTS} tz={timezone} />
+          )}
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader title="Checking signatures (optional)" description="For developers. Zapier and Make work without this." />
+        <CardBody className="space-y-2 text-[13px] text-fg-2">
+          <p>
+            Each request is a <code>POST</code> with a JSON body and these headers: <code>X-RF-Event</code>, <code>X-RF-Delivery</code> (a unique id; use it to ignore repeats) and{" "}
+            <code>X-RF-Signature: t=&lt;unix time&gt;,v1=&lt;signature&gt;</code>.
+          </p>
+          <p>
+            The signature is the hex HMAC-SHA256 of <code>t + &quot;.&quot; + raw body</code>, using the webhook&apos;s signing secret. Reject requests where it doesn&apos;t match or
+            where <code>t</code> is more than 5 minutes old. Reply with any 2xx status within 10 seconds.
+          </p>
+        </CardBody>
+      </Card>
+    </div>
   );
 }
