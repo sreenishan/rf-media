@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, LayoutGrid, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -83,6 +83,9 @@ export function WorkspaceSwitcher({ workspaces, activeId, compact }: { workspace
           </MenuItem>
         ))}
         <MenuSeparator />
+        <MenuItem onSelect={() => router.push("/app/workspaces")}>
+          <LayoutGrid /> All workspaces
+        </MenuItem>
         <MenuItem onSelect={() => router.push("/onboarding?new=1")}>
           <Plus /> New workspace
         </MenuItem>

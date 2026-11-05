@@ -20,6 +20,7 @@ import {
   CreditCard,
   Settings,
   LifeBuoy,
+  LayoutGrid,
   type LucideIcon,
 } from "lucide-react";
 
@@ -68,6 +69,7 @@ export const NAV: NavGroup[] = [
   {
     label: "Workspace",
     items: [
+      { href: "/app/workspaces", label: "All workspaces", icon: LayoutGrid, description: "Every brand or client, with what needs attention", keywords: "agency clients brands overview switch" },
       { href: "/app/accounts", label: "Social accounts", icon: Plug, description: "Connect and manage accounts", keywords: "connect oauth" },
       { href: "/app/brand", label: "Brand profile", icon: Building2, description: "Voice, audience and AI context" },
       { href: "/app/team", label: "Team", icon: Users, description: "Members, roles and invitations" },
