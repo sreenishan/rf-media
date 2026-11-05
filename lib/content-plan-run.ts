@@ -3,10 +3,12 @@ import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 import { UserError } from "@/lib/action";
 import { loadBrandContext } from "@/lib/brand-context";
-import { generateContent } from "@/lib/ai/generate";
+import { AiBusyError, buildUserPrompt, flagUnsupportedClaims, generateContent } from "@/lib/ai/generate";
 import { reviewContent } from "@/lib/ai/review";
 import { assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { PublishError } from "@/lib/integrations/adapters";
+import { JobDeferred } from "@/lib/jobs/queue";
+import type { GenerateInput } from "@/lib/validation";
 import { applyHashtagPref, parsePlanSettings } from "@/lib/content-plan";
 
 /**
@@ -35,26 +37,37 @@ export async function draftPlanPost(contentId: string): Promise<string> {
   const brand = await loadBrandContext(item.workspaceId);
   const pillar = item.contentPillarId ? await db.contentPillar.findUnique({ where: { id: item.contentPillarId } }) : null;
   const platform = item.socialAccount.platform;
-  const topic = [item.title, entry?.angle].filter(Boolean).join(". ").slice(0, 500);
-  const gen = await generateContent(
-    {
-      platform: platform as never,
-      socialAccountId: item.socialAccount.id,
-      format: item.format as never,
-      goal: settings.goal,
-      pillarId: item.contentPillarId,
-      topic,
-      tone: settings.tone,
-      language: settings.language,
-      length: settings.length,
-      cta: settings.cta,
-      include: "",
-      exclude: "",
-    },
-    brand,
-    pillar?.name ?? null,
+  // The topic is a planning idea, not a fact: anything it implies (an offer, event, partnership, review)
+  // must come from the brand profile, or appear as a [placeholder].
+  const idea = [item.title, entry?.angle].filter(Boolean).join(". ").slice(0, 330);
+  const topic = `${idea} (Planning idea only. If it mentions an offer, event, partnership, customer story or result that isn't in the brand profile, use a [placeholder] instead of stating it.)`;
+  const input: GenerateInput = {
+    platform: platform as GenerateInput["platform"],
+    socialAccountId: item.socialAccount.id,
+    format: item.format as GenerateInput["format"],
+    goal: settings.goal,
+    pillarId: item.contentPillarId,
+    topic,
+    tone: settings.tone,
+    language: settings.language,
+    length: settings.length,
+    cta: settings.cta,
+    include: "",
+    exclude: "",
+  };
+  let gen;
+  try {
+    gen = await generateContent(input, brand, pillar?.name ?? null);
+  } catch (err) {
+    if (err instanceof AiBusyError) throw new JobDeferred("The AI service is busy, so this draft is waiting its turn.", 60_000);
+    throw err;
+  }
+  // Check claims against the brand profile alone, so nothing the topic implied counts as confirmed.
+  const c = flagUnsupportedClaims(
+    { ...gen.content, reviewFlags: [] },
+    [buildUserPrompt({ ...input, topic: "" }, brand, pillar?.name ?? null, { forClaimCheck: true }), settings.notes, settings.cta].join("\n"),
   );
-  const c = gen.content;
+  c.reviewFlags = [...new Set([...gen.content.reviewFlags, ...c.reviewFlags])];
   const hashtags = applyHashtagPref(c.hashtags, settings.hashtags, platform);
   const flags = [...new Set([...c.reviewFlags, ...reviewContent({ platform, format: item.format, ...c, hashtags }, brand)])];
   const filled = await db.contentItem.updateMany({

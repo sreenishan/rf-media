@@ -41,6 +41,9 @@ export type BrandContext = {
   voiceExamples?: string[];
 };
 
+/** The provider's rate limit was hit: worth retrying later; nothing is wrong with the request. */
+export class AiBusyError extends UserError {}
+
 export type GenerationResult = { content: Generated; provider: AiProvider; model: string; promptVersion: string };
 
 const SYSTEM_PROMPT = `You write social media content for small businesses and creators.
@@ -79,7 +82,9 @@ const CLAIM_CHECKS: { label: string; pattern: RegExp }[] = [
   { label: "quality or health claim", pattern: /\b(award[- ]winning|best in (town|the city|the area)|no\.? ?1|number one|perfected|guaranteed|sugar[- ]free|gluten[- ]free|preservative[- ]free|chemical[- ]free|healthy|healthiest|clinically|certified)\b/i },
   // Superlative boasts: claims about being better than others that the brand hasn't stated.
   { label: "quality boast", pattern: /\b(finest|freshest|premium|(top|best|highest|finest)[- ]quality|world[- ]class|unbeatable|unmatched|superior|second to none|like no other)\b/i },
-  { label: "discount or free offer", pattern: /\b(\d+ ?% off|discount|free (delivery|shipping|gift|sample|trial)|buy one get one|bogo)\b/i },
+  { label: "discount or free offer", pattern: /\b(\d+ ?% off|discount|free (delivery|shipping|gift|sample|trial|coffee|tea|drink|dessert|cookie|item)|complimentary|buy one get one|bogo)\b/i },
+  { label: "event or partnership", pattern: /\b(partner(ed|s|ing)? with|in partnership with|collaborat(e|ed|ing|ion) with|bake-?off|workshop|contest|giveaway|competition|pop-?up)\b/i },
+  { label: "customer story or review", pattern: /\b(customer (story|stories|review|reviews|says|said)|testimonial|our customers (love|say|rave))\b/i },
 ];
 
 /** Adds a review flag for each claim the draft makes that isn't backed by the brand context or the request. */
@@ -172,7 +177,7 @@ async function generateWithAnthropic(input: GenerateInput, brand: BrandContext, 
     return { content: parsed.data, provider: "anthropic", model: response.model, promptVersion: PROMPT_VERSION };
   } catch (err) {
     if (err instanceof UserError) throw err;
-    if (err instanceof Anthropic.RateLimitError) throw new UserError("The AI service is busy. Please try again in a minute.");
+    if (err instanceof Anthropic.RateLimitError) throw new AiBusyError("The AI service is busy. Please try again in a minute.");
     if (err instanceof Anthropic.AuthenticationError) {
       console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? "check ANTHROPIC_API_KEY"}`);
       throw new UserError("AI generation is misconfigured. Contact your workspace admin.");
@@ -238,7 +243,7 @@ async function generateWithChatApi(
       console.error(`[ai] authentication failed — ${misplacedKeyWarning(env) ?? `check ${cfg.keyName}`}`);
       throw new UserError("AI generation is misconfigured. Contact your workspace admin.");
     }
-    if (res.status === 429) throw new UserError("The AI service is busy. Please try again in a minute.");
+    if (res.status === 429) throw new AiBusyError("The AI service is busy. Please try again in a minute.");
     throw new UserError("The AI service had a problem. Please try again.");
   }
   const outcome = parseChatResponse(await res.json(), generatedSchema, model);

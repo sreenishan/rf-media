@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
-import { claimDueJobs, completeJob, enqueue, failJob } from "@/lib/jobs/queue";
+import { claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS } from "@/lib/jobs/queue";
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
 import { generateDemoData } from "@/lib/demo";
 import { notify } from "@/lib/activity";
@@ -32,6 +32,11 @@ async function processJob(job: Job): Promise<JobResult> {
     await completeJob(job.id);
     return { id: job.id, type: job.type, outcome };
   } catch (err) {
+    if (err instanceof JobDeferred && Date.now() - job.createdAt.getTime() < MAX_DEFER_AGE_MS) {
+      await deferJob(job.id, err.delayMs, err.message);
+      if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, err.message, true);
+      return { id: job.id, type: job.type, outcome: "deferred" };
+    }
     const retryable = err instanceof PublishError || err instanceof WebhookError ? err.retryable : true;
     const message = err instanceof Error ? err.message : "Unknown error";
     const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable);
@@ -47,14 +52,17 @@ async function processJob(job: Job): Promise<JobResult> {
  */
 export async function runPlanDrafts(opts: { budgetMs?: number; concurrency?: number } = {}) {
   const budget = opts.budgetMs ?? 35_000;
-  const concurrency = opts.concurrency ?? 3;
+  const concurrency = opts.concurrency ?? 2;
   const started = Date.now();
   const workerId = `plan-${randomUUID().slice(0, 8)}`;
   const results: JobResult[] = [];
   while (Date.now() - started < budget) {
     const jobs = await claimDueJobs(workerId, concurrency, { types: ["generate_plan_post"] });
     if (!jobs.length) break;
-    results.push(...(await Promise.all(jobs.map(processJob))));
+    const batch = await Promise.all(jobs.map(processJob));
+    results.push(...batch);
+    // The AI provider is rate limiting: stop here and let the deferred drafts wait their turn.
+    if (batch.some((r) => r.outcome === "deferred")) break;
   }
   return results;
 }

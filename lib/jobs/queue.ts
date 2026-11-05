@@ -95,3 +95,20 @@ export async function failJob(id: string, attempts: number, maxAttempts: number,
   });
   return willRetry;
 }
+
+/** Thrown by a job handler to try again later without using up an attempt (e.g. a provider rate limit). */
+export class JobDeferred extends Error {
+  constructor(message: string, public delayMs = 60_000) {
+    super(message);
+  }
+}
+
+/** Jobs stop being deferred after this long, so a job never waits forever. */
+export const MAX_DEFER_AGE_MS = 24 * 3600_000;
+
+export async function deferJob(id: string, delayMs: number, reason: string) {
+  await db.job.update({
+    where: { id },
+    data: { status: "queued", runAt: new Date(Date.now() + delayMs), attempts: { decrement: 1 }, lockedAt: null, lockedBy: null, lastError: reason.slice(0, 1000) },
+  });
+}

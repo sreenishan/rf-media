@@ -19,6 +19,7 @@ Return exactly one topic per numbered slot, in the same order.
 - Every topic must be clearly different from every other topic and from the recent titles listed.
 - Each topic must fit its slot's category and platform.
 - Use only facts from the brand profile. Never invent prices, offers, results, reviews, statistics, awards or events. If a category needs a fact you don't have (an offer, a price), make the angle say "[add the details]" instead of inventing it.
+- Never plan a post around an offer, discount, free item, event, contest, partnership, collaboration, award, customer story or review unless the brand profile or notes state it. For an offers or customer-proof category without such facts, plan a post that invites customers to ask or share (e.g. "Tell us your favourite…"), or describes what the business offers in general.
 - Spread topics across the listed products and services.`;
 
 export function buildOutlinePrompt(slots: PlannedSlot[], brand: BrandContext, opts: { goal: string; notes: string; recentTitles: string[] }) {

@@ -358,6 +358,17 @@ describe("content safety & platform validation", () => {
     expect(flags).toMatch(/limited batches/i);
     expect(flags).toMatch(/perfected/i);
   });
+  it("flags invented offers, events, partnerships and customer stories", () => {
+    const draft = {
+      hook: "Free coffee with any loaf this weekend!",
+      caption: "We partnered with a local school for breakfast, and our bake-off is on Saturday. One customer review said it all.",
+      script: "", cta: "", hashtags: [], altText: "", rationale: "", platformNotes: "", reviewFlags: [],
+    };
+    const flags = flagUnsupportedClaims(draft, "Business: Sunrise Bakery. Audience: office workers in Chennai.").reviewFlags.join("\n");
+    expect(flags).toMatch(/free coffee/i);
+    expect(flags).toMatch(/partnered with/i);
+    expect(flags).toMatch(/customer review/i);
+  });
   it("does not flag claims that the brief or brand profile states", () => {
     const draft = {
       hook: "Fresh every Sunday", caption: "Made with locally sourced millet.", script: "", cta: "", hashtags: [], altText: "", rationale: "", platformNotes: "", reviewFlags: ["existing"],
