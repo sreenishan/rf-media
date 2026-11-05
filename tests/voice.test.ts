@@ -43,4 +43,13 @@ describe("brand voice examples", () => {
     );
     expect(out.map((c) => c.text)).toEqual(["Newest caption that is long enough to count here", "Older caption that is long enough to show a voice"]);
   });
+
+  it("flags superlative quality boasts that the brief doesn't state", () => {
+    const draft = { hook: "", caption: "Made with love and the finest grains. Premium, world-class taste!", script: "", cta: "", hashtags: [], altText: "", rationale: "", platformNotes: "", reviewFlags: [] };
+    const flags = flagUnsupportedClaims(draft, buildUserPrompt(input, brand, null, { forClaimCheck: true })).reviewFlags.join("\n");
+    expect(flags).toMatch(/quality boast: .finest. wasn't in your brief/i);
+    // Stated in the brand profile: not flagged.
+    const stated = flagUnsupportedClaims(draft, "Differentiators: we use only the finest premium world-class grains").reviewFlags;
+    expect(stated.join(" ")).not.toMatch(/quality boast/);
+  });
 });

@@ -77,6 +77,8 @@ const CLAIM_CHECKS: { label: string; pattern: RegExp }[] = [
   { label: "frequency or schedule", pattern: /\b(every|each) (day|morning|evening|night|week|weekend|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b|\b(daily|weekly|24\/7|all week|round the clock)\b/i },
   { label: "stock or scarcity", pattern: /\b(limited (batch(es)?|stock|quantit(y|ies)|edition|seats|slots|time)|while stocks? lasts?|only \d+ (left|available)|selling (out )?fast|sells? out|few left)\b/i },
   { label: "quality or health claim", pattern: /\b(award[- ]winning|best in (town|the city|the area)|no\.? ?1|number one|perfected|guaranteed|sugar[- ]free|gluten[- ]free|preservative[- ]free|chemical[- ]free|healthy|healthiest|clinically|certified)\b/i },
+  // Superlative boasts: claims about being better than others that the brand hasn't stated.
+  { label: "quality boast", pattern: /\b(finest|freshest|premium|(top|best|highest|finest)[- ]quality|world[- ]class|unbeatable|unmatched|superior|second to none|like no other)\b/i },
   { label: "discount or free offer", pattern: /\b(\d+ ?% off|discount|free (delivery|shipping|gift|sample|trial)|buy one get one|bogo)\b/i },
 ];
 
