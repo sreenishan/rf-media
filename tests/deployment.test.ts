@@ -21,6 +21,7 @@ const base = {
   S3_ACCESS_KEY_ID: "k",
   S3_SECRET_ACCESS_KEY: "s",
   S3_FORCE_PATH_STYLE: false,
+  SUPERADMIN_EMAILS: "",
 };
 
 describe("deployment configuration checks", () => {

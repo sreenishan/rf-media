@@ -631,3 +631,14 @@ model RateLimit {
   count     Int
   resetAt   DateTime
 }
+
+/// Every visit to the internal super-admin dashboard (who, what, when). Append-only.
+model AdminAccessLog {
+  id        String   @id @default(uuid())
+  userId    String
+  email     String
+  path      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
