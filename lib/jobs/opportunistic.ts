@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { runDueJobs } from "@/lib/jobs/runner";
+import { runDueJobs, runPlanDrafts } from "@/lib/jobs/runner";
 
 /**
  * Safety net for hosts whose scheduler runs rarely (Vercel Hobby crons run once a day): whenever
@@ -22,6 +22,7 @@ export async function runDueJobsOpportunistically(now = Date.now()) {
   lastRunAt = now;
   const due = await db.job.count({ where: { status: "queued", runAt: { lte: new Date(now) } } });
   if (due === 0) return { ran: true as const, processed: 0 };
-  const results = await runDueJobs(10);
-  return { ran: true as const, processed: results.length };
+  const results = await runDueJobs(10, { excludeTypes: ["generate_plan_post"] });
+  const drafts = await runPlanDrafts({ budgetMs: 20_000 });
+  return { ran: true as const, processed: results.length + drafts.length };
 }

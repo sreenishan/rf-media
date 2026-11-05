@@ -76,6 +76,7 @@ model Workspace {
 
   members         WorkspaceMember[]
   webhookEndpoints WebhookEndpoint[]
+  contentPlans     ContentPlan[]
   invitations     Invitation[]
   brandProfile    BrandProfile?
   socialAccounts  SocialAccount[]
@@ -242,6 +243,8 @@ model ContentItem {
   /// On a copy: the post it repeats, and the occurrence it was created for (one copy per occurrence).
   recurrenceSourceId   String?
   recurrenceOccurrence DateTime?
+  /// The multi-day content plan this post was generated in (optional).
+  contentPlanId   String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -256,6 +259,7 @@ model ContentItem {
   @@index([workspaceId, status])
   @@index([workspaceId, scheduledAt])
   @@unique([recurrenceSourceId, recurrenceOccurrence])
+  @@index([contentPlanId])
 }
 
 model ContentVersion {
@@ -685,5 +689,23 @@ model WebhookDelivery {
   endpoint       WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
 
   @@index([endpointId, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+/// A multi-day AI content plan: its settings and outline. Posts link back via ContentItem.contentPlanId.
+model ContentPlan {
+  id          String    @id @default(uuid())
+  workspaceId String
+  createdById String
+  name        String
+  /// First day, YYYY-MM-DD in the workspace time zone.
+  startDate   String
+  days        Int
+  postsPerDay Int
+  /// JSON: accounts, categories, goal, tone, language, format, hashtag preference, times, notes.
+  settings    String    @default("{}")
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
   @@index([workspaceId, createdAt])
 }

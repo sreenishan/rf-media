@@ -6,6 +6,7 @@ import {
   Radar,
   WandSparkles,
   CalendarDays,
+  CalendarRange,
   ImageIcon,
   CheckCheck,
   Send,
@@ -49,6 +50,7 @@ export const NAV: NavGroup[] = [
     label: "Create",
     items: [
       { href: "/app/studio", label: "AI studio", icon: WandSparkles, description: "Generate, edit and preview posts", keywords: "create write caption" },
+      { href: "/app/studio/plan", label: "Content plans", icon: CalendarRange, description: "AI drafts for the next 7, 15 or 30 days", keywords: "bulk generate month week automation" },
       { href: "/app/calendar", label: "Calendar", icon: CalendarDays, description: "Month, week and list views", keywords: "schedule" },
       { href: "/app/media", label: "Media library", icon: ImageIcon, description: "Images, videos and brand assets", keywords: "upload assets" },
       { href: "/app/approvals", label: "Approvals", icon: CheckCheck, description: "Content waiting for review" },

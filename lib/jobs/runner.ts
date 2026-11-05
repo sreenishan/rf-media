@@ -10,26 +10,51 @@ import { getPlatform } from "@/lib/platforms";
 import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/tokens";
 import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
+import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
 /** Processes due jobs. Safe to run concurrently from several workers. */
-export async function runDueJobs(limit = 20) {
+/** AI drafting for content plans is left to runPlanDrafts by default, so inline callers never wait on AI. */
+export async function runDueJobs(limit = 20, filter: Parameters<typeof claimDueJobs>[2] = { excludeTypes: ["generate_plan_post"] }) {
   const workerId = `worker-${randomUUID().slice(0, 8)}`;
-  const jobs = await claimDueJobs(workerId, limit);
-  const results: { id: string; type: string; outcome: string }[] = [];
-  for (const job of jobs) {
-    try {
-      const outcome = await handle(job);
-      await completeJob(job.id);
-      results.push({ id: job.id, type: job.type, outcome });
-    } catch (err) {
-      const retryable = err instanceof PublishError || err instanceof WebhookError ? err.retryable : true;
-      const message = err instanceof Error ? err.message : "Unknown error";
-      const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable);
-      if (job.type === "publish_content") await onPublishFailure(job, message, willRetry);
-      results.push({ id: job.id, type: job.type, outcome: willRetry ? "retrying" : "failed" });
-    }
+  const jobs = await claimDueJobs(workerId, limit, filter);
+  const results: JobResult[] = [];
+  for (const job of jobs) results.push(await processJob(job));
+  return results;
+}
+
+type JobResult = { id: string; type: string; outcome: string };
+
+async function processJob(job: Job): Promise<JobResult> {
+  try {
+    const outcome = await handle(job);
+    await completeJob(job.id);
+    return { id: job.id, type: job.type, outcome };
+  } catch (err) {
+    const retryable = err instanceof PublishError || err instanceof WebhookError ? err.retryable : true;
+    const message = err instanceof Error ? err.message : "Unknown error";
+    const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable);
+    if (job.type === "publish_content") await onPublishFailure(job, message, willRetry);
+    if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, message, willRetry);
+    return { id: job.id, type: job.type, outcome: willRetry ? "retrying" : "failed" };
+  }
+}
+
+/**
+ * Writes content-plan drafts a few at a time in parallel, starting new ones only while there's time
+ * left, so a long plan never pushes a request past its time limit. Unfinished drafts wait for the next run.
+ */
+export async function runPlanDrafts(opts: { budgetMs?: number; concurrency?: number } = {}) {
+  const budget = opts.budgetMs ?? 35_000;
+  const concurrency = opts.concurrency ?? 3;
+  const started = Date.now();
+  const workerId = `plan-${randomUUID().slice(0, 8)}`;
+  const results: JobResult[] = [];
+  while (Date.now() - started < budget) {
+    const jobs = await claimDueJobs(workerId, concurrency, { types: ["generate_plan_post"] });
+    if (!jobs.length) break;
+    results.push(...(await Promise.all(jobs.map(processJob))));
   }
   return results;
 }
@@ -39,6 +64,7 @@ async function handle(job: Job): Promise<string> {
   if (job.type === "publish_content") return handlePublish(job, payload.contentId!, payload.scheduledAt!);
   if (job.type === "sync_account") return handleSync(payload.socialAccountId!);
   if (job.type === "deliver_webhook") return deliverWebhook(payload.deliveryId!);
+  if (job.type === "generate_plan_post") return draftPlanPost(payload.contentId!);
   throw new PublishError(`Unknown job type ${job.type}`, false);
 }
 

@@ -6,17 +6,16 @@ import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import type { WorkspaceContext } from "@/lib/workspace";
 import { contentSchema, generateSchema, scheduleSchema } from "@/lib/validation";
-import { parseJson, stringList, toJson } from "@/lib/json";
+import { parseJson, toJson } from "@/lib/json";
 import { generateContent } from "@/lib/ai/generate";
-import { reviewContent, validateForPlatform } from "@/lib/ai/review";
+import { reviewContent } from "@/lib/ai/review";
 import { assertCan, recordUsage, usageThisMonth, aiLimit } from "@/lib/billing/entitlements";
-import { enqueue } from "@/lib/jobs/queue";
 import { runDueJobs } from "@/lib/jobs/runner";
-import { publishRoute } from "@/lib/integrations/adapters";
 import { logAudit, notify } from "@/lib/activity";
 import { statusMeta } from "@/lib/content";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { loadBrandContext } from "@/lib/brand-context";
+import { scheduleAt } from "@/lib/content-schedule";
 import { describeRecurrence } from "@/lib/recurrence";
 
 const idSchema = z.object({ id: z.string().uuid() });
@@ -206,41 +205,6 @@ export const addComment = workspaceAction("view", z.object({ id: z.string().uuid
 });
 
 // ---------------------------------------------------------------- Scheduling & publishing
-
-async function assertSchedulable(ctx: WorkspaceContext, item: Awaited<ReturnType<typeof getItem>>) {
-  if (!ctx.user.emailVerifiedAt) throw new UserError("Verify your email address before scheduling posts.");
-  if (!item.socialAccount) throw new UserError("Choose a social account first.");
-  if (["published", "publishing"].includes(item.status)) throw new UserError("This post has already been published.");
-  if (ctx.workspace.requireApproval && !["approved", "scheduled", "failed"].includes(item.status)) {
-    throw new UserError("This workspace requires approval before scheduling. Submit it for review first.");
-  }
-  if (item.status === "failed" && ctx.workspace.requireApproval && !item.approvedAt) throw new UserError("This post needs approval first.");
-  const route = publishRoute(item.socialAccount, item.format);
-  if (route.mode === "blocked") throw new UserError(route.reason);
-  const errors = validateForPlatform({
-    platform: item.socialAccount.platform,
-    format: item.format,
-    hook: item.hook,
-    caption: item.caption,
-    cta: item.cta,
-    hashtags: stringList(item.hashtags),
-    mediaCount: stringList(item.mediaAssetIds).length,
-  }).filter((v) => v.level === "error");
-  if (errors.length) throw new UserError(errors.map((e) => e.message).join(" "));
-}
-
-async function scheduleAt(ctx: WorkspaceContext, id: string, when: Date) {
-  const item = await getItem(ctx, id);
-  await assertSchedulable(ctx, item);
-  const firstTime = item.status !== "scheduled";
-  if (firstTime) await assertCan(ctx.workspace.id, { meter: "post_scheduled" });
-  await db.contentItem.update({ where: { id }, data: { status: "scheduled", scheduledAt: when, lastError: null } });
-  // Idempotency key includes the exact time: rescheduling creates a new job and the old one becomes a no-op.
-  await enqueue("publish_content", `publish:${id}:${when.toISOString()}`, { contentId: id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId: ctx.workspace.id, rearm: true });
-  if (firstTime) await recordUsage(ctx.workspace.id, ctx.user.id, "post_scheduled", { contentId: id });
-  await activity(id, ctx.user.id, firstTime ? "scheduled" : "rescheduled", when.toISOString());
-  return item;
-}
 
 export const scheduleContent = workspaceAction("content.publish", scheduleSchema, async ({ id, scheduledAt }, ctx) => {
   if (scheduledAt.getTime() < Date.now() + 60_000) throw new UserError("Pick a time at least a minute from now, or use Publish now.");

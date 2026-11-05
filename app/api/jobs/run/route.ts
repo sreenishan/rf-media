@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
-import { runDueJobs, scheduleDailySyncs } from "@/lib/jobs/runner";
+import { runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { db } from "@/lib/db";
@@ -27,7 +27,9 @@ async function run(req: Request) {
     update: { status: "succeeded", attempts: 0 },
   });
   const scheduled = await scheduleDailySyncs();
-  const results = await runDueJobs(25);
+  // Publishing first: it's time-critical. AI drafting for content plans gets the remaining time.
+  const results = await runDueJobs(25, { excludeTypes: ["generate_plan_post"] });
+  const drafts = await runPlanDrafts({ budgetMs: 30_000 });
   // Campaign alerts never repeat within a week, so running them on every call is safe.
   const alerts = await runCampaignAlerts().catch((err) => {
     console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);
@@ -38,7 +40,7 @@ async function run(req: Request) {
     console.error("[recurring] failed", err instanceof Error ? err.message : err);
     return { recurringDraftsCreated: 0, error: true };
   });
-  return NextResponse.json({ processed: results.length, results, accountsScheduled: scheduled, ...alerts, ...recurring });
+  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, accountsScheduled: scheduled, ...alerts, ...recurring });
 }
 
 export const GET = run;

@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 
-export type JobType = "publish_content" | "sync_account" | "deliver_webhook";
+export type JobType = "publish_content" | "sync_account" | "deliver_webhook" | "generate_plan_post";
 
 /** Exponential backoff: 1, 4, 16, 64 … minutes, capped at 6 hours. */
 export function backoffMs(attempt: number) {
@@ -49,7 +49,7 @@ const LOCK_TIMEOUT_MS = 10 * 60_000;
 export const SCHEDULER_HEARTBEAT_KEY = "scheduler:heartbeat";
 
 /** Atomically claim due jobs. A job is only claimed if its row still matches the expected state. */
-export async function claimDueJobs(workerId: string, limit = 10) {
+export async function claimDueJobs(workerId: string, limit = 10, filter: { types?: JobType[]; excludeTypes?: JobType[] } = {}) {
   const now = new Date();
   // Release jobs whose worker died mid-run.
   await db.job.updateMany({
@@ -57,7 +57,11 @@ export async function claimDueJobs(workerId: string, limit = 10) {
     data: { status: "queued", lockedAt: null, lockedBy: null },
   });
   const candidates = await db.job.findMany({
-    where: { status: "queued", runAt: { lte: now } },
+    where: {
+      status: "queued",
+      runAt: { lte: now },
+      ...(filter.types ? { type: { in: filter.types } } : filter.excludeTypes ? { type: { notIn: filter.excludeTypes } } : {}),
+    },
     orderBy: { runAt: "asc" },
     take: limit,
   });

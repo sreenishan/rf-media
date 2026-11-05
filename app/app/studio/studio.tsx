@@ -5,8 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle, ArrowLeft, CalendarClock, Check, CheckCircle2, ChevronDown, Copy, ExternalLink, History, ImagePlus, MoreHorizontal,
-  RefreshCw, Repeat2, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2,
-} from "lucide-react";
+  RefreshCw, Repeat2, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2, CalendarRange } from "lucide-react";
 import { toast } from "sonner";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -318,6 +317,11 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
             {!item && !hasDraft && options.can.create && (
               <Link href="/app/studio/repurpose" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary-soft">
                 <Repeat2 className="size-4" /> Repurpose content
+              </Link>
+            )}
+            {!item && !hasDraft && options.can.create && (
+              <Link href="/app/studio/plan" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary-soft">
+                <CalendarRange className="size-4" /> Plan many days
               </Link>
             )}
             {undo && !readOnly && (

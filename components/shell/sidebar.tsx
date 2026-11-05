@@ -4,7 +4,7 @@ import * as React from "react";
 import { NavLink as Link } from "@/components/nav-progress";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Clock, PanelLeftClose, PanelLeftOpen, Sparkles, TriangleAlert } from "lucide-react";
-import { NAV } from "@/components/shell/nav";
+import { ALL_NAV_ITEMS, NAV } from "@/components/shell/nav";
 import { WorkspaceSwitcher, type WorkspaceOption } from "@/components/shell/workspace-switcher";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -18,8 +18,13 @@ export type SidebarProps = {
   badges: Record<string, number>;
 };
 
-function isActive(pathname: string, href: string) {
+function matches(pathname: string, href: string) {
   return href === "/app" ? pathname === "/app" : pathname === href || pathname.startsWith(href + "/");
+}
+
+/** Active when it's the most specific match, so "/app/studio/plan" highlights Content plans, not AI studio too. */
+function isActive(pathname: string, href: string) {
+  return matches(pathname, href) && !ALL_NAV_ITEMS.some((n) => n.href !== href && n.href.startsWith(href + "/") && matches(pathname, n.href));
 }
 
 /** Count badges: a to-do (waiting for review) and a problem (failed to publish) must not look the same. */
