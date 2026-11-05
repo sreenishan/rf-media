@@ -38,14 +38,26 @@ export const updateWorkspace = workspaceAction(
   },
 );
 
+// Defined at module level: in a "use server" file, inline functions inside an exported action's
+// arguments are compiled as server actions themselves (and must then be async).
+const reportBrandingSchema = z.object({
+  name: z.string().trim().max(80, "Keep the name under 80 characters").default(""),
+  color: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || cleanColor(v) !== null, "Use a colour like #4f46e5")
+    .default(""),
+  logoUrl: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || cleanLogoUrl(v) !== null, "Use a full https:// link to an image")
+    .default(""),
+  hideCredit: z.boolean().default(false),
+});
+
 export const updateReportBranding = workspaceAction(
   "workspace.manage",
-  z.object({
-    name: z.string().trim().max(80, "Keep the name under 80 characters").default(""),
-    color: z.string().trim().refine((v) => v === "" || cleanColor(v) !== null, "Use a colour like #4f46e5").default(""),
-    logoUrl: z.string().trim().refine((v) => v === "" || cleanLogoUrl(v) !== null, "Use a full https:// link to an image").default(""),
-    hideCredit: z.boolean().default(false),
-  }),
+  reportBrandingSchema,
   async (input, ctx) => {
     const ent = await getEntitlements(ctx.workspace.id);
     if (input.hideCredit && !ent.has("white_label")) throw new UserError("Removing the RF Media credit is part of the Agency plan.");
