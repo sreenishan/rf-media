@@ -1,0 +1,153 @@
+# RF Media — Launch setup plan
+
+_November 2026. Everything that can be built without outside accounts is done and running on staging. This plan covers what's left before real customers can use RF Media: the outside accounts only the business owner can create, then the code work some of them unlock._
+
+## At a glance
+
+| # | Step | Who | Your time | Waiting time | What it unlocks |
+|---|---|---|---|---|---|
+| 0 | Swap the admin email | You | 5 min | — | Your own access to `/admin` |
+| 1 | Email (Resend) | You, then me to check | 20 min | DNS: minutes–24 h | Sign-up verification, password reset, invites, weekly digest |
+| 2 | File storage (Cloudflare R2) | You, then me to check | 20 min | — | Image/video uploads, Instagram posts, AI images later |
+| 3 | LinkedIn app | You, then me to verify publishing | 20 min | Extra products: days–weeks | Real LinkedIn connect, analytics and auto-publishing |
+| 4 | Meta app (Instagram + Facebook) | You, then **code work by me**, then you submit review | 1 h + review prep | Business verification + app review: 1–4 weeks | Real Instagram/Facebook connect, then analytics and publishing |
+| 5 | Google / YouTube | You, then **code work by me** | 45 min | Google verification: 1–6 weeks | YouTube connect, then analytics and uploads |
+| 6 | Payments (Razorpay) | You, then me to test | 1 h | KYC/activation: 2–7 days | Real subscriptions after the free trial |
+| 7 | Production environment | Together | 1–2 h | — | A separate live site for customers |
+| 8 | Pre-launch checks and pilot | Together | 1–2 h | 2–4 week pilot | Launch with confidence |
+
+**Order:** do 1 and 2 first (quick, and they unblock everything else). **Start 4 and 5 on day one** even though they come later in the list, because their reviews take weeks. Do 6 once the business is ready to take payments, and 7 just before inviting customers.
+
+**Honest status:** connecting Instagram, Facebook and YouTube is built, but importing their analytics and publishing to them is **not built yet**. Only LinkedIn has both (see the README's status table). After you create the Meta and Google apps, I build those parts using a real test account, and Meta's review needs them working before you submit. Until then those platforms use the **reminder workflow**: RF Media notifies you at the scheduled time with the post ready to paste.
+
+All settings below are added in **Vercel → project → Settings → Environment Variables** (for staging: `rf-media-staging`). Each change needs a redeploy (or the next push) to take effect.
+
+---
+
+## 0. Swap the admin email (5 minutes, today)
+
+1. Vercel → `rf-media-staging` → Environment Variables → edit `SUPERADMIN_EMAILS`.
+2. Replace the test address with your own sign-in email (comma-separate several people).
+3. Redeploy, sign in with that email (it must be verified), open `/admin`.
+
+## 1. Email with Resend (about 20 minutes)
+
+Without this, sign-up verification, password resets, team invites and the weekly digest only reach the dev outbox.
+
+1. Sign up at **resend.com** (free tier: 3,000 emails/month).
+2. **Domains → Add domain**: use a subdomain you control, e.g. `mail.rfmedia.in`.
+3. Add the DNS records Resend shows (SPF, DKIM, and the MX for the subdomain) at your domain registrar. Wait until Resend shows **Verified**.
+4. **API Keys → Create** with "Sending access" only.
+5. In Vercel set:
+
+| Setting | Value |
+|---|---|
+| `RESEND_API_KEY` | the key from step 4 |
+| `EMAIL_FROM` | `RF Media <no-reply@mail.rfmedia.in>` (must use the verified domain) |
+
+6. Redeploy. **I'll check:** a new sign-up gets the verification email, password reset works, and the startup log shows `email=resend`. `/dev/outbox` then stops receiving mail.
+
+## 2. File storage with Cloudflare R2 (about 20 minutes)
+
+Without this, images and videos can't be uploaded, so Instagram posts can't be scheduled.
+
+1. Sign up at **cloudflare.com** → **R2** → enable it (free tier: 10 GB).
+2. **Create bucket**: `rf-media-staging` (and later a separate `rf-media-production`). Keep it **private**; the app serves files itself.
+3. **Manage R2 API Tokens → Create**: permission "Object Read & Write", limited to that bucket.
+4. In Vercel set:
+
+| Setting | Value |
+|---|---|
+| `STORAGE_DRIVER` | `s3` |
+| `S3_BUCKET` | `rf-media-staging` |
+| `S3_REGION` | `auto` |
+| `S3_ENDPOINT` | `https://<your-account-id>.r2.cloudflarestorage.com` |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | from the token in step 3 |
+
+5. Redeploy. **I'll check:** uploading in the Media library, attaching an image to an Instagram post, and scheduling it.
+
+## 3. LinkedIn app (about 20 minutes, plus approvals)
+
+Follow **[docs/linkedin-setup.md](linkedin-setup.md)**, which is already written for this. In short:
+
+1. Create a LinkedIn **Company Page** (if you don't have one) and an app at **developer.linkedin.com** linked to it.
+2. Add products **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn** (instant).
+3. Add the redirect URL `https://rf-media-staging.vercel.app/api/oauth/linkedin/callback` (and later the production one).
+4. Set `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_PRODUCTS=share`.
+5. Request **Community Management API** (Company Pages and their analytics) and **member analytics** when ready; these need LinkedIn's approval.
+6. **I'll check:** connecting a real profile, then publishing a test post. Once it works, set `FEATURE_PUBLISHING_PLATFORMS=linkedin` so scheduled LinkedIn posts publish automatically.
+
+## 4. Meta app for Instagram and Facebook (start on day one)
+
+This has the longest wait, and Meta's review needs a working demo.
+
+**You (about 1 hour):**
+1. Create a **Meta Business portfolio** at business.facebook.com and complete **Business verification** (business documents; takes days).
+2. At **developers.facebook.com → Create app** → type **Business**.
+3. Add products **Facebook Login for Business** and **Instagram (Graph API)**.
+4. Valid OAuth redirect URIs: `https://rf-media-staging.vercel.app/api/oauth/instagram/callback` and `https://rf-media-staging.vercel.app/api/oauth/facebook/callback`.
+5. App settings → Basic: add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and **data deletion instructions** URL (see step 8: we'll add a short section to the privacy page).
+6. Set `META_APP_ID` and `META_APP_SECRET`. While the app is in **Development mode**, add yourself and a test business Instagram account as **app roles / testers**.
+
+**Me (after that):** build Instagram and Facebook **analytics import** and **publishing**, tested with your tester account.
+
+**You (then):** submit **App Review** for: `instagram_basic`, `instagram_manage_insights`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `read_insights`, `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
+
+## 5. Google Cloud for YouTube (start on day one)
+
+1. **console.cloud.google.com** → new project `rf-media`.
+2. Enable **YouTube Data API v3** and **YouTube Analytics API**.
+3. **OAuth consent screen**: External; app name, logo, privacy and terms URLs, your domain; add scopes `youtube.readonly`, `yt-analytics.readonly`, `youtube.upload`; add yourself as a test user.
+4. **Credentials → OAuth client ID** (Web): redirect URI `https://rf-media-staging.vercel.app/api/oauth/youtube/callback`.
+5. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+6. **Me:** build YouTube analytics import and uploads with your test channel.
+7. **You:** submit the consent screen for **verification** (`youtube.upload` is a sensitive scope; Google asks for a demo video). Until verified, only listed test users can connect.
+
+## 6. Payments with Razorpay (about 1 hour, plus activation)
+
+1. Sign up at **razorpay.com** and complete **KYC / account activation** (PAN, bank account, business details; 2–7 days).
+2. In **Test mode** first: **Subscriptions → Plans**, create six plans matching the pricing page:
+
+| Setting | Plan |
+|---|---|
+| `RAZORPAY_PLAN_STARTER_MONTHLY` / `_ANNUAL` | ₹699 / month · ₹6,990 / year |
+| `RAZORPAY_PLAN_GROWTH_MONTHLY` / `_ANNUAL` | ₹1,999 / month · ₹19,990 / year |
+| `RAZORPAY_PLAN_AGENCY_MONTHLY` / `_ANNUAL` | ₹4,999 / month · ₹49,990 / year |
+
+3. **Settings → API Keys**: set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
+4. **Settings → Webhooks**: URL `https://rf-media-staging.vercel.app/api/billing/webhook`, a strong secret as `RAZORPAY_WEBHOOK_SECRET`, events `subscription.*` and `payment.failed`.
+5. **I'll check:** upgrading from the trial with a Razorpay test card, the plan activating via the webhook, cancelling, and a failed payment entering the grace period. Then repeat steps 2–4 with **Live** keys for production.
+
+Prices are marked "introductory" on the site; confirm them (and GST handling with your accountant) before going live.
+
+## 7. Production environment (1–2 hours, just before launch)
+
+Keep staging for testing; customers get a separate site with its own database and secrets.
+
+1. **Vercel:** create a second project `rf-media-production` from the same repo. **Upgrade it to Vercel Pro (about $20/month):** the free Hobby plan doesn't allow commercial use, and Pro also allows every-minute cron jobs.
+2. **Neon:** a separate production database; set `DATABASE_URL` (use the **direct, non-pooled** connection string as `DATABASE_URL` for migrations if possible).
+3. **Domain:** point your domain (e.g. `app.rfmedia.in`) at the production project; set `APP_URL` to it.
+4. **New secrets** (never reuse staging's): `ENCRYPTION_KEY` (32 random bytes, base64), `CRON_SECRET` (24+ random characters).
+5. Set `APP_ENV=production`. This turns off demo accounts, simulated publishing and simulated checkout, and the server refuses to start with unsafe settings (see [docs/deployment.md](deployment.md)).
+6. Copy the rest: AI key, Resend, R2 (production bucket), LinkedIn/Meta/Google (add the **production redirect URLs** in each provider), Razorpay **live** keys and webhook URL, `SUPERADMIN_EMAILS`.
+7. **Scheduler:** a second cron-job.org job calling `https://<prod-domain>/api/jobs/run` every minute with the production `CRON_SECRET`. Confirm the Scheduler card on `/admin` says **Healthy**.
+
+## 8. Pre-launch checks and pilot
+
+- [ ] **Privacy page:** add a "Deleting your data" section (Meta requires it) and review privacy/terms text with a lawyer, especially around social account data and India's DPDP Act.
+- [ ] **Run through the user guide** on production with a fresh account: sign-up email, setup, connect LinkedIn, upload an image, generate, schedule, publish, check analytics.
+- [ ] **Delete staging test data** you don't need (test leads, campaigns, the Chennai Florist workspace, the paused health-check webhook).
+- [ ] **Pilot:** invite 5–10 local businesses for 2–4 weeks; watch `/admin` for failed jobs and ask for weekly feedback.
+- [ ] **Monitoring:** turn on cron-job.org failure emails and Vercel's deployment notifications.
+
+## What I need from you to start
+
+Tell me when each of these exists and I'll take it from there:
+
+1. Resend API key and verified sending domain (step 1)
+2. R2 bucket and token (step 2)
+3. LinkedIn app credentials (step 3)
+4. Meta app ID with you as a tester, plus a test business Instagram account (step 4)
+5. Google OAuth client with you as a test user, plus a test YouTube channel (step 5)
+
+Enter secrets directly in Vercel rather than in chat.
