@@ -34,6 +34,7 @@ import { markNotificationsRead, searchWorkspace } from "@/components/shell/actio
 import { signOut } from "@/app/(auth)/actions";
 import { statusMeta } from "@/lib/content";
 import { cn, relativeTime } from "@/lib/utils";
+import { ThemeSwitcher } from "@/components/theme";
 
 export type NotificationItem = { id: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string };
 
@@ -158,6 +159,10 @@ export function Topbar({
             <div className="px-2 py-1.5">
               <p className="truncate text-sm font-medium">{user.name}</p>
               <p className="truncate text-xs text-muted">{user.email}</p>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <span className="text-xs text-muted">Theme</span>
+              <ThemeSwitcher compact />
             </div>
             <MenuSeparator />
             <MenuItem asChild>

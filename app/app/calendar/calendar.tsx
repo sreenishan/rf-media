@@ -276,7 +276,7 @@ export function CalendarView(props: {
                       className={cn(
                         "flex size-6 items-center justify-center rounded-full text-xs tabular",
                         isWeek && "sm:invisible",
-                        key === props.today ? "bg-primary font-semibold text-white" : inMonth ? "text-fg-2" : "text-faint",
+                        key === props.today ? "bg-primary font-semibold text-primary-fg" : inMonth ? "text-fg-2" : "text-faint",
                       )}
                     >
                       {Number(key.slice(8))}

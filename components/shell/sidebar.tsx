@@ -24,10 +24,10 @@ function isActive(pathname: string, href: string) {
 
 /** Count badges: a to-do (waiting for review) and a problem (failed to publish) must not look the same. */
 const BADGES: Record<string, { cls: string; activeCls: string; dot: string; label: (n: number) => string }> = {
-  "/app/approvals": { cls: "bg-primary-soft text-primary", activeCls: "bg-primary text-white", dot: "bg-primary", label: (n) => `${n} waiting for review` },
-  "/app/publishing": { cls: "bg-danger-soft text-danger", activeCls: "bg-danger text-white", dot: "bg-danger", label: (n) => `${n} failed to publish` },
+  "/app/approvals": { cls: "bg-primary-soft text-primary", activeCls: "bg-primary text-primary-fg", dot: "bg-primary", label: (n) => `${n} waiting for review` },
+  "/app/publishing": { cls: "bg-danger-soft text-danger", activeCls: "bg-red-600 text-white", dot: "bg-danger", label: (n) => `${n} failed to publish` },
 };
-const DEFAULT_BADGE = { cls: "bg-primary-soft text-primary", activeCls: "bg-primary text-white", dot: "bg-primary", label: (n: number) => `${n} new` };
+const DEFAULT_BADGE = { cls: "bg-primary-soft text-primary", activeCls: "bg-primary text-primary-fg", dot: "bg-primary", label: (n: number) => `${n} new` };
 
 // Height of the bottom fade, so an auto-revealed active item isn't left underneath it.
 const FADE_PX = 40;

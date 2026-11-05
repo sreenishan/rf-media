@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn, formatNumber, formatPercent } from "@/lib/utils";
 
-const PRIMARY = "#4f46e5";
+const PRIMARY = "var(--color-chart-line)";
 
 // Recharts is large; load it in its own chunk after the page is interactive.
 const TrendArea = dynamic(() => import("@/components/trend-area").then((m) => m.TrendArea), {
@@ -192,7 +192,8 @@ export function Heatmap({
                         className={cn(
                           "flex h-9 items-center justify-center rounded-md text-[11px] tabular outline-offset-1",
                           hi && "ring-2 ring-fg ring-offset-1 ring-offset-surface",
-                          thin ? "bg-subtle text-faint" : (c!.index ?? 0) > 1.15 ? "text-white" : "text-fg-2",
+                          // The ramp colours are fixed, so the text on them is too (readable in light and dark).
+                          thin ? "bg-subtle text-faint" : (c!.index ?? 0) > 1.15 ? "text-white" : "text-zinc-800",
                         )}
                         style={
                           thin

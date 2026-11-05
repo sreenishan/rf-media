@@ -949,7 +949,7 @@ function MediaCard({
                       title={`${m.fileName} · ${mediaMeta(m)}`}
                     >
                       <MediaThumb asset={m} className="aspect-square" />
-                      {idx >= 0 && <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-white">{idx + 1}</span>}
+                      {idx >= 0 && <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-fg">{idx + 1}</span>}
                     </button>
                   </li>
                 );

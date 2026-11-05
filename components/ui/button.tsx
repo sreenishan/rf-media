@@ -4,10 +4,10 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const variants = {
-  primary: "bg-primary btn-primary text-primary-fg hover:bg-primary-hover",
+  primary: "bg-brand btn-primary text-white hover:bg-brand-hover",
   secondary: "bg-surface text-fg border border-border hover:bg-subtle shadow-[var(--shadow-card)]",
   ghost: "text-fg-2 hover:bg-hover hover:text-fg",
-  danger: "bg-danger text-white hover:bg-red-700 shadow-sm",
+  danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
   "danger-ghost": "text-danger hover:bg-danger-soft",
   // -my-1 py-1: a ~28px tap target without shifting the surrounding layout.
   link: "text-primary font-medium hover:underline underline-offset-4 px-0 h-auto -my-1 py-1 rounded-sm",

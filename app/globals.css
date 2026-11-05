@@ -20,12 +20,21 @@
   --color-primary-fg: #ffffff;
   /* Second stop of the brand gradient (primary -> accent). Decorative only, never for text. */
   --color-accent: #7c3aed;
+  /* Brand fill for primary buttons and gradients: the same in light and dark, always with white text. */
+  --color-brand: #4f46e5;
+  --color-brand-hover: #4338ca;
+
+  /* Charts */
+  --color-chart-line: #4f46e5;
+  --color-chart-grid: #efefec;
+  --color-chart-axis: #6b6b73;
+  --color-chart-cursor: #d4d4cf;
 
   --color-success: #15803d;
   --color-success-soft: #ecfdf3;
   --color-warning: #b45309;
   --color-warning-soft: #fff8eb;
-  --color-danger: #dc2626;
+  --color-danger: #cc2222; /* 4.95:1 on subtle backgrounds (WCAG AA) */
   --color-danger-soft: #fef2f2;
   --color-info: #0369a1;
   --color-info-soft: #eff8ff;
@@ -60,6 +69,80 @@
   }
 }
 
+/*
+ * Dark theme. Applied when the user picks Dark, or picks System (no data-theme) and the device
+ * prefers dark. Text colours keep at least 4.5:1 contrast on surface and bg (checked in tests).
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-bg: #0e0e11;
+    --color-surface: #17171b;
+    --color-subtle: #1e1e23;
+    --color-hover: #25252b;
+    --color-border: #2a2a31;
+    --color-border-strong: #3a3a43;
+    --color-fg: #f4f4f5;
+    --color-fg-2: #d4d4d8;
+    --color-muted: #a1a1aa;
+    --color-faint: #8b8b95;
+    --color-primary: #8b93ff;
+    --color-primary-hover: #a5abff;
+    --color-primary-soft: #22234a;
+    --color-primary-fg: #0e0e1c;
+    --color-success: #4ade80;
+    --color-success-soft: #10261a;
+    --color-warning: #fbbf24;
+    --color-warning-soft: #2a2010;
+    --color-danger: #f87171;
+    --color-danger-soft: #2c1515;
+    --color-info: #38bdf8;
+    --color-info-soft: #0e2231;
+    --color-chart-line: #8b93ff;
+    --color-chart-grid: #26262c;
+    --color-chart-axis: #a1a1aa;
+    --color-chart-cursor: #3a3a43;
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 2px 8px -2px rgb(0 0 0 / 0.35);
+    --shadow-pop: 0 10px 30px -10px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --color-bg: #0e0e11;
+      --color-surface: #17171b;
+      --color-subtle: #1e1e23;
+      --color-hover: #25252b;
+      --color-border: #2a2a31;
+      --color-border-strong: #3a3a43;
+      --color-fg: #f4f4f5;
+      --color-fg-2: #d4d4d8;
+      --color-muted: #a1a1aa;
+      --color-faint: #8b8b95;
+      --color-primary: #8b93ff;
+      --color-primary-hover: #a5abff;
+      --color-primary-soft: #22234a;
+      --color-primary-fg: #0e0e1c;
+      --color-success: #4ade80;
+      --color-success-soft: #10261a;
+      --color-warning: #fbbf24;
+      --color-warning-soft: #2a2010;
+      --color-danger: #f87171;
+      --color-danger-soft: #2c1515;
+      --color-info: #38bdf8;
+      --color-info-soft: #0e2231;
+      --color-chart-line: #8b93ff;
+      --color-chart-grid: #26262c;
+      --color-chart-axis: #a1a1aa;
+      --color-chart-cursor: #3a3a43;
+      --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 2px 8px -2px rgb(0 0 0 / 0.35);
+      --shadow-pop: 0 10px 30px -10px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+    }
+  }
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
@@ -91,10 +174,10 @@
 
 /* Primary actions: a gentle top-to-bottom brand gradient with a coloured lift. */
 @utility btn-primary {
-  background-image: linear-gradient(180deg, #5d55f2, var(--color-primary));
+  background-image: linear-gradient(180deg, #5d55f2, var(--color-brand));
   box-shadow: var(--shadow-primary);
   &:hover {
-    background-image: linear-gradient(180deg, var(--color-primary), var(--color-primary-hover));
+    background-image: linear-gradient(180deg, var(--color-brand), var(--color-brand-hover));
   }
   @media (forced-colors: active) {
     background-image: none;
@@ -102,7 +185,7 @@
 }
 
 @utility bg-brand-gradient {
-  background-image: linear-gradient(135deg, var(--color-primary), var(--color-accent));
+  background-image: linear-gradient(135deg, var(--color-brand), var(--color-accent));
 }
 
 @utility tabular {

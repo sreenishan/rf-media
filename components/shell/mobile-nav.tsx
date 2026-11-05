@@ -65,7 +65,7 @@ export function MobileTabBar({ attention, failed }: { attention: number; failed:
             href="/app/studio"
             aria-label="Create post"
             aria-current={createActive ? "page" : undefined}
-            className="-mt-4 flex size-14 items-center justify-center rounded-2xl bg-primary bg-brand-gradient text-white shadow-[var(--shadow-primary)] ring-4 ring-bg transition-transform active:scale-95"
+            className="-mt-4 flex size-14 items-center justify-center rounded-2xl bg-brand bg-brand-gradient text-white shadow-[var(--shadow-primary)] ring-4 ring-bg transition-transform active:scale-95"
           >
             <Plus className="size-6 stroke-[2.5]" aria-hidden />
           </Link>

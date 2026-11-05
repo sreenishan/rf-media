@@ -8,6 +8,7 @@ import { formatDateTime, cn } from "@/lib/utils";
 import { PageHeader, EmptyState, Table, Th, Td } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
+import { ThemeSwitcher } from "@/components/theme";
 import { WorkspaceForm, ProfileForm, PasswordForm, DeleteWorkspace, DigestToggle } from "./client";
 
 export const metadata = { title: "Settings" };
@@ -112,6 +113,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <CardHeader title="Profile" description={`Signed in as ${ctx.user.email} · ${ROLE_LABELS[ctx.role as Role]?.label}`} />
             <CardBody>
               <ProfileForm name={ctx.user.name} />
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Appearance" description="Saved on this device. System follows your phone or computer's light or dark setting." />
+            <CardBody>
+              <ThemeSwitcher />
             </CardBody>
           </Card>
           <Card>

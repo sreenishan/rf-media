@@ -3,9 +3,10 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { formatNumber } from "@/lib/utils";
 
-const PRIMARY = "#4f46e5";
-const AXIS = "#6b6b73";
-const GRID = "#efefec";
+// Theme variables, so the chart follows light and dark mode.
+const PRIMARY = "var(--color-chart-line)";
+const AXIS = "var(--color-chart-axis)";
+const GRID = "var(--color-chart-grid)";
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** The Recharts part of TrendChart, split out so it loads in a separate chunk. */
@@ -33,7 +34,7 @@ export function TrendArea({
         <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: AXIS, fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
         <YAxis domain={domain} tickFormatter={(v) => formatNumber(v, { compact: true })} tick={{ fill: AXIS, fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
         <RTooltip
-          cursor={{ stroke: "#d4d4cf", strokeWidth: 1 }}
+          cursor={{ stroke: "var(--color-chart-cursor)", strokeWidth: 1 }}
           content={({ active, payload, label }) =>
             active && payload?.length ? (
               <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-[var(--shadow-pop)]">
@@ -46,7 +47,7 @@ export function TrendArea({
             ) : null
           }
         />
-        <Area type="monotone" dataKey={metric} stroke={PRIMARY} strokeWidth={2} fill="url(#trendFill)" activeDot={{ r: 4, stroke: "#fff", strokeWidth: 2 }} />
+        <Area type="monotone" dataKey={metric} stroke={PRIMARY} strokeWidth={2} fill="url(#trendFill)" activeDot={{ r: 4, stroke: "var(--color-surface)", strokeWidth: 2 }} />
       </AreaChart>
     </ResponsiveContainer>
   );
