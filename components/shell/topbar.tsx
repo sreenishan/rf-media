@@ -34,7 +34,7 @@ import { markNotificationsRead, searchWorkspace } from "@/components/shell/actio
 import { signOut } from "@/app/(auth)/actions";
 import { statusMeta } from "@/lib/content";
 import { cn, relativeTime } from "@/lib/utils";
-import { ThemeSwitcher } from "@/components/theme";
+import { ThemeSwitcher, ThemeToggle } from "@/components/theme";
 
 export type NotificationItem = { id: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string };
 
@@ -150,6 +150,7 @@ export function Topbar({
       </Button>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:ml-auto">
+        <ThemeToggle />
         <Notifications items={notifications} unread={unread} />
         <Menu>
           <MenuTrigger className="ml-0.5 rounded-full focus-visible:outline-2" aria-label="Account menu">

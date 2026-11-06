@@ -7,6 +7,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Menu, X } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { ButtonLink } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme";
 import { cn } from "@/lib/utils";
 
 export const MARKETING_NAV = [
@@ -42,6 +43,7 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="ml-auto hidden items-center gap-2 lg:flex">
+          <ThemeToggle />
           <Link href="/sign-in" className="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-fg-2 hover:text-fg">
             Sign in
           </Link>
@@ -50,6 +52,7 @@ export function SiteHeader() {
 
         <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
           <div className="ml-auto flex items-center gap-2 lg:hidden">
+            <ThemeToggle />
             <ButtonLink href="/sign-up">Start free trial</ButtonLink>
             <DialogPrimitive.Trigger
               className="inline-flex size-9 items-center justify-center rounded-lg text-fg-2 hover:bg-hover"

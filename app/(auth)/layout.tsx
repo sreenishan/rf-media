@@ -1,5 +1,6 @@
 import { CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme";
 import { BRAND } from "@/lib/brand";
 
 const points = [
@@ -13,7 +14,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1fr_520px] xl:grid-cols-[1fr_600px]">
       <div className="flex flex-col px-4 py-6 sm:px-8">
-        <Logo />
+        <div className="flex items-center justify-between gap-4">
+          <Logo />
+          <ThemeToggle />
+        </div>
         <main className="flex flex-1 items-start justify-center py-10 sm:items-center">
           <div className="w-full max-w-[380px]">{children}</div>
         </main>

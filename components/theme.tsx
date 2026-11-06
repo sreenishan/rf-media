@@ -75,3 +75,47 @@ export function ThemeSwitcher({ compact, className }: { compact?: boolean; class
     </div>
   );
 }
+
+function effectiveTheme(): "light" | "dark" {
+  const set = document.documentElement.dataset.theme;
+  if (set === "light" || set === "dark") return set;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+/**
+ * One-click switch between light and dark, always visible. It saves an explicit choice; "System"
+ * (follow the device) stays available in the account menu and Settings.
+ */
+export function ThemeToggle({ className }: { className?: string }) {
+  const [theme, setTheme] = React.useState<"light" | "dark" | null>(null);
+  React.useEffect(() => {
+    setTheme(effectiveTheme());
+    // Follow the device while the choice is "System", and other tabs or the menu switcher.
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => setTheme(effectiveTheme());
+    media.addEventListener("change", sync);
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => {
+      media.removeEventListener("change", sync);
+      observer.disconnect();
+    };
+  }, []);
+  const next = theme === "dark" ? "light" : "dark";
+  const label = theme ? `Switch to ${next} theme` : "Switch theme";
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        applyTheme(next);
+        setTheme(next);
+      }}
+      aria-label={label}
+      title={label}
+      className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-fg-2 transition-colors hover:bg-hover hover:text-fg", className)}
+    >
+      {/* Before mount the theme isn't known on the server: show a neutral icon to avoid a mismatch. */}
+      {theme === "dark" ? <Sun className="size-[18px]" aria-hidden /> : theme === "light" ? <Moon className="size-[18px]" aria-hidden /> : <Monitor className="size-[18px] opacity-0" aria-hidden />}
+    </button>
+  );
+}
