@@ -35,11 +35,21 @@ describe("account capabilities", () => {
   });
 
   it("never claims publishing or analytics for platforms without an adapter", () => {
-    for (const platform of ["instagram", "facebook", "youtube"]) {
+    for (const platform of ["facebook", "youtube"]) {
       const c = cap({ platform, accountType: "business", grantedScopes: [] }, true);
       expect(c.publishing!.summary).toBe("Reminder only");
       expect(c.analytics!.summary).toBe("Not yet");
     }
+  });
+
+  it("reports Instagram imports from the granted permissions, and no publishing yet", () => {
+    const full = cap({ platform: "instagram", accountType: "business", grantedScopes: ["instagram_business_basic", "instagram_business_manage_insights"] }, true);
+    expect(full.analytics!.level).toBe("yes");
+    expect(full.history!.level).toBe("yes");
+    expect(full.publishing!.summary).toBe("Reminder only");
+    const basic = cap({ platform: "instagram", accountType: "business", grantedScopes: ["instagram_business_basic"] });
+    expect(basic.analytics!.level).toBe("partial");
+    expect(basic.analytics!.reason).toMatch(/insights permission/);
   });
 
   it("labels demo accounts as simulated and disconnected ones as paused", () => {

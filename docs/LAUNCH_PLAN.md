@@ -77,21 +77,22 @@ Follow **[docs/linkedin-setup.md](linkedin-setup.md)**, which is already written
 5. Request **Community Management API** (Company Pages and their analytics) and **member analytics** when ready; these need LinkedIn's approval.
 6. **I'll check:** connecting a real profile, then publishing a test post. Once it works, set `FEATURE_PUBLISHING_PLATFORMS=linkedin` so scheduled LinkedIn posts publish automatically.
 
-## 4. Meta app for Instagram and Facebook (start on day one)
+## 4. Meta app for Instagram, then Facebook (start on day one)
 
 This has the longest wait, and Meta's review needs a working demo.
 
-**You (about 1 hour):**
-1. Create a **Meta Business portfolio** at business.facebook.com and complete **Business verification** (business documents; takes days).
-2. At **developers.facebook.com → Create app** → type **Business**.
-3. Add products **Facebook Login for Business** and **Instagram (Graph API)**.
-4. Valid OAuth redirect URIs: `https://rf-media-staging.vercel.app/api/oauth/instagram/callback` and `https://rf-media-staging.vercel.app/api/oauth/facebook/callback`.
-5. App settings → Basic: add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and **data deletion instructions** URL (see step 8: we'll add a short section to the privacy page).
-6. Set `META_APP_ID` and `META_APP_SECRET`. While the app is in **Development mode**, add yourself and a test business Instagram account as **app roles / testers**.
+**Instagram (about 20 minutes):** RF Media uses **Instagram Login**, so any public Business or Creator account can connect, with no Facebook Page needed. Follow **[docs/instagram-setup.md](instagram-setup.md)**. In short:
+1. **developers.facebook.com → Create app** → use case **Other** → type **Business**.
+2. Add the **Instagram** product → **API setup with Instagram login** → **Add account** (your Instagram account).
+3. Business login settings → OAuth redirect URI `https://rf-media-staging.vercel.app/api/oauth/instagram/callback`.
+4. Set `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` (the Instagram app ID and secret from that page, not the Meta app ID).
 
-**Me (after that):** build Instagram and Facebook **analytics import** and **publishing**, tested with your tester account.
+**Built:** connecting, plus importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views. **I'll check:** connecting your real account on staging. **Still to build:** Instagram publishing (it needs image storage, step 2) and Facebook Pages (Facebook Login for Business, `META_APP_ID`/`META_APP_SECRET`, redirect `…/api/oauth/facebook/callback`).
 
-**You (then):** submit **App Review** for: `instagram_basic`, `instagram_manage_insights`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `read_insights`, `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
+**Before customers can connect (start early):**
+1. Create a **Meta Business portfolio** at business.facebook.com, complete **Business verification** (business documents; takes days) and connect it to the app.
+2. Add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and the data deletion and deauthorize URLs (to be built).
+3. Submit **App Review** for `instagram_business_basic`, `instagram_business_manage_insights` and, once publishing is built, `instagram_business_content_publish`; Facebook Pages later needs `pages_show_list`, `pages_read_engagement`, `read_insights` and `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
 
 ## 5. Google Cloud for YouTube (start on day one)
 

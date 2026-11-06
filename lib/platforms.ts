@@ -32,7 +32,7 @@ export type PlatformMeta = {
   /** Formats the official API can publish directly (once the integration is verified). */
   apiPublishFormats: Format[];
   media: { maxImageMB: number; maxVideoMB: number; aspectRatios: string[]; videoMaxSeconds: number };
-  oauthProvider: "meta" | "linkedin" | "google" | null;
+  oauthProvider: "meta" | "instagram" | "linkedin" | "google" | null;
   scopes: { scope: string; reason: string }[];
   analyticsNotes: string;
   publishingNotes: string;
@@ -51,14 +51,14 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     formats: ["post", "carousel", "reel", "story"],
     apiPublishFormats: ["post", "carousel", "reel"],
     media: { maxImageMB: 8, maxVideoMB: 300, aspectRatios: ["1:1", "4:5", "1.91:1", "9:16"], videoMaxSeconds: 900 },
-    oauthProvider: "meta",
+    // Business Login for Instagram: works for any professional account, no Facebook Page needed.
+    oauthProvider: "instagram",
     scopes: [
-      { scope: "instagram_basic", reason: "Read your profile and media list" },
-      { scope: "instagram_manage_insights", reason: "Read reach, impressions and engagement" },
-      { scope: "instagram_content_publish", reason: "Publish posts you schedule and approve" },
-      { scope: "pages_show_list", reason: "Find the Facebook Page linked to your professional account" },
+      { scope: "instagram_business_basic", reason: "Read your profile and posts" },
+      { scope: "instagram_business_manage_insights", reason: "Read reach, views and engagement" },
+      { scope: "instagram_business_content_publish", reason: "Publish posts you schedule and approve" },
     ],
-    analyticsNotes: "Requires an Instagram professional (business or creator) account linked to a Facebook Page.",
+    analyticsNotes: "Requires an Instagram professional (business or creator) account. A Facebook Page isn't needed.",
     publishingNotes: "Stories are not published via API here; they use the reminder workflow.",
     docsUrl: "https://developers.facebook.com/docs/instagram-platform",
   },

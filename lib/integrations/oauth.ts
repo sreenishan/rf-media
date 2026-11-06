@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import { getPlatform, type PlatformId } from "@/lib/platforms";
 import { parseProducts, scopesForProducts } from "@/lib/integrations/linkedin-parse";
 import { discoverAccounts } from "@/lib/integrations/linkedin";
+import { exchangeInstagramCode, fetchInstagramProfile, refreshInstagramToken } from "@/lib/integrations/instagram";
 
 /**
  * Official OAuth 2.0 integrations. Each provider stays disabled until its client credentials
@@ -28,6 +29,16 @@ function providerFor(platform: PlatformId): ProviderConfig | null {
         tokenUrl: `https://graph.facebook.com/${META_VERSION}/oauth/access_token`,
         clientId: env.META_APP_ID,
         clientSecret: env.META_APP_SECRET,
+        scopeSeparator: ",",
+      };
+    case "instagram":
+      // Business Login for Instagram. Uses the Instagram app ID and secret from the Meta App Dashboard
+      // (Instagram > API setup with Instagram login), which differ from the Meta app's own ID.
+      return {
+        authorizeUrl: "https://www.instagram.com/oauth/authorize",
+        tokenUrl: "https://api.instagram.com/oauth/access_token",
+        clientId: env.INSTAGRAM_APP_ID,
+        clientSecret: env.INSTAGRAM_APP_SECRET,
         scopeSeparator: ",",
       };
     case "linkedin":
@@ -102,6 +113,7 @@ export type TokenSet = { accessToken: string; refreshToken?: string; expiresAt?:
 export async function exchangeCode(platform: PlatformId, code: string): Promise<TokenSet> {
   const p = providerFor(platform);
   if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
+  if (platform === "instagram") return exchangeInstagramCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret });
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
@@ -123,6 +135,8 @@ export async function exchangeCode(platform: PlatformId, code: string): Promise<
 export async function refreshToken(platform: PlatformId, refresh: string): Promise<TokenSet> {
   const p = providerFor(platform);
   if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
+  // Instagram renews the long-lived access token itself; there's no separate refresh token.
+  if (platform === "instagram") return { ...(await refreshInstagramToken(refresh)), scopes: [] };
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: p.clientId, client_secret: p.clientSecret });
   const res = await fetch(p.tokenUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
   if (!res.ok) throw new Error(`Token refresh failed (${res.status})`);
@@ -148,23 +162,12 @@ export async function fetchProfile(platform: PlatformId, accessToken: string, gr
     const j = (await res.json()) as { items?: { id: string; snippet: { title: string; customUrl?: string; thumbnails?: { default?: { url?: string } } } }[] };
     return (j.items ?? []).map((c) => ({ platformAccountId: c.id, username: c.snippet.customUrl ?? c.id, displayName: c.snippet.title, accountType: "channel", imageUrl: c.snippet.thumbnails?.default?.url ?? null }));
   }
-  if (platform === "facebook" || platform === "instagram") {
-    const fields = platform === "instagram" ? "name,instagram_business_account{id,username,name,profile_picture_url}" : "name,id,picture{url}";
-    const res = await fetch(`https://graph.facebook.com/${META_VERSION}/me/accounts?fields=${fields}`, { headers: auth });
+  if (platform === "instagram") return fetchInstagramProfile(accessToken);
+  if (platform === "facebook") {
+    const res = await fetch(`https://graph.facebook.com/${META_VERSION}/me/accounts?fields=name,id,picture{url}`, { headers: auth });
     if (!res.ok) throw new Error(`Meta pages request failed (${res.status})`);
-    const j = (await res.json()) as {
-      data?: { id: string; name: string; picture?: { data?: { url?: string } }; instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string } }[];
-    };
-    if (platform === "facebook") return (j.data ?? []).map((pg) => ({ platformAccountId: pg.id, username: pg.name, displayName: pg.name, accountType: "page", imageUrl: pg.picture?.data?.url ?? null }));
-    return (j.data ?? [])
-      .filter((pg) => pg.instagram_business_account)
-      .map((pg) => ({
-        platformAccountId: pg.instagram_business_account!.id,
-        username: pg.instagram_business_account!.username,
-        displayName: pg.instagram_business_account!.name ?? pg.instagram_business_account!.username,
-        accountType: "business",
-        imageUrl: pg.instagram_business_account!.profile_picture_url ?? null,
-      }));
+    const j = (await res.json()) as { data?: { id: string; name: string; picture?: { data?: { url?: string } } }[] };
+    return (j.data ?? []).map((pg) => ({ platformAccountId: pg.id, username: pg.name, displayName: pg.name, accountType: "page", imageUrl: pg.picture?.data?.url ?? null }));
   }
   throw new Error("Unsupported platform");
 }

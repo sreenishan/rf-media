@@ -9,6 +9,7 @@ import { notify } from "@/lib/activity";
 import { getPlatform } from "@/lib/platforms";
 import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/tokens";
 import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin";
+import { InstagramError, syncInstagramAccount } from "@/lib/integrations/instagram";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
 import { findPlaceholder } from "@/lib/ai/review";
@@ -206,6 +207,24 @@ async function handleSync(socialAccountId: string): Promise<string> {
       if (err instanceof LinkedInError && !err.retryable) {
         await db.socialAccount.update({ where: { id: account.id }, data: { lastError: err.message } });
         throw new PublishError(err.message, false);
+      }
+      throw err;
+    }
+  }
+
+  if (account.platform === "instagram") {
+    try {
+      const r = await syncInstagramAccount(account, token);
+      await db.socialAccount.update({ where: { id: account.id }, data: { lastSyncAt: new Date(), lastError: r.note } });
+      return `synced ${r.posts} posts, ${r.days} days`;
+    } catch (err) {
+      if (err instanceof InstagramError && err.kind === "auth") {
+        await markExpired(account, "Instagram no longer accepts this connection. Reconnect to resume syncing.");
+        return "expired";
+      }
+      if (err instanceof InstagramError) {
+        if (!err.retryable) await db.socialAccount.update({ where: { id: account.id }, data: { lastError: err.message } });
+        throw new PublishError(err.message, err.retryable, `instagram_${err.kind}`, err.retryAfterMs);
       }
       throw err;
     }

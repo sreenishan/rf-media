@@ -29,6 +29,10 @@ const schema = z.object({
   EMAIL_FROM: z.string().default("RF Media <no-reply@example.com>"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
+  /** From the Meta App Dashboard: Instagram > API setup with Instagram login (not the Meta app ID). */
+  INSTAGRAM_APP_ID: z.string().optional(),
+  INSTAGRAM_APP_SECRET: z.string().optional(),
+  INSTAGRAM_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v27.0"),
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   /** LinkedIn developer products approved for the app: share (self-serve), member_analytics, community. */

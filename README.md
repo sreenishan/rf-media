@@ -57,7 +57,8 @@ In local development, emails (verification, password reset, invitations) are wri
 | `APP_URL` | links in emails, OAuth redirects | |
 | `ANTHROPIC_API_KEY`, `XAI_API_KEY` or `GROQ_API_KEY` | AI content generation | Anthropic (`AI_MODEL`, default `claude-opus-5-5`), xAI Grok (`XAI_MODEL`, default `grok-4.7`) or Groq (`GROQ_MODEL`, default `openai/gpt-oss-120b`). Used in that order when several are set; `AI_PROVIDER` overrides. Without either, the studio uses a clearly labelled offline template generator |
 | `RESEND_API_KEY`, `EMAIL_FROM` | real email delivery | otherwise dev outbox |
-| `META_APP_ID/SECRET` | Instagram & Facebook Pages | Meta app review required for `instagram_content_publish`, `pages_manage_posts`, insights scopes |
+| `INSTAGRAM_APP_ID/SECRET`, `INSTAGRAM_API_VERSION` | Instagram | Instagram Login: any professional account, no Facebook Page needed. See [docs/instagram-setup.md](docs/instagram-setup.md). Meta App Review is needed before customers' accounts can connect |
+| `META_APP_ID/SECRET` | Facebook Pages | Meta app review required for `pages_manage_posts` and insights scopes |
 | `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |
 | `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
 | `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin`. Others use the reminder workflow. |

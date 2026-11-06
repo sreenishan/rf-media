@@ -9,6 +9,10 @@ import { refreshToken } from "@/lib/integrations/oauth";
 export class TokenError extends Error {}
 
 const WARN_BEFORE_MS = 7 * 86400_000;
+/** Platforms whose long-lived access token renews itself (Instagram: another 60 days per renewal). */
+const SELF_RENEWING = new Set(["instagram"]);
+/** Renew once under 50 days are left: the token is then at least 10 days old (Instagram needs 24 hours). */
+const RENEW_WITHIN_MS = 50 * 86400_000;
 
 /**
  * Returns a usable access token, refreshing it when the provider issued a refresh token.
@@ -40,6 +44,21 @@ export async function ensureAccessToken(account: SocialAccount): Promise<string>
     }
     await markExpired(account, `Access to ${name} expired. Reconnect to keep publishing and syncing.`);
     throw new TokenError(`Access to ${name} expired. Reconnect the account.`);
+  }
+
+  // Daily syncs pass through here, so a self-renewing token is renewed long before it can lapse.
+  if (SELF_RENEWING.has(account.platform) && expiresAt - now < RENEW_WITHIN_MS) {
+    try {
+      const t = await refreshToken(account.platform as PlatformId, decryptSecret(account.encryptedAccessToken));
+      await db.socialAccount.update({
+        where: { id: account.id },
+        data: { encryptedAccessToken: encryptSecret(t.accessToken), tokenExpiresAt: t.expiresAt ?? account.tokenExpiresAt },
+      });
+      return t.accessToken;
+    } catch (err) {
+      // Keep using the current token while it lasts; the warning below covers renewals that keep failing.
+      console.warn("[tokens] renewal failed", account.platform, err instanceof Error ? err.message : "unknown error");
+    }
   }
 
   // No refresh token (LinkedIn's default for self-serve apps): warn a week ahead, once.

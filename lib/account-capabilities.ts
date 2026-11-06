@@ -4,12 +4,13 @@
  * adapters exist. Never claims a capability the code doesn't have.
  */
 import { capabilitiesFromScopes } from "@/lib/integrations/linkedin-parse";
+import { IG_INSIGHTS_SCOPE } from "@/lib/integrations/instagram-parse";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 
 /** Platforms whose publishing adapter is built (others always get reminders). */
 export const PUBLISH_ADAPTERS = new Set(["linkedin"]);
 /** Platforms whose analytics import is built. */
-export const ANALYTICS_ADAPTERS = new Set(["linkedin"]);
+export const ANALYTICS_ADAPTERS = new Set(["linkedin", "instagram"]);
 
 export type CapabilityLevel = "yes" | "partial" | "no" | "simulated";
 export type Capability = { key: "publishing" | "analytics" | "history"; label: string; level: CapabilityLevel; summary: string; reason: string };
@@ -71,6 +72,10 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
   let analytics: Capability;
   if (!ANALYTICS_ADAPTERS.has(a.platform)) {
     analytics = { key: "analytics", label: "Analytics", level: "no", summary: "Not yet", reason: `Importing ${p.name} analytics isn't built yet (it needs ${p.name}'s app review). Only posts published through RF Media are tracked.` };
+  } else if (a.platform === "instagram") {
+    analytics = a.grantedScopes.includes(IG_INSIGHTS_SCOPE)
+      ? { key: "analytics", label: "Analytics", level: "yes", summary: "Imported daily", reason: "Daily reach, views and follower count, plus each post's reach, views, likes, comments, saves and shares, are imported every day." }
+      : { key: "analytics", label: "Analytics", level: "partial", summary: "Posts only", reason: "Posts are imported with their like and comment counts. Reach and views need the insights permission: reconnect and allow it." };
   } else if (org) {
     analytics = li?.organizations
       ? { key: "analytics", label: "Analytics", level: "yes", summary: "Imported daily", reason: "Daily page stats, follower history and per-post stats are imported every day." }
@@ -83,7 +88,9 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
 
   // Past posts
   let history: Capability;
-  if (a.platform !== "linkedin") {
+  if (a.platform === "instagram") {
+    history = { key: "history", label: "Past posts", level: "yes", summary: "Imported", reason: "Posts and reels from the last 180 days are imported with their results. Stories aren't: Instagram keeps their stats for only 24 hours." };
+  } else if (a.platform !== "linkedin") {
     history = { key: "history", label: "Past posts", level: "no", summary: "Not yet", reason: `Importing past ${p.name} posts isn't built yet.` };
   } else if (org) {
     history = li?.readOrgPosts

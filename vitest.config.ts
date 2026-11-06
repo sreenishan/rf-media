@@ -16,6 +16,8 @@ export default defineConfig({
       FEATURE_PUBLISHING_PLATFORMS: "linkedin",
       LINKEDIN_CLIENT_ID: "test-client",
       LINKEDIN_CLIENT_SECRET: "test-secret",
+      INSTAGRAM_APP_ID: "ig-test-app",
+      INSTAGRAM_APP_SECRET: "ig-test-secret",
     },
   },
   resolve: {
