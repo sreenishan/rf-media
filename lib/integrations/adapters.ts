@@ -7,6 +7,7 @@ import { getPlatform, type PlatformId } from "@/lib/platforms";
 import { integrationStatus } from "@/lib/integrations/oauth";
 import { ensureAccessToken } from "@/lib/integrations/tokens";
 import { LinkedInError, publishToLinkedIn } from "@/lib/integrations/linkedin";
+import { capabilitiesFromScopes } from "@/lib/integrations/linkedin-parse";
 
 export class PublishError extends Error {
   constructor(message: string, public retryable: boolean, public code = "publish_failed") {
@@ -19,12 +20,19 @@ export type PublishOutcome =
   | { kind: "reminder"; reason: string };
 
 /** How a given account+format will be published. Shown in the UI before scheduling. */
-export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" | "connectionStatus">, format: string) {
+export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" | "connectionStatus" | "grantedScopes" | "accountType">, format: string) {
   const meta = getPlatform(account.platform);
   if (account.connectionStatus !== "connected") return { mode: "blocked" as const, reason: "Account needs to be reconnected before publishing." };
   if (account.isDemo) return { mode: "simulated" as const, reason: "Demo account: publishing is simulated and nothing is sent to a platform." };
   const status = integrationStatus(meta.id);
   if (!status.publishingVerified) return { mode: "reminder" as const, reason: `Direct publishing to ${meta.name} isn't enabled in this environment yet. You'll get a reminder with the content ready to post.` };
+  // Posting needs the platform permission; without it the API call would fail, so remind instead.
+  if (meta.id === "linkedin") {
+    const caps = capabilitiesFromScopes(stringList(account.grantedScopes));
+    if (!(account.accountType === "organization" ? caps.publishOrg : caps.publishMember)) {
+      return { mode: "reminder" as const, reason: "The LinkedIn posting permission wasn't granted for this account. Reconnect and allow posting to publish directly. You'll get a reminder instead." };
+    }
+  }
   if (!meta.apiPublishFormats.includes(format as never)) return { mode: "reminder" as const, reason: `${meta.name} ${format} posts can't be published via the API. You'll get a reminder instead.` };
   return { mode: "direct" as const, reason: `Published to ${meta.name} through the official API.` };
 }

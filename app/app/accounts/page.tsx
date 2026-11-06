@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Plug, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleMinus, FlaskConical, Plug, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { demoAllowed } from "@/lib/env";
@@ -9,9 +9,12 @@ import { stringList } from "@/lib/json";
 import { PageHeader, EmptyState, Notice } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { DemoBadge, PlatformIcon } from "@/components/domain";
+import { DemoBadge } from "@/components/domain";
 import { relativeTime } from "@/lib/utils";
 import { AccountActions, ConnectPlatform } from "./client";
+import { AccountAvatar } from "@/components/account-avatar";
+import { accountCapabilities, tokenWarning, type CapabilityLevel } from "@/lib/account-capabilities";
+import type { PlatformId } from "@/lib/platforms";
 
 export const metadata = { title: "Social accounts" };
 
@@ -87,10 +90,13 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
               const meta = getPlatform(a.platform);
               const status = STATUS[a.connectionStatus] ?? STATUS.error!;
               const scopes = stringList(a.grantedScopes);
+              const capInput = { platform: a.platform, accountType: a.accountType, isDemo: a.isDemo, connectionStatus: a.connectionStatus, grantedScopes: scopes, tokenExpiresAt: a.tokenExpiresAt, hasRefreshToken: !!a.encryptedRefreshToken };
+              const caps = a.connectionStatus === "disconnected" ? [] : accountCapabilities(capInput, { publishingVerified: integrationStatus(a.platform as PlatformId).publishingVerified });
+              const expiry = tokenWarning(capInput);
               return (
                 <li key={a.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <PlatformIcon platform={a.platform} size="lg" />
+                    <AccountAvatar platform={a.platform} imageUrl={a.profileImageUrl} name={a.displayName} />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="truncate text-sm font-medium text-fg">{a.displayName}</p>
@@ -108,6 +114,23 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                       </p>
                       {a.lastError && a.connectionStatus !== "disconnected" && (
                         <p className={`mt-1 text-xs ${a.connectionStatus === "connected" ? "text-muted" : "text-warning"}`}>{a.lastError}</p>
+                      )}
+                      {expiry && (
+                        <p className="mt-1 flex items-center gap-1.5 text-xs text-warning">
+                          <AlertTriangle className="size-3.5" /> {expiry}
+                        </p>
+                      )}
+                      {caps.length > 0 && (
+                        <ul className="mt-2.5 grid gap-1.5 sm:grid-cols-3" aria-label={`What works with ${a.displayName}`}>
+                          {caps.map((c) => (
+                            <li key={c.key} className="rounded-lg border border-border px-2.5 py-2">
+                              <p className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                                <LevelIcon level={c.level} /> {c.label}: {c.summary}
+                              </p>
+                              <p className="mt-0.5 text-[11px] leading-snug text-muted">{c.reason}</p>
+                            </li>
+                          ))}
+                        </ul>
                       )}
                     </div>
                   </div>
@@ -157,4 +180,11 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       )}
     </>
   );
+}
+
+function LevelIcon({ level }: { level: CapabilityLevel }) {
+  if (level === "yes") return <CheckCircle2 className="size-3.5 text-success" aria-hidden />;
+  if (level === "partial") return <CheckCircle2 className="size-3.5 text-info" aria-hidden />;
+  if (level === "simulated") return <FlaskConical className="size-3.5 text-warning" aria-hidden />;
+  return level === "no" ? <CircleMinus className="size-3.5 text-faint" aria-hidden /> : <CircleDashed className="size-3.5 text-faint" aria-hidden />;
 }

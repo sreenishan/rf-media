@@ -59,7 +59,7 @@ export async function liRequest<T>(token: string, path: string, init: Init = {})
 
 // ------------------------------------------------------------------ account discovery
 
-export type DiscoveredAccount = { platformAccountId: string; username: string; displayName: string; accountType: "member" | "organization" };
+export type DiscoveredAccount = { platformAccountId: string; username: string; displayName: string; accountType: "member" | "organization"; imageUrl?: string | null };
 
 export async function discoverAccounts(token: string, scopes: string[]): Promise<DiscoveredAccount[]> {
   const caps = capabilitiesFromScopes(scopes);
@@ -67,8 +67,8 @@ export async function discoverAccounts(token: string, scopes: string[]): Promise
   // OpenID userinfo lives on the unversioned v2 endpoint.
   const res = await fetch(`${API}/v2/userinfo`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new LinkedInError(`LinkedIn profile request failed (${res.status})`, classifyStatus(res.status), res.status);
-  const me = (await res.json()) as { sub: string; name?: string; email?: string };
-  out.push({ platformAccountId: me.sub, username: me.email ?? me.sub, displayName: me.name ?? "LinkedIn member", accountType: "member" });
+  const me = (await res.json()) as { sub: string; name?: string; email?: string; picture?: string };
+  out.push({ platformAccountId: me.sub, username: me.email ?? me.sub, displayName: me.name ?? "LinkedIn member", accountType: "member", imageUrl: me.picture ?? null });
 
   if (caps.organizations) {
     const acls = await liRequest<{ elements?: { organization?: string; organizationTarget?: string }[] }>(

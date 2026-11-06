@@ -1,3 +1,4 @@
+import { safeProfileImage } from "@/lib/profile-image";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
@@ -50,6 +51,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       const data = {
         username: p.username,
         displayName: p.displayName,
+        profileImageUrl: safeProfileImage(p.imageUrl, platform),
         accountType: p.accountType,
         connectionStatus: "connected",
         isDemo: false,

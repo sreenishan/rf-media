@@ -155,5 +155,9 @@ describe("auto-continue", () => {
 
     // Running again doesn't create another one (the new plan isn't due for a week).
     expect((await runAutoContinue({ limit: 5 })).plansContinued).toBe(0);
+
+    // Leave no queued drafting jobs behind for other test files that run the drafting queue.
+    const ids = (await db.contentItem.findMany({ where: { contentPlanId: nextPlan.id }, select: { id: true } })).map((i) => `plan-draft:${i.id}`);
+    await db.job.deleteMany({ where: { idempotencyKey: { in: ids } } });
   });
 });

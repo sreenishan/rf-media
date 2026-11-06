@@ -135,7 +135,7 @@ export async function refreshToken(platform: PlatformId, refresh: string): Promi
   };
 }
 
-export type ExternalProfile = { platformAccountId: string; username: string; displayName: string; accountType: string };
+export type ExternalProfile = { platformAccountId: string; username: string; displayName: string; accountType: string; imageUrl?: string | null };
 
 /** Identify the connected account. Only identifiers are stored — never passwords. */
 export async function fetchProfile(platform: PlatformId, accessToken: string, grantedScopes: string[] = []): Promise<ExternalProfile[]> {
@@ -145,15 +145,17 @@ export async function fetchProfile(platform: PlatformId, accessToken: string, gr
   if (platform === "youtube") {
     const res = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: auth });
     if (!res.ok) throw new Error(`YouTube channel request failed (${res.status})`);
-    const j = (await res.json()) as { items?: { id: string; snippet: { title: string; customUrl?: string } }[] };
-    return (j.items ?? []).map((c) => ({ platformAccountId: c.id, username: c.snippet.customUrl ?? c.id, displayName: c.snippet.title, accountType: "channel" }));
+    const j = (await res.json()) as { items?: { id: string; snippet: { title: string; customUrl?: string; thumbnails?: { default?: { url?: string } } } }[] };
+    return (j.items ?? []).map((c) => ({ platformAccountId: c.id, username: c.snippet.customUrl ?? c.id, displayName: c.snippet.title, accountType: "channel", imageUrl: c.snippet.thumbnails?.default?.url ?? null }));
   }
   if (platform === "facebook" || platform === "instagram") {
-    const fields = platform === "instagram" ? "name,instagram_business_account{id,username,name}" : "name,id";
+    const fields = platform === "instagram" ? "name,instagram_business_account{id,username,name,profile_picture_url}" : "name,id,picture{url}";
     const res = await fetch(`https://graph.facebook.com/${META_VERSION}/me/accounts?fields=${fields}`, { headers: auth });
     if (!res.ok) throw new Error(`Meta pages request failed (${res.status})`);
-    const j = (await res.json()) as { data?: { id: string; name: string; instagram_business_account?: { id: string; username: string; name?: string } }[] };
-    if (platform === "facebook") return (j.data ?? []).map((pg) => ({ platformAccountId: pg.id, username: pg.name, displayName: pg.name, accountType: "page" }));
+    const j = (await res.json()) as {
+      data?: { id: string; name: string; picture?: { data?: { url?: string } }; instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string } }[];
+    };
+    if (platform === "facebook") return (j.data ?? []).map((pg) => ({ platformAccountId: pg.id, username: pg.name, displayName: pg.name, accountType: "page", imageUrl: pg.picture?.data?.url ?? null }));
     return (j.data ?? [])
       .filter((pg) => pg.instagram_business_account)
       .map((pg) => ({
@@ -161,6 +163,7 @@ export async function fetchProfile(platform: PlatformId, accessToken: string, gr
         username: pg.instagram_business_account!.username,
         displayName: pg.instagram_business_account!.name ?? pg.instagram_business_account!.username,
         accountType: "business",
+        imageUrl: pg.instagram_business_account!.profile_picture_url ?? null,
       }));
   }
   throw new Error("Unsupported platform");
