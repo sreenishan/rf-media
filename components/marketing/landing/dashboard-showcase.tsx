@@ -123,7 +123,7 @@ export function DashboardShowcase() {
                   {/* Sidebar */}
                   <div className="hidden flex-col gap-0.5 border-r border-[var(--mk-line)] bg-surface/60 p-3 md:flex">
                     <div className="mb-3 flex items-center gap-2 px-1.5">
-                      <LogoMark className="size-6 rounded-md [&_svg]:size-3.5" />
+                      <LogoMark className="size-6" />
                       <span className="text-[13px] font-semibold text-fg">RF Media</span>
                     </div>
                     {NAV.map((n, i) => (

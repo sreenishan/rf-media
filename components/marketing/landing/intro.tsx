@@ -15,7 +15,7 @@ export function Intro() {
       <div className="mk-intro" aria-hidden>
         <div className="flex items-center gap-3.5">
           <span className="mk-intro-mark">
-            <LogoMark className="size-12 rounded-2xl shadow-[0_0_60px_-6px_rgb(124_58_237/0.7)] [&_svg]:size-7" />
+            <LogoMark className="size-12 shadow-[0_0_60px_-6px_rgb(254_74_73/0.6)]" />
           </span>
           <span className="mk-intro-word text-[28px] font-semibold tracking-[-0.03em] text-fg">{BRAND.name}</span>
         </div>

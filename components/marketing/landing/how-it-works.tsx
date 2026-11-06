@@ -11,7 +11,7 @@ function ConnectScene() {
   return (
     <div className={scene} aria-hidden>
       <div className="flex items-center justify-center gap-3">
-        <LogoMark className="size-8 rounded-lg [&_svg]:size-4" />
+        <LogoMark className="size-8" />
         <span className="flex gap-1">
           {[0, 1, 2].map((i) => (
             <span key={i} className="mk-twinkle size-1 rounded-full bg-[var(--mk-accent)]" style={{ "--dur": "1.4s", "--d": `${i * 0.2}s` } as React.CSSProperties} />

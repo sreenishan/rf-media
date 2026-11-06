@@ -109,7 +109,7 @@ export function Integrations() {
             <span className="mk-pulse absolute inset-0 rounded-[22px] bg-[var(--mk-glow-violet)]" />
             <span className="mk-pulse absolute inset-0 rounded-[22px] bg-[var(--mk-glow-violet)]" style={d(1300)} />
             <div className="mk-stagger relative flex size-20 items-center justify-center rounded-[22px] border border-[var(--mk-glass-border)] bg-[var(--mk-panel)] shadow-[0_0_60px_-10px_rgb(124_58_237/0.6)] backdrop-blur sm:size-24" style={d(100)}>
-              <LogoMark className="size-11 rounded-xl sm:size-14 [&_svg]:size-6 sm:[&_svg]:size-7" />
+              <LogoMark className="size-11 sm:size-14" />
             </div>
           </div>
 

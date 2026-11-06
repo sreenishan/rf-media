@@ -1,13 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f46e5"/>
-      <stop offset="1" stop-color="#7c3aed"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="url(#g)"/>
-  <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M14 44 28.5 29.5 37 38l15-15"/>
-    <path d="M40 23h12v12"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <rect width="192" height="192" fill="#FE4A49"/>
+  <rect x="9.6" y="30.5" width="170.5" height="16.6" fill="#6D6D6D"/>
+  <path fill="#FFF" fill-rule="evenodd" d="M9.7 162.8V62.3H61.9A28.8 30 0 0 1 90.7 92.3A28.8 28.7 0 0 1 73.1 118.7L91.6 162.8H65.8L50.3 123.2H33.3V162.8ZM33.3 80.2H53.8A12.6 12.8 0 0 1 53.8 105.8H33.3Z"/>
+  <path fill="#FFF" d="M108.9 62.3H180.1V82H133.1V104.6H170.4V123.3H133.1V162.8H108.9Z"/>
 </svg>
