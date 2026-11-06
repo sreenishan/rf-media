@@ -2,6 +2,8 @@
 
 _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social Media Account Analysis & Automated Posting". Phase 1 = repository analysis; no code was changed for it._
 
+> **Update, 6 November 2026:** Phase A (A1–A6) is built, tested and live on staging. The tables below show the current status; section 3 lists what was built and where. What remains needs your developer apps (Phase B) or a decision (section 4).
+
 ## 1. What the repository already has
 
 **Stack:** Next.js 15 (App Router, server actions), Prisma (SQLite locally, Postgres on Neon for staging/production), custom session auth with workspaces and 6 roles, Vercel hosting, AI through Anthropic / xAI / Groq (staging: Groq). PRD: `AI_Social_Media_Growth_App_PRD.md`; earlier roadmap: `docs/IMPROVEMENT_ROADMAP.md`; launch steps: `docs/LAUNCH_PLAN.md`.
@@ -20,9 +22,9 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Instagram, Facebook Pages, LinkedIn profiles/pages, YouTube | 🟡⛔ | OAuth flows built; **needs your developer apps** (see LAUNCH_PLAN steps 3–5) |
 | X (Twitter) | ❌ | Shown as "Planned". Posting via the X API needs a **paid tier** (Basic, about US$200/month); your decision |
 | Name, platform, status, permissions shown; disconnect / reconnect | ✅ | Social accounts page |
-| **Profile image** | ❌ | Not stored yet; small addition |
-| Expired / revoked tokens | ✅ | Refresh where offered, mark expired, notify team, reconnect flow |
-| Publishing capability per account | 🟡 | Logic exists (`publishRoute`: direct / reminder / simulated); not shown clearly per account |
+| Profile image | ✅ | Stored on connect for LinkedIn, Instagram, Facebook and YouTube (platform image hosts only), shown on Social accounts; falls back to the platform icon (A4) |
+| Expired / revoked tokens | ✅ | Refresh where offered, mark expired, notify team, reconnect flow; warning 14 days before access lapses (A4) |
+| Publishing capability per account | ✅ | Each account shows publishing, analytics and past-post import with the reason, from the real code paths and granted permissions (A4) |
 | No fake connections | ✅ | Real platforms show "Not configured"; demo accounts are labelled and disabled in production |
 
 ### Account analysis (brief §3)
@@ -32,15 +34,15 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Historical posts with format, caption, hashtags, time, metrics, engagement rate | 🟡⛔ | Stored per post (`PlatformPost`). **Real import only for LinkedIn**; Instagram/Facebook/YouTube import not built (needs apps) |
 | Top/low posts, formats, topics, frequency, best times, gaps, repeated content | 🟡 | Audit, analytics, best-time, hashtags, Growth Advisor cover most; "repeated content" and per-post tone/CTA/quality classification missing |
 | Measured data vs estimates vs AI recommendations kept apart | ✅ | Confidence levels, sample sizes, "not proof of cause" throughout |
-| **AI-written account report** (brand identity, audience, recommended frequency, formats, hashtags, themes, schedule) | ❌ | Audit is rule-based; no AI narrative report yet |
+| AI-written account report (brand identity, audience, recommended frequency, formats, hashtags, themes, schedule) | ✅ | "Analyse with AI" on Account audit; built only from the account's measured facts, statements with numbers not in the data are dropped, recommendations labelled as AI (A2) |
 | Saved reports | ✅ | `AuditReport`, `Report` tables |
 
 ### Strategy and multi-day generation (brief §4–5)
 
 | Requirement | Status | Notes |
 |---|---|---|
-| Strategy from pillars, goals, results, best times | 🟡 | "Plan a week" proposes **titles only**, added as Ideas |
-| **Generate 7 / 15 / 30 days of complete posts** (caption, hashtags, CTA, platform format, date and time) | ❌ | **Biggest gap.** Single-post generation, repurposing and recurring posts exist; no multi-day generator |
+| Strategy from pillars, goals, results, best times | ✅ | Content plans rotate your pillars or post types and use your best-time windows (A1) |
+| Generate 7 / 15 / 30 days of complete posts (caption, hashtags, CTA, platform format, date and time) | ✅ | Content plans: distinct AI topics, full drafts written in the background, progress, retry, bulk send-for-approval / schedule (A1) |
 | Platform-specific content, no invented facts, brand voice | ✅ | Prompt rules, claim checks, voice examples, per-platform limits |
 | Regenerate one post without the rest | ✅ | Per-field and whole-draft regenerate in the studio |
 | Image / video generation | ❌⛔ | Needs file storage (R2) and an image model (Groq has none; e.g. OpenAI or Google Imagen key) |
@@ -52,9 +54,9 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Month / week / list views, drag to reschedule, preview, edit, duplicate, delete, publish now | ✅ | |
 | Statuses: Draft, Pending approval, Approved, Scheduled, Publishing, Published, Failed, Cancelled | ✅ | Plus Idea. **"Generated"** would be shown as an AI-assisted draft (no new status needed) |
 | Approve / reject with reasons | ✅ | Approvals page, optional per workspace |
-| **Automation settings**: approval mode (default) vs fully automatic with explicit consent and warning | ❌ | Only the "require approval" switch exists |
-| Pause / resume automation, **stop all scheduled publishing** | ❌ | |
-| Auto-generate the next period on a schedule | ❌ | |
+| Automation settings: approval mode (default) vs fully automatic with explicit consent and warning | ✅ | Automation page; fully automatic needs a consent checkbox, an owner/admin and a verified email, and is recorded in the audit log (A3) |
+| Pause / resume automation, stop all scheduled publishing | ✅ | Posts due during a pause go back to Approved on resume instead of publishing late (A3) |
+| Auto-generate the next period on a schedule | ✅ | Plans can continue automatically 3 days before they end; approval mode sends drafts for approval, automatic mode schedules only drafts that pass every check (A3) |
 
 ### Publishing (brief §7)
 
@@ -63,7 +65,8 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Server-side scheduler, works with the browser closed | ✅ | Verified on staging with cron-job.org |
 | Timezone-aware, retries + backoff, idempotency, duplicate prevention, dead-letter, manual retry, logs | ✅ | |
 | Token expiry handling | ✅ | |
-| **Rate-limit handling (Retry-After)** | 🟡 | Retried with backoff; platform `Retry-After` not read yet |
+| Rate-limit handling (Retry-After) | ✅ | LinkedIn `Retry-After` sets the minimum wait (capped at 6 hours) (A5) |
+| Never publish unfilled AI placeholders | ✅ | Blocked at scheduling and again at publish time (A1, A5) |
 | Direct publishing: **LinkedIn** | ✅⛔ | Built (text, single and multi-image, profiles and pages); needs your LinkedIn app to enable live |
 | Direct publishing: Instagram, Facebook, YouTube, X | ❌⛔ | Not built; reminder workflow until then |
 
@@ -72,18 +75,33 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Requirement | Status | Notes |
 |---|---|---|
 | Dashboard, publishing queue and history, failures, approvals, upcoming | ✅ | |
-| **Publishing activity log** with actual time, retries, error, URL per attempt | 🟡 | Data exists (`PublishAttempt`); no dedicated log view |
+| Publishing activity log with actual time, retries, error, URL per attempt | ✅ | Publishing page log: ran at, scheduled for (late runs flagged), result, error, next retry, link, retry button (A5) |
 | Post performance pulled back from platforms | 🟡⛔ | LinkedIn only |
 | Tenant isolation, roles, audit log, encrypted credentials, validation | ✅ | |
-| Unit + integration tests | ✅ | 219 tests |
-| **End-to-end publishing test** against a fake platform API | 🟡 | Queue tested end to end with demo accounts; a mocked LinkedIn API test is missing |
+| Unit + integration tests | ✅ | 268 tests |
+| End-to-end publishing test against a fake platform API | ✅ | Fake LinkedIn API: plan → approval → schedule → scheduler → Published with link, plus duplicate runs, 429 with Retry-After, 503, expired and refreshed tokens, image posts (A6) |
 | Docs: env vars, OAuth, scheduler, deployment | ✅ | `docs/deployment.md`, `docs/linkedin-setup.md`, `docs/LAUNCH_PLAN.md` |
 
 ## 3. Plan
 
 Work splits into what can be built **now** and what needs **your accounts**. The brief's acceptance test (connect a real account → generate N days → approve → auto-publish → platform confirms) can be met first on **LinkedIn**, because its publishing adapter is already built: it only needs the LinkedIn app (about 20 minutes, LAUNCH_PLAN step 3).
 
-### Phase A — build now (no outside accounts needed)
+### Phase A — build now (no outside accounts needed) — ✅ done
+
+All six items are built, tested and live on staging (`rf-media-staging.vercel.app`, branch `initial-platform`):
+
+| # | Item | Where to find it | Commits | Tested on staging |
+|---|---|---|---|---|
+| A1 | Content plans | Create → Content plans (`/app/studio/plan`) | 1c951b4, f3e0ff9, 91c4145 | 7-day plans with Groq; rate-limit waiting; placeholder block on bulk schedule |
+| A2 | AI account report | Account audit → "Analyse with AI" | d26bcab | Report on the demo Instagram account, numbers matched the audit |
+| A3 | Automation settings | Create → Automation (`/app/automation`) | 5ddcd7a | Pause / resume; auto-continue covered by tests (needs a plan near its end) |
+| A4 | Account capabilities | Social accounts | bf4585c | Demo accounts; real states and pictures need a real connection |
+| A5 | Publishing log + rate limits | Publishing → Publishing log | 8f3e31c | Log shows existing attempts; Retry-After covered by tests |
+| A6 | End-to-end tests | `tests/e2e-publishing.test.ts` | c19ad6f | Test-only |
+
+Fixes found while testing A1–A5 on staging: drafts now wait out AI rate limits instead of failing; AI topics may not invent offers, events, partnerships or customer stories; posts with unfilled `[placeholders]` can't be scheduled or published; Unicode hyphens no longer slip past claim checks; a post due just before a pause is no longer stuck after resuming.
+
+Original acceptance criteria:
 
 | # | Item | Acceptance criteria |
 |---|---|---|
@@ -111,7 +129,9 @@ Work splits into what can be built **now** and what needs **your accounts**. The
 
 ## 4. Decisions needed from you
 
-1. **Start Phase A with A1 (multi-day generator)?** It's the most visible gap and works today with demo and LinkedIn accounts.
+1. ~~Start Phase A with A1?~~ Done: Phase A is complete.
 2. **X:** worth the paid API tier, or leave it as "planned"?
 3. **Image generation provider:** OpenAI, Google, or none for now.
-4. **Fully automatic mode:** allow it on every plan, or only Growth/Agency?
+4. **Fully automatic mode:** allow it on every plan, or only Growth/Agency? *Currently available on every plan; restricting it is a one-line change.*
+
+**Next step on your side:** create the LinkedIn app (LAUNCH_PLAN step 3, about 20 minutes). That unlocks B1: verifying real LinkedIn publishing, which the A6 tests already exercise against a fake LinkedIn, and meeting the brief's acceptance test with a real account. Start the Meta and Google apps (steps 4–5) early too; their reviews take weeks.
