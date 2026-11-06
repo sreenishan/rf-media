@@ -1,4 +1,5 @@
 import "server-only";
+import { parseRetryAfter } from "@/lib/jobs/queue";
 import type { SocialAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -14,7 +15,8 @@ const API = "https://api.linkedin.com";
 const version = () => env.LINKEDIN_API_VERSION;
 
 export class LinkedInError extends Error {
-  constructor(message: string, public kind: LiErrorKind, public status: number) {
+  /** retryAfterMs: how long LinkedIn asked us to wait (from Retry-After), when it said. */
+  constructor(message: string, public kind: LiErrorKind, public status: number, public retryAfterMs: number | null = null) {
     super(message);
   }
   get retryable() {
@@ -51,7 +53,7 @@ export async function liRequest<T>(token: string, path: string, init: Init = {})
       : kind === "rate_limit" ? "LinkedIn rate limit reached. We'll retry later."
       : kind === "server" ? `LinkedIn is temporarily unavailable (${res.status}).`
       : `LinkedIn rejected the request (${res.status})${detail}`;
-    throw new LinkedInError(msg, kind, res.status);
+    throw new LinkedInError(msg, kind, res.status, kind === "rate_limit" || kind === "server" ? parseRetryAfter(res.headers.get("retry-after")) : null);
   }
   const text = res.status === 204 ? "" : await res.text();
   return { data: (text ? JSON.parse(text) : null) as T, headers: res.headers, status: res.status };

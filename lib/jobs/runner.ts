@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
-import { claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS } from "@/lib/jobs/queue";
+import { claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS, retryDelayMs } from "@/lib/jobs/queue";
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
 import { generateDemoData } from "@/lib/demo";
 import { notify } from "@/lib/activity";
@@ -11,6 +11,7 @@ import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/t
 import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
+import { findPlaceholder } from "@/lib/ai/review";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
@@ -39,8 +40,11 @@ async function processJob(job: Job): Promise<JobResult> {
     }
     const retryable = err instanceof PublishError || err instanceof WebhookError ? err.retryable : true;
     const message = err instanceof Error ? err.message : "Unknown error";
-    const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable);
-    if (job.type === "publish_content") await onPublishFailure(job, message, willRetry);
+    // The platform's Retry-After (rate limits), when it gave one, sets the minimum wait.
+    const retryAfterMs = (err as { retryAfterMs?: number | null }).retryAfterMs ?? null;
+    const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable, retryAfterMs);
+    const retryAt = willRetry ? new Date(Date.now() + retryDelayMs(job.attempts, retryAfterMs)) : null;
+    if (job.type === "publish_content") await onPublishFailure(job, message, retryAt);
     if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, message, willRetry);
     return { id: job.id, type: job.type, outcome: willRetry ? "retrying" : "failed" };
   }
@@ -87,6 +91,11 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
   // Paused: hold the post as scheduled. Resuming queues it again (or flags it if its time has passed).
   const ws = await db.workspace.findUnique({ where: { id: item.workspaceId }, select: { publishingPausedAt: true } });
   if (ws?.publishingPausedAt && item.status === "scheduled") return "skipped: publishing paused";
+  // Last line of defence (e.g. posts scheduled before this check existed): never post unfilled placeholders.
+  const placeholder = findPlaceholder(item);
+  if (placeholder) {
+    throw new PublishError(`Not published: the post still contains the placeholder ${placeholder}. Replace it with real details, then schedule it again.`, false, "unfilled_placeholder");
+  }
 
   // State guard: only one runner can move scheduled -> publishing.
   if (item.status === "scheduled") {
@@ -104,7 +113,7 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
         where: { id: item.id },
         data: { status: "scheduled", publishMode: "reminder", platformPayload: toJson({ reminderSentAt: new Date().toISOString(), reason: outcome.reason }) },
       }),
-      db.publishAttempt.create({ data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "reminder_sent", response: toJson({ reason: outcome.reason }) } }),
+      db.publishAttempt.create({ data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "reminder_sent", scheduledFor: new Date(scheduledAtIso), response: toJson({ reason: outcome.reason }) } }),
       db.contentActivity.create({ data: { contentItemId: item.id, action: "comment", note: "Reminder sent: ready to post manually." } }),
     ]);
     await notify(item.workspaceId, { userIds: [item.createdById], roles: ["owner", "admin"] }, {
@@ -122,7 +131,15 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
       data: { status: "published", publishedAt: new Date(), platformPostId: outcome.platformPostId, publishedUrl: outcome.url, lastError: null },
     }),
     db.publishAttempt.create({
-      data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "succeeded", response: toJson({ platformPostId: outcome.platformPostId, simulated: outcome.simulated }) },
+      data: {
+        contentItemId: item.id,
+        jobId: job.id,
+        attemptNumber,
+        status: "succeeded",
+        scheduledFor: new Date(scheduledAtIso),
+        url: outcome.url,
+        response: toJson({ platformPostId: outcome.platformPostId, simulated: outcome.simulated }),
+      },
     }),
     db.contentActivity.create({
       data: { contentItemId: item.id, action: "published", note: outcome.simulated ? "Simulated publish (demo account) — nothing was sent to a platform." : `Confirmed by ${platformName}.` },
@@ -137,14 +154,17 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
   return outcome.simulated ? "simulated" : "published";
 }
 
-async function onPublishFailure(job: Job, message: string, willRetry: boolean) {
-  const { contentId } = JSON.parse(job.payload) as { contentId: string };
+async function onPublishFailure(job: Job, message: string, retryAt: Date | null) {
+  const { contentId, scheduledAt } = JSON.parse(job.payload) as { contentId: string; scheduledAt?: string };
   const item = await db.contentItem.findUnique({ where: { id: contentId } });
   if (!item || item.status === "published") return;
   const attemptNumber = (await db.publishAttempt.count({ where: { contentItemId: item.id } })) + 1;
-  await db.publishAttempt.create({ data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "failed", error: message } });
-  if (willRetry) {
-    await db.contentItem.update({ where: { id: item.id }, data: { lastError: `${message} Retrying automatically.` } });
+  await db.publishAttempt.create({
+    data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "failed", error: message, scheduledFor: scheduledAt ? new Date(scheduledAt) : null, retryAt },
+  });
+  if (retryAt) {
+    const minutes = Math.max(1, Math.round((retryAt.getTime() - Date.now()) / 60_000));
+    await db.contentItem.update({ where: { id: item.id }, data: { lastError: `${message} Retrying automatically in about ${minutes} minute${minutes === 1 ? "" : "s"}.` } });
     return;
   }
   await db.contentItem.update({ where: { id: item.id }, data: { status: "failed", lastError: message } });

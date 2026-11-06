@@ -12,10 +12,12 @@ import { ButtonLink } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/tooltip";
 import { PlatformIcon, StatusBadge, DemoNotice } from "@/components/domain";
 import { RetryButton } from "./retry";
+import { PublishingLog } from "./log";
+import { parseLogFilter } from "@/lib/publish-log";
 
 export const metadata = { title: "Publishing" };
 
-export default async function PublishingPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function PublishingPage({ searchParams }: { searchParams: Promise<{ status?: string; log?: string }> }) {
   const ctx = await requireWorkspace();
   const sp = await searchParams;
   const ws = ctx.workspace.id;
@@ -233,6 +235,8 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
           </Table>
         )}
       </Card>
+
+      <PublishingLog workspaceId={ws} timeZone={tz} filter={parseLogFilter(sp.log)} canPublish={canPublish} />
     </>
   );
 }

@@ -10,7 +10,7 @@ import { LinkedInError, publishToLinkedIn } from "@/lib/integrations/linkedin";
 import { capabilitiesFromScopes } from "@/lib/integrations/linkedin-parse";
 
 export class PublishError extends Error {
-  constructor(message: string, public retryable: boolean, public code = "publish_failed") {
+  constructor(message: string, public retryable: boolean, public code = "publish_failed", public retryAfterMs: number | null = null) {
     super(message);
   }
 }
@@ -68,7 +68,7 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
         const { urn, url } = await publishToLinkedIn({ account, token, text, media });
         return { kind: "published", platformPostId: urn, url, simulated: false };
       } catch (err) {
-        if (err instanceof LinkedInError) throw new PublishError(err.message, err.retryable, `linkedin_${err.kind}`);
+        if (err instanceof LinkedInError) throw new PublishError(err.message, err.retryable, `linkedin_${err.kind}`, err.retryAfterMs);
         throw err;
       }
     }

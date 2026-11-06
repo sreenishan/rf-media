@@ -80,14 +80,34 @@ export async function completeJob(id: string) {
   await db.job.update({ where: { id }, data: { status: "succeeded", lockedAt: null, lockedBy: null, lastError: null } });
 }
 
+const MAX_RETRY_AFTER_MS = 6 * 3600_000;
+
+/**
+ * Reads an HTTP Retry-After header: delay in seconds, or an HTTP date. Returns milliseconds to wait
+ * (capped at 6 hours), or null when missing or unreadable.
+ */
+export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
+  if (!value) return null;
+  const v = value.trim();
+  if (/^\d+$/.test(v)) return Math.min(Number(v) * 1000, MAX_RETRY_AFTER_MS);
+  const at = Date.parse(v);
+  if (Number.isNaN(at)) return null;
+  return Math.min(Math.max(0, at - now), MAX_RETRY_AFTER_MS);
+}
+
+/** Wait before the next attempt: the usual backoff, or longer if the platform asked us to wait. */
+export function retryDelayMs(attempts: number, retryAfterMs?: number | null) {
+  return Math.max(backoffMs(attempts), retryAfterMs ?? 0);
+}
+
 /** Records a failure; schedules a retry with backoff, or marks the job dead. Returns true if it will retry. */
-export async function failJob(id: string, attempts: number, maxAttempts: number, error: string, retryable: boolean) {
+export async function failJob(id: string, attempts: number, maxAttempts: number, error: string, retryable: boolean, retryAfterMs?: number | null) {
   const willRetry = retryable && attempts < maxAttempts;
   await db.job.update({
     where: { id },
     data: {
       status: willRetry ? "queued" : "dead",
-      runAt: willRetry ? new Date(Date.now() + backoffMs(attempts)) : undefined,
+      runAt: willRetry ? new Date(Date.now() + retryDelayMs(attempts, retryAfterMs)) : undefined,
       lockedAt: null,
       lockedBy: null,
       lastError: error.slice(0, 1000),

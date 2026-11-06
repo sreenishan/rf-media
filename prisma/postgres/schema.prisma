@@ -652,6 +652,12 @@ model PublishAttempt {
   status        String // succeeded | failed | reminder_sent
   response      String      @default("{}")
   error         String?
+  /// The time the post was scheduled for (createdAt is when the attempt actually ran).
+  scheduledFor  DateTime?
+  /// When the next automatic retry runs (failed attempts that will retry).
+  retryAt       DateTime?
+  /// Link to the published post, when the platform returned one.
+  url           String?
   createdAt     DateTime    @default(now())
   contentItem   ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
 

@@ -41,6 +41,11 @@ export function reviewContent(input: ReviewInput, brand: { avoidTerms: string[];
 
 export type Validation = { level: "error" | "warning"; message: string };
 
+/** The first unfilled AI [placeholder] in the text that would be posted, if any. */
+export function findPlaceholder(input: { hook?: string | null; caption: string; cta?: string | null }): string | null {
+  return [input.hook ?? "", input.caption, input.cta ?? ""].join("\n").match(/\[[^\]\n]{2,80}\]/)?.[0] ?? null;
+}
+
 /** Platform format validation shown live in the editor and enforced before scheduling. */
 export function validateForPlatform(input: ReviewInput & { mediaCount: number }): Validation[] {
   const p = getPlatform(input.platform);
@@ -55,8 +60,8 @@ export function validateForPlatform(input: ReviewInput & { mediaCount: number })
   if (needsMedia && input.mediaCount === 0) out.push({ level: "error", message: `Add at least one image or video — ${p.name} requires media for this format.` });
   if (input.format === "carousel" && input.mediaCount > 0 && input.mediaCount < 2) out.push({ level: "error", message: "Carousels need at least 2 media items." });
   // AI drafts mark missing facts as [placeholders]; they must never reach a platform unfilled.
-  const placeholder = [input.hook ?? "", input.caption, input.cta ?? ""].join("\n").match(/\[[^\]\n]{2,80}\]/);
-  if (placeholder) out.push({ level: "error", message: `Replace the placeholder ${placeholder[0]} with real details (or remove it) before scheduling.` });
+  const placeholder = findPlaceholder(input);
+  if (placeholder) out.push({ level: "error", message: `Replace the placeholder ${placeholder} with real details (or remove it) before scheduling.` });
   return out;
 }
 
