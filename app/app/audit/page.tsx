@@ -14,8 +14,11 @@ import { ConfidenceBadge, DemoNotice, EffortBadge, PriorityBadge, PlatformIcon }
 import { UpgradeCard } from "@/components/upgrade-card";
 import { ParamSelect } from "@/components/param-select";
 import { RunAuditButton } from "./run-button";
+import { AiReportCard } from "./ai-report";
 
 export const metadata = { title: "Account audit" };
+// The AI report action runs from this page and can take up to a minute.
+export const maxDuration = 60;
 
 const MANUAL_CHECKS = [
   "Bio says who you help and what you offer in one line",
@@ -59,14 +62,19 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     );
   }
 
-  const reports = await db.auditReport.findMany({ where: { workspaceId: ctx.workspace.id, socialAccountId: account.id }, orderBy: { generatedAt: "desc" }, take: 6 });
+  const [reports, aiReport] = await Promise.all([
+    db.auditReport.findMany({ where: { workspaceId: ctx.workspace.id, socialAccountId: account.id }, orderBy: { generatedAt: "desc" }, take: 6 }),
+    db.accountReport.findFirst({ where: { workspaceId: ctx.workspace.id, socialAccountId: account.id }, orderBy: { generatedAt: "desc" } }),
+  ]);
   const latest = reports[0];
+  const aiCard = <AiReportCard accountId={account.id} accountName={account.displayName} latest={aiReport} timeZone={ctx.workspace.timezone} canRun={ctx.can("insights.manage")} />;
 
   if (!latest) {
     return (
       <>
         {header}
         {account.isDemo && <DemoNotice />}
+        {aiCard}
         <Card>
           <EmptyState
             icon={ClipboardCheck}
@@ -90,6 +98,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <>
       {header}
       {latest.source === "demo" && <DemoNotice>This audit was generated from a demo account's sample data.</DemoNotice>}
+      {aiCard}
 
       {/* Score and opportunities first: the page answers "what should I do?" before the methodology. */}
       <div className="mb-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">

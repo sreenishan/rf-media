@@ -71,44 +71,45 @@ model Workspace {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  members         WorkspaceMember[]
+  members          WorkspaceMember[]
   webhookEndpoints WebhookEndpoint[]
   contentPlans     ContentPlan[]
-  invitations     Invitation[]
-  brandProfile    BrandProfile?
-  socialAccounts  SocialAccount[]
-  pillars         ContentPillar[]
-  contentItems    ContentItem[]
-  mediaAssets     MediaAsset[]
-  platformPosts   PlatformPost[]
-  accountMetrics  AccountMetricDaily[]
-  auditReports    AuditReport[]
-  recommendations Recommendation[]
-  competitors     Competitor[]
-  campaigns       Campaign[]
-  trackedLinks    TrackedLink[]
-  leads           Lead[]
-  reports         Report[]
-  subscription    Subscription?
-  invoices        Invoice[]
-  usageEvents     UsageEvent[]
-  notifications   Notification[]
-  auditLogs       AuditLog[]
+  accountReports   AccountReport[]
+  invitations      Invitation[]
+  brandProfile     BrandProfile?
+  socialAccounts   SocialAccount[]
+  pillars          ContentPillar[]
+  contentItems     ContentItem[]
+  mediaAssets      MediaAsset[]
+  platformPosts    PlatformPost[]
+  accountMetrics   AccountMetricDaily[]
+  auditReports     AuditReport[]
+  recommendations  Recommendation[]
+  competitors      Competitor[]
+  campaigns        Campaign[]
+  trackedLinks     TrackedLink[]
+  leads            Lead[]
+  reports          Report[]
+  subscription     Subscription?
+  invoices         Invoice[]
+  usageEvents      UsageEvent[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
 }
 
 // role: owner | admin | editor | approver | analyst | client ; status: active | suspended
 model WorkspaceMember {
-  id          String    @id @default(uuid())
-  workspaceId String
-  userId      String
-  role        String
-  status      String    @default("active")
+  id               String    @id @default(uuid())
+  workspaceId      String
+  userId           String
+  role             String
+  status           String    @default("active")
   /// Monday email summary for this workspace; members can turn it off in Settings or via the email link.
-  weeklyDigest       Boolean   @default(true)
-  lastDigestSentAt   DateTime?
-  createdAt   DateTime  @default(now())
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weeklyDigest     Boolean   @default(true)
+  lastDigestSentAt DateTime?
+  createdAt        DateTime  @default(now())
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userId])
   @@index([userId])
@@ -176,10 +177,11 @@ model SocialAccount {
   updatedAt             DateTime  @updatedAt
   workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  contentItems   ContentItem[]
-  platformPosts  PlatformPost[]
-  metrics        AccountMetricDaily[]
-  auditReports   AuditReport[]
+  contentItems  ContentItem[]
+  platformPosts PlatformPost[]
+  metrics       AccountMetricDaily[]
+  auditReports  AuditReport[]
+  aiReports     AccountReport[]
 
   @@unique([workspaceId, platform, platformAccountId])
   @@index([workspaceId, connectionStatus])
@@ -205,35 +207,35 @@ model ContentPillar {
 // status: idea | draft | review | approved | scheduled | publishing | published | failed | cancelled
 // publishMode: direct (official API) | reminder (compliant manual-publish workflow)
 model ContentItem {
-  id              String         @id @default(uuid())
-  workspaceId     String
-  socialAccountId String?
-  campaignId      String?
-  contentPillarId String?
-  title           String         @default("")
-  goal            String         @default("engagement")
-  format          String         @default("post")
-  hook            String         @default("")
-  caption         String         @default("")
-  script          String         @default("")
-  cta             String         @default("")
-  hashtags        String         @default("[]")
-  altText         String         @default("")
-  mediaAssetIds   String         @default("[]")
-  platformPayload String         @default("{}")
-  reviewFlags     String         @default("[]")
-  aiAssisted      Boolean        @default(false)
-  status          String         @default("draft")
-  publishMode     String         @default("direct")
-  scheduledAt     DateTime?
-  publishedAt     DateTime?
-  platformPostId  String?
-  publishedUrl    String?
-  lastError       String?
-  rejectionReason String?
-  createdById     String
-  approvedById    String?
-  approvedAt      DateTime?
+  id                   String         @id @default(uuid())
+  workspaceId          String
+  socialAccountId      String?
+  campaignId           String?
+  contentPillarId      String?
+  title                String         @default("")
+  goal                 String         @default("engagement")
+  format               String         @default("post")
+  hook                 String         @default("")
+  caption              String         @default("")
+  script               String         @default("")
+  cta                  String         @default("")
+  hashtags             String         @default("[]")
+  altText              String         @default("")
+  mediaAssetIds        String         @default("[]")
+  platformPayload      String         @default("{}")
+  reviewFlags          String         @default("[]")
+  aiAssisted           Boolean        @default(false)
+  status               String         @default("draft")
+  publishMode          String         @default("direct")
+  scheduledAt          DateTime?
+  publishedAt          DateTime?
+  platformPostId       String?
+  publishedUrl         String?
+  lastError            String?
+  rejectionReason      String?
+  createdById          String
+  approvedById         String?
+  approvedAt           DateTime?
   /// weekly | monthly. Future copies are created as drafts for review, never published automatically.
   recurrence           String?
   recurrenceUntil      DateTime?
@@ -241,21 +243,21 @@ model ContentItem {
   recurrenceSourceId   String?
   recurrenceOccurrence DateTime?
   /// The multi-day content plan this post was generated in (optional).
-  contentPlanId   String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  socialAccount   SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
-  campaign        Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  pillar          ContentPillar? @relation(fields: [contentPillarId], references: [id], onDelete: SetNull)
+  contentPlanId        String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  workspace            Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount        SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  campaign             Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  pillar               ContentPillar? @relation(fields: [contentPillarId], references: [id], onDelete: SetNull)
 
   versions        ContentVersion[]
   activities      ContentActivity[]
   publishAttempts PublishAttempt[]
 
+  @@unique([recurrenceSourceId, recurrenceOccurrence])
   @@index([workspaceId, status])
   @@index([workspaceId, scheduledAt])
-  @@unique([recurrenceSourceId, recurrenceOccurrence])
   @@index([contentPlanId])
 }
 
@@ -370,6 +372,27 @@ model AuditReport {
   socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, generatedAt])
+}
+
+/// AI-written account report built from the account's measured data (see lib/account-report.ts).
+model AccountReport {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  socialAccountId String
+  createdById     String
+  /// JSON: AccountReportData (overview, what works, recommendations with cited sources, data gaps).
+  reportJson      String
+  /// "ai" or "template"; provider and model that wrote it.
+  method          String        @default("ai")
+  provider        String        @default("")
+  model           String        @default("")
+  /// True when the account is a demo account (sample data).
+  isDemo          Boolean       @default(false)
+  generatedAt     DateTime      @default(now())
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, socialAccountId, generatedAt])
 }
 
 // status: new | accepted | completed | dismissed ; priority: high | medium | low
@@ -634,9 +657,9 @@ model EmailOutbox {
 
 // Simple fixed-window rate limiting store.
 model RateLimit {
-  key       String   @id
-  count     Int
-  resetAt   DateTime
+  key     String   @id
+  count   Int
+  resetAt DateTime
 }
 
 /// Every visit to the internal super-admin dashboard (who, what, when). Append-only.
@@ -652,17 +675,17 @@ model AdminAccessLog {
 
 /// Outgoing webhook (e.g. Zapier, Make, a CRM). Deliveries are signed with the endpoint's secret.
 model WebhookEndpoint {
-  id              String    @id @default(uuid())
+  id              String            @id @default(uuid())
   workspaceId     String
   url             String
   /// Encrypted at rest (AES-GCM, lib/crypto.ts). Used to sign each delivery.
   secretEncrypted String
   /// JSON array of event names, e.g. ["lead.created","lead.updated"].
-  events          String    @default("[]")
-  active          Boolean   @default(true)
+  events          String            @default("[]")
+  active          Boolean           @default(true)
   createdById     String
-  createdAt       DateTime  @default(now())
-  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt       DateTime          @default(now())
+  workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   deliveries      WebhookDelivery[]
 
   @@index([workspaceId])

@@ -1,11 +1,7 @@
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod/v4";
-import { env } from "@/lib/env";
-import { resolveAiProvider } from "@/lib/ai/provider";
-import { CHAT_ENDPOINTS, buildChatRequest, parseChatResponse } from "@/lib/ai/chat-completions";
-import { CHAT_PROVIDERS, isRetryableModelSlip, type BrandContext } from "@/lib/ai/generate";
+import type { BrandContext } from "@/lib/ai/generate";
+import { structuredCall } from "@/lib/ai/structured";
 import { getPlatform } from "@/lib/platforms";
 import type { PlannedSlot, Topic } from "@/lib/content-plan";
 
@@ -45,46 +41,15 @@ export function buildOutlinePrompt(slots: PlannedSlot[], brand: BrandContext, op
   return lines.filter((l) => l !== false && l !== null && l !== undefined && l !== "").join("\n");
 }
 
-let client: Anthropic | null = null;
-
 /**
  * Asks the AI for one distinct topic per slot. Returns [] when no AI is configured or the call
  * fails: the plan then uses template topics, so a busy AI never blocks creating the plan.
  */
 export async function outlineTopics(slots: PlannedSlot[], brand: BrandContext, opts: { goal: string; notes: string; recentTitles: string[] }): Promise<Topic[]> {
-  const provider = resolveAiProvider(env);
-  if (provider === "offline-template" || !slots.length) return [];
-  const user = buildOutlinePrompt(slots, brand, opts);
+  if (!slots.length) return [];
   try {
-    if (provider === "anthropic") {
-      client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 60_000, maxRetries: 1 });
-      const res = await client.beta.messages.parse({
-        model: env.AI_MODEL,
-        max_tokens: 8000,
-        system: OUTLINE_SYSTEM,
-        output_config: { effort: "low", format: betaZodOutputFormat(outlineSchema) },
-        messages: [{ role: "user", content: user }],
-      });
-      return res.parsed_output?.topics ?? [];
-    }
-    const cfg = CHAT_PROVIDERS[provider];
-    const body = JSON.stringify(buildChatRequest(cfg.model(), OUTLINE_SYSTEM, user, outlineSchema));
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(CHAT_ENDPOINTS[provider], {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${cfg.key()}` },
-        body,
-        signal: AbortSignal.timeout(45_000),
-      });
-      if (res.status === 400 && attempt === 0 && isRetryableModelSlip(await res.clone().text().catch(() => ""))) continue;
-      if (!res.ok) {
-        console.error(`[plan] outline ${cfg.name} error`, res.status);
-        return [];
-      }
-      const outcome = parseChatResponse(await res.json(), outlineSchema, cfg.model());
-      return outcome.ok ? outcome.data.topics : [];
-    }
-    return [];
+    const res = await structuredCall(outlineSchema, OUTLINE_SYSTEM, buildOutlinePrompt(slots, brand, opts), { timeoutMs: 45_000, label: "plan" });
+    return res?.data.topics ?? [];
   } catch (err) {
     console.error("[plan] outline failed; using template topics", err instanceof Error ? err.message : err);
     return [];
