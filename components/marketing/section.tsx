@@ -1,11 +1,19 @@
 import * as React from "react";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
+import { Accordion } from "@/components/marketing/accordion";
 import { cn } from "@/lib/utils";
+
+/** Page width for marketing content. Tailwind classes, so pages can still narrow a section (e.g. max-w-3xl). */
+export const CONTAINER = "mx-auto w-full max-w-[1200px] px-5 sm:px-8";
+/** Landing sections also grow a little on very large screens (2K/4K). */
+export const WIDE = cn(CONTAINER, "min-[1800px]:max-w-[1360px]");
+
+const delay = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
 export function Section({ className, children, id }: { className?: string; children: React.ReactNode; id?: string }) {
   return (
-    <section id={id} className={cn("mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24", className)}>
+    <section id={id} className={cn(CONTAINER, "scroll-mt-20 py-20 sm:py-28", className)}>
       {children}
     </section>
   );
@@ -19,39 +27,60 @@ export function SectionHeading({
   size = "md",
 }: {
   eyebrow?: string;
-  title: string;
+  title: React.ReactNode;
   description?: React.ReactNode;
   align?: "center" | "left";
   /** "sm" for sub-section headings that sit under a page hero, so they stay smaller than the H1. */
   size?: "md" | "sm";
 }) {
   return (
-    <div className={cn("max-w-2xl", align === "center" && "mx-auto text-center")}>
-      {eyebrow && <p className="text-[13px] font-semibold tracking-wide text-primary uppercase">{eyebrow}</p>}
+    <div className={cn("max-w-3xl", align === "center" && "mx-auto text-center")}>
+      {eyebrow && (
+        <p className="mk-eyebrow" data-reveal>
+          {eyebrow}
+        </p>
+      )}
       <h2
+        data-reveal
+        style={delay(70)}
         className={cn(
-          "mt-2 font-semibold tracking-[-0.02em] text-balance text-fg",
-          size === "sm" ? "text-2xl sm:text-[28px]" : "text-[26px] sm:text-[34px]",
+          "mt-4 font-semibold tracking-[-0.035em] text-balance text-fg",
+          size === "sm" ? "text-[clamp(1.6rem,1.2rem+1.4vw,2.25rem)]" : "text-[clamp(2rem,1.25rem+2.7vw,3.5rem)]",
           // Keep leading after the size classes: twMerge drops an earlier leading-* when a text-* size follows.
-          "leading-tight",
+          "leading-[1.06]",
         )}
       >
         {title}
       </h2>
-      {description && <p className="mt-3 text-[15px] leading-relaxed text-muted">{description}</p>}
+      {description && (
+        <p data-reveal style={delay(140)} className={cn("mt-4 text-[15px] leading-relaxed text-pretty text-muted sm:text-[17px]", align === "center" && "mx-auto max-w-2xl")}>
+          {description}
+        </p>
+      )}
     </div>
   );
 }
 
 export function PageHero({ eyebrow, title, description, children }: { eyebrow?: string; title: string; description?: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="relative overflow-hidden border-b border-border">
-      <div className="pointer-events-none absolute inset-x-0 -top-40 mx-auto h-80 max-w-3xl rounded-full bg-primary/[0.06] blur-3xl" />
-      <div className="relative mx-auto max-w-3xl px-4 py-14 text-center sm:px-6 sm:py-20">
-        {eyebrow && <p className="text-sm font-medium text-primary">{eyebrow}</p>}
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance text-fg sm:text-4xl">{title}</h1>
-        {description && <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-relaxed text-pretty text-muted sm:text-base">{description}</p>}
-        {children}
+    <div className="relative overflow-hidden border-b border-[var(--mk-line)]" data-live>
+      <div aria-hidden className="mk-grid-bg pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_65%_75%_at_50%_0%,black,transparent)]" />
+      <div aria-hidden className="mk-blob -top-56 left-1/2 h-[30rem] w-[min(48rem,120vw)] -translate-x-1/2" style={{ "--c": "var(--mk-glow-violet)" } as React.CSSProperties} />
+      <div className="relative mx-auto max-w-3xl px-5 py-16 text-center sm:px-8 sm:py-24">
+        {eyebrow && <p className="mk-eyebrow mk-rise">{eyebrow}</p>}
+        <h1 className="mk-rise mt-4 text-[clamp(2.25rem,1.45rem+3vw,3.75rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-balance text-fg" style={delay(80)}>
+          {title}
+        </h1>
+        {description && (
+          <p className="mk-rise mx-auto mt-5 max-w-2xl text-[15px] leading-relaxed text-pretty text-muted sm:text-[17px]" style={delay(160)}>
+            {description}
+          </p>
+        )}
+        {children && (
+          <div className="mk-rise" style={delay(240)}>
+            {children}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -59,6 +88,7 @@ export function PageHero({ eyebrow, title, description, children }: { eyebrow?: 
 
 const CTA_SECONDARY = { href: "/demo", label: "See a sample report" };
 
+/** Closing call to action. Always a deep night panel, in both themes, with slow moving light. */
 export function CtaBand({
   title = "See what's working on your accounts",
   description = "Start a 14-day trial. No card required. Connect an account, run an audit, and plan your first week of content.",
@@ -74,31 +104,64 @@ export function CtaBand({
 }) {
   return (
     <Section className={cn("pt-0 sm:pt-0", className)}>
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4338ca] via-primary to-[#6d28d9] px-6 py-14 text-center shadow-[0_30px_80px_-30px_rgb(79_70_229/0.6)] sm:px-12 sm:py-16">
+      <div
+        data-reveal="scale"
+        data-live
+        className="relative isolate overflow-hidden rounded-[28px] border border-white/10 bg-[#09081a] px-6 py-16 text-center shadow-[0_50px_120px_-40px_rgb(76_29_149/0.7)] sm:px-12 sm:py-24"
+      >
+        <div aria-hidden className="mk-blob -top-40 -left-20 h-[26rem] w-[34rem]" style={{ "--c": "rgb(139 92 246 / 0.55)" } as React.CSSProperties} />
+        <div aria-hidden className="mk-blob -right-24 -bottom-48 h-[28rem] w-[36rem]" style={{ "--c": "rgb(59 130 246 / 0.4)", "--d": "-6s" } as React.CSSProperties} />
+        <div aria-hidden className="mk-blob top-1/3 left-1/2 h-[18rem] w-[26rem] -translate-x-1/2" style={{ "--c": "rgb(99 102 241 / 0.45)", "--d": "-12s" } as React.CSSProperties} />
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_1px_1px,rgb(255_255_255/0.25)_1px,transparent_0)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]"
+          className="pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_70%_70%_at_50%_50%,black,transparent)]"
+          style={{ backgroundImage: "linear-gradient(rgb(255 255 255/0.06) 1px,transparent 1px),linear-gradient(90deg,rgb(255 255 255/0.06) 1px,transparent 1px)", backgroundSize: "48px 48px" }}
         />
-        <div aria-hidden className="pointer-events-none absolute -top-24 left-1/2 h-56 w-[32rem] -translate-x-1/2 rounded-full bg-white/15 blur-3xl" />
+        {/* Orbit rings */}
+        <svg aria-hidden viewBox="0 0 600 600" className="pointer-events-none absolute top-1/2 left-1/2 w-[46rem] max-w-none -translate-x-1/2 -translate-y-1/2 opacity-50">
+          <g className="mk-spin" style={{ "--dur": "60s", transformOrigin: "300px 300px" } as React.CSSProperties}>
+            <circle cx="300" cy="300" r="220" fill="none" stroke="rgb(255 255 255/0.1)" strokeDasharray="2 8" />
+            <circle cx="520" cy="300" r="4" fill="#c4b5fd" />
+          </g>
+          <g className="mk-spin" style={{ "--dur": "90s", transformOrigin: "300px 300px", animationDirection: "reverse" } as React.CSSProperties}>
+            <circle cx="300" cy="300" r="290" fill="none" stroke="rgb(255 255 255/0.07)" />
+            <circle cx="300" cy="10" r="3" fill="#93c5fd" />
+          </g>
+        </svg>
         <div className="relative">
-          <h2 className="text-2xl font-semibold tracking-[-0.02em] text-white sm:text-[34px]">{title}</h2>
-          <p className="mx-auto mt-3 max-w-xl text-[15px] leading-relaxed text-white/80">{description}</p>
-          <div className="mt-8 flex flex-col justify-center gap-2.5 sm:flex-row">
-            {/* The global focus ring is primary, the same as the band, so use white here. */}
-            <ButtonLink href="/sign-up" size="lg" className="bg-white text-primary shadow-lg hover:bg-white/90 focus-visible:outline-white">
-              Start free trial <ArrowRight />
+          <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold tracking-[0.06em] text-violet-200 uppercase">
+            <span className="size-1.5 rounded-full bg-violet-300 shadow-[0_0_10px_2px_rgb(196_181_253/0.7)]" /> Start in minutes
+          </p>
+          <h2 className="mx-auto mt-5 max-w-3xl text-[clamp(2rem,1.3rem+2.8vw,3.6rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-white">{title}</h2>
+          <p className="mx-auto mt-4 max-w-xl text-[15px] leading-relaxed text-white/70 sm:text-[17px]">{description}</p>
+          <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
+            {/* The global focus ring is primary, close to the panel colour, so use white here. */}
+            <ButtonLink
+              href="/sign-up"
+              size="lg"
+              variant="secondary"
+              className="mk-shine mk-shine-idle rounded-full border-transparent bg-white px-6 text-[#1e1b4b] shadow-[0_10px_40px_-10px_rgb(255_255_255/0.5)] hover:bg-white/90 focus-visible:outline-white"
+            >
+              Start free trial <ArrowRight className="mk-arrow" />
             </ButtonLink>
             {secondary && (
               <ButtonLink
                 href={secondary.href}
                 size="lg"
                 variant="ghost"
-                className="border border-white/30 text-white hover:bg-white/10 hover:text-white focus-visible:outline-white"
+                className="rounded-full border border-white/20 bg-white/5 px-6 text-white backdrop-blur hover:bg-white/10 hover:text-white focus-visible:outline-white"
               >
                 {secondary.label}
               </ButtonLink>
             )}
           </div>
+          <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-white/60">
+            {["14-day free trial", "No card required", "Cancel anytime"].map((t) => (
+              <li key={t} className="flex items-center gap-1.5">
+                <Check className="size-3.5 text-violet-300" /> {t}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </Section>
@@ -106,21 +169,7 @@ export function CtaBand({
 }
 
 export function FaqList({ items }: { items: { q: string; a: React.ReactNode }[] }) {
-  return (
-    <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)]">
-      {items.map((item) => (
-        <details key={item.q} className="group px-5 py-4 transition-colors open:bg-subtle/40 [&_summary::-webkit-details-marker]:hidden">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-fg">
-            {item.q}
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-bg text-muted transition-all duration-200 group-open:rotate-45 group-open:border-primary/30 group-open:text-primary" aria-hidden>
-              <Plus className="size-3.5" />
-            </span>
-          </summary>
-          <div className="mt-3 text-sm leading-relaxed text-muted">{item.a}</div>
-        </details>
-      ))}
-    </div>
-  );
+  return <Accordion items={items} defaultOpen={null} />;
 }
 
 export function LegalNotice() {

@@ -4,56 +4,11 @@ import { Progress } from "@/components/ui/misc";
 import { ConfidenceBadge, EffortBadge, PlatformIcon, PriorityBadge } from "@/components/domain";
 import { CtaBand, Section } from "@/components/marketing/section";
 import { cn } from "@/lib/utils";
+import { components, days, heat, opportunities, overall, plan, recommended, strengths, windows } from "@/components/marketing/sample-report";
 
 export const metadata = { title: "Sample report" };
 
-// Everything on this page is illustrative data for a fictional business.
-const components = [
-  { name: "Profile completeness", score: 70, weight: 15, note: "Bio states the offer; no booking link in bio." },
-  { name: "Posting consistency", score: 55, weight: 20, note: "11 posts in 30 days; three gaps longer than 5 days." },
-  { name: "Engagement quality", score: 72, weight: 25, note: "Median engagement rate 3.9% across 24 posts." },
-  { name: "Format mix", score: 60, weight: 15, note: "78% single images; 2 Reels in 90 days." },
-  { name: "Content pillar balance", score: 64, weight: 15, note: "Offers make up 45% of posts." },
-  { name: "Conversion path", score: 40, weight: 10, note: "No tracked link or clear call to action in 19 of 24 captions." },
-];
-const overall = Math.round(components.reduce((s, c) => s + (c.score * c.weight) / 100, 0));
-
-const strengths = [
-  { title: "Behind-the-scenes posts outperform", evidence: "6 posts · median engagement 5.8% vs 3.9% overall" },
-  { title: "Consistent visual identity", evidence: "Brand colours appear in 20 of 24 recent posts" },
-];
-
-const opportunities = [
-  { title: "Add a booking link and call to action to your bio", evidence: "Profile has no destination link; 0 tracked clicks in 30 days", priority: "High", effort: "Low", confidence: "High" },
-  { title: "Test two Reels per week for four weeks", evidence: "Both Reels reached 2.1× the median reach of images (small sample: 2 posts)", priority: "Medium", effort: "Medium", confidence: "Low" },
-  { title: "Reduce offer-only posts to about 1 in 4", evidence: "Offer posts: median engagement 2.4% vs 4.6% for other pillars (11 vs 13 posts)", priority: "Medium", effort: "Low", confidence: "Medium" },
-];
-
-const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-// Same 12-hour labels as the in-app Best time page. Non-breaking spaces so narrow columns wrap only after the en dash.
-const windows = ["6–9 am", "9 am–12 pm", "12–3 pm", "3–6 pm", "6–9 pm", "9 pm–12 am"];
-// Thursday × 6–9 pm, the slot the callout recommends.
-const recommended = { day: 3, window: 4 };
-// Relative engagement index (1.0 = median), null = not enough posts.
-const heat: (number | null)[][] = [
-  [null, 0.8, 0.9, null, 1.1, null],
-  [null, 0.9, 1.0, 0.8, 1.2, null],
-  [0.7, 1.0, null, 0.9, 1.3, 0.9],
-  [null, 1.1, 1.0, null, 1.5, 1.0],
-  [null, 0.8, 0.9, 1.0, 1.2, null],
-  [0.9, 1.3, 1.2, null, 1.1, null],
-  [null, 1.2, 1.0, null, 0.9, null],
-];
-
-const plan = [
-  ["Mon", "instagram", "Education", "Carousel", "3 mistakes when choosing a cake for a party"],
-  ["Tue", "facebook", "Community", "Post", "Ask: what's your go-to weekend treat?"],
-  ["Wed", "instagram", "Behind the scenes", "Reel", "6 AM: how our sourdough is made"],
-  ["Thu", "instagram", "Product & services", "Reel", "Custom cake ordering, step by step"],
-  ["Fri", "linkedin", "Behind the scenes", "Post", "We're hiring: morning baker"],
-  ["Sat", "instagram", "Offers", "Post", "Weekend combo — [add real offer details]"],
-  ["Sun", "facebook", "Customer proof", "Post", "[Share a real review, with permission]"],
-];
+// Everything on this page is illustrative data for a fictional business (components/marketing/sample-report.ts).
 
 function heatColor(v: number | null) {
   if (v === null) return "bg-subtle text-faint";
