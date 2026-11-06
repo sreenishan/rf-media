@@ -84,6 +84,9 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
   if (item.status === "published" || item.platformPostId) return "skipped: already published";
   if (!["scheduled", "publishing"].includes(item.status)) return `skipped: status ${item.status}`;
   if (!item.socialAccount) throw new PublishError("No social account selected for this post.", false, "no_account");
+  // Paused: hold the post as scheduled. Resuming queues it again (or flags it if its time has passed).
+  const ws = await db.workspace.findUnique({ where: { id: item.workspaceId }, select: { publishingPausedAt: true } });
+  if (ws?.publishingPausedAt && item.status === "scheduled") return "skipped: publishing paused";
 
   // State guard: only one runner can move scheduled -> publishing.
   if (item.status === "scheduled") {

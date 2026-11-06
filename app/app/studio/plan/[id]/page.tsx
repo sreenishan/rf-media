@@ -13,6 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { PageHeader, Progress } from "@/components/ui/misc";
 import { PlatformIcon, StatusBadge } from "@/components/domain";
 import { PlanActions, PlanProgressPoller } from "./plan-actions";
+import { AutoContinueSwitch } from "@/app/app/automation/client";
+import { CONTINUE_DAYS_BEFORE_END } from "@/lib/automation";
+import { addDays } from "@/lib/content-plan";
 
 export const metadata = { title: "Content plan" };
 export const maxDuration = 60;
@@ -96,6 +99,31 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
           {count("review")} in review · {count("approved")} approved · {count("scheduled")} scheduled · {count("published")} published
           {fromTemplate > 0 && ` · ${fromTemplate} topic${fromTemplate === 1 ? "" : "s"} from templates (the AI outline was unavailable or repeated itself)`}
         </p>
+      </Card>
+
+      <Card className="mb-6 flex flex-wrap items-center gap-4 p-5">
+        <div className="min-w-0 flex-1 basis-72">
+          <p className="text-sm font-medium text-fg">Continue automatically</p>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {plan.nextPlanId ? (
+              <>
+                The next period was already planned:{" "}
+                <Link href={`/app/studio/plan/${plan.nextPlanId}`} className="text-primary hover:underline">
+                  open the next plan
+                </Link>
+                .
+              </>
+            ) : (
+              `Plan the next ${plan.days} days with the same settings on ${addDays(addDays(plan.startDate, plan.days), -CONTINUE_DAYS_BEFORE_END)}. ${ctx.workspace.automationMode === "automatic" ? "Fully automatic mode is on: drafts that pass every check are scheduled." : "Approval mode: drafts go to Approvals."}`
+            )}
+          </p>
+          {plan.continuedFromId && <p className="mt-1 text-xs text-muted">This plan was created automatically.</p>}
+          {plan.autoContinueNote && <p className="mt-1 text-xs text-danger">{plan.autoContinueNote}</p>}
+        </div>
+        <Link href="/app/automation" className="text-xs text-muted hover:text-fg">
+          Automation settings
+        </Link>
+        <AutoContinueSwitch planId={plan.id} enabled={plan.autoContinue} disabled={!!plan.nextPlanId || !ctx.can("content.create")} label="Continue this plan automatically" />
       </Card>
 
       <div className="space-y-6">

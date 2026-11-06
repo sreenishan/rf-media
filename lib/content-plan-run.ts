@@ -8,6 +8,7 @@ import { reviewContent } from "@/lib/ai/review";
 import { assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { PublishError } from "@/lib/integrations/adapters";
 import { JobDeferred } from "@/lib/jobs/queue";
+import { afterPlanDraft } from "@/lib/automation";
 import type { GenerateInput } from "@/lib/validation";
 import { applyHashtagPref, parsePlanSettings } from "@/lib/content-plan";
 
@@ -98,7 +99,9 @@ export async function draftPlanPost(contentId: string): Promise<string> {
     data: { contentItemId: item.id, action: "created", note: `Drafted with AI for the plan “${plan.name}”.${c.rationale ? ` Why: ${c.rationale}` : ""}`.slice(0, 1000) },
   });
   await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: gen.provider, model: gen.model, promptVersion: gen.promptVersion, contentPlanId: plan.id });
-  return "drafted";
+  // Plans created by auto-continue: send for approval, or schedule in fully automatic mode.
+  const next = await afterPlanDraft(item.id);
+  return next === "manual" ? "drafted" : `drafted, ${next === "scheduled" ? "scheduled" : "sent for approval"}`;
 }
 
 /** Shows the reason on the placeholder; after the last attempt it stays an idea the team can retry. */

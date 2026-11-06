@@ -1,0 +1,172 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { UserError } from "@/lib/action";
+import { toJson } from "@/lib/json";
+import { loadBrandContext } from "@/lib/brand-context";
+import { outlineTopics } from "@/lib/ai/plan-outline";
+import { aiLimit, assertCan, usageThisMonth } from "@/lib/billing/entitlements";
+import { bestTimeFor } from "@/lib/analytics/queries";
+import { WINDOWS } from "@/lib/analytics/best-time";
+import { enqueue } from "@/lib/jobs/queue";
+import { dayKey, zonedWallTimeToUtc } from "@/lib/time";
+import { FORMATS } from "@/lib/platforms";
+import { GOALS } from "@/lib/content";
+import {
+  HASHTAG_PREFS,
+  MAX_POSTS_PER_DAY,
+  PLAN_CATEGORIES,
+  addDays,
+  assignTopics,
+  planSlots,
+  slotReason,
+  type OutlineEntry,
+  type PlanCategory,
+  type PlanSettings,
+} from "@/lib/content-plan";
+
+export const planSchema = z.object({
+  name: z.string().trim().max(80).default(""),
+  accountIds: z.array(z.string().uuid()).min(1, "Choose at least one account.").max(4, "Choose up to 4 accounts."),
+  days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a start date"),
+  postsPerDay: z.number().int().min(1).max(MAX_POSTS_PER_DAY),
+  categories: z.array(z.string().min(1).max(60)).min(1, "Choose at least one category.").max(10),
+  goal: z.enum(GOALS.map((g) => g.value) as [string, ...string[]]),
+  tone: z.string().min(1).max(40),
+  language: z.string().min(1).max(40),
+  format: z.enum(["auto", ...FORMATS]),
+  length: z.enum(["short", "medium", "long"]).default("medium"),
+  hashtags: z.enum(HASHTAG_PREFS.map((h) => h.value) as [HashtagValue, ...HashtagValue[]]),
+  cta: z.string().trim().max(200).default(""),
+  times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use times like 09:30")).max(MAX_POSTS_PER_DAY).default([]),
+  notes: z.string().trim().max(500).default(""),
+  campaignId: z.string().uuid().nullable().optional(),
+});
+type HashtagValue = (typeof HASHTAG_PREFS)[number]["value"];
+
+export type PlanInput = z.infer<typeof planSchema>;
+
+/**
+ * Creates a plan: every post appears at once as a placeholder on its date, then AI drafts are
+ * written in the background through the job queue (retried on failure, never published by this).
+ * Used by the plan form and by auto-continue (which passes `continuedFromId`).
+ */
+export async function createPlanFromInput(
+  workspace: { id: string; timezone: string },
+  userId: string,
+  input: PlanInput,
+  opts: { continuedFromId?: string; autoContinue?: boolean } = {},
+): Promise<{ planId: string; posts: number }> {
+  const ws = workspace.id;
+  const tz = workspace.timezone;
+  const ent = await assertCan(ws, { meter: "ai_generation", write: true });
+  const today = dayKey(new Date(), tz);
+  if (input.startDate < today) throw new UserError("Start today or later.");
+  if (input.startDate > addDays(today, 180)) throw new UserError("Start within the next six months.");
+
+  const accounts = await db.socialAccount.findMany({ where: { id: { in: input.accountIds }, workspaceId: ws, connectionStatus: { not: "disconnected" } } });
+  if (accounts.length !== new Set(input.accountIds).size) throw new UserError("Choose accounts from this workspace.");
+  if (input.campaignId && !(await db.campaign.count({ where: { id: input.campaignId, workspaceId: ws } }))) throw new UserError("That campaign doesn't exist.");
+
+  // Categories: presets by key, or the workspace's own content pillars ("pillar:<id>").
+  const pillarIds = input.categories.filter((c) => c.startsWith("pillar:")).map((c) => c.slice(7));
+  const pillars = pillarIds.length ? await db.contentPillar.findMany({ where: { workspaceId: ws, id: { in: pillarIds } } }) : [];
+  const categories: PlanCategory[] = input.categories.flatMap((key): PlanCategory[] => {
+    if (key.startsWith("pillar:")) {
+      const p = pillars.find((x) => x.id === key.slice(7));
+      return p ? [{ key, label: p.name, hint: p.description || `a post for the “${p.name}” content pillar`, pillarId: p.id }] : [];
+    }
+    const preset = PLAN_CATEGORIES.find((c) => c.key === key);
+    return preset ? [{ ...preset }] : [];
+  });
+  if (!categories.length) throw new UserError("Choose at least one category.");
+
+  const best = await bestTimeFor(ws, { accountIds: accounts.map((a) => a.id), timeZone: tz });
+  const bestSlots = best.status === "ok" ? best.recommendations.map((r) => ({ day: r.day, hour: WINDOWS[r.window]!.start })) : [];
+  const soonest = Date.now() + 10 * 60_000;
+  const slots = planSlots({
+    startDate: input.startDate,
+    days: input.days,
+    postsPerDay: input.postsPerDay,
+    accounts: accounts.map((a) => ({ id: a.id, platform: a.platform })),
+    format: input.format,
+    categories,
+    times: input.times,
+    best: bestSlots,
+  })
+    .map((s) => ({ ...s, at: zonedWallTimeToUtc(`${s.date}T${s.time}`, tz) }))
+    // Today's slots that have already passed (or are minutes away) are left out.
+    .filter((s) => s.at.getTime() >= soonest)
+    .map((s, index) => ({ ...s, index }));
+  if (!slots.length) throw new UserError("Every time in this plan has already passed. Start tomorrow or choose later times.");
+
+  const used = await usageThisMonth(ws, "ai_generation");
+  const left = Math.max(0, aiLimit(ent.plan) - used);
+  if (slots.length > left) {
+    throw new UserError(`This plan needs ${slots.length} AI drafts and you have ${left} left this month. Choose fewer days, accounts or posts per day.`);
+  }
+
+  const brand = await loadBrandContext(ws);
+  const recent = await db.contentItem.findMany({
+    where: { workspaceId: ws, createdAt: { gte: new Date(Date.now() - 60 * 86400_000) } },
+    select: { title: true },
+    orderBy: { createdAt: "desc" },
+    take: 80,
+  });
+  const recentTitles = recent.map((r) => r.title).filter(Boolean);
+  const goalLabel = GOALS.find((g) => g.value === input.goal)?.label ?? input.goal;
+  const aiTopics = await outlineTopics(slots, brand, { goal: goalLabel, notes: input.notes, recentTitles });
+  const topics = assignTopics(slots, aiTopics, brand.productsServices, recentTitles);
+
+  const planId = randomUUID();
+  const outline: OutlineEntry[] = slots.map((s, i) => ({
+    id: randomUUID(),
+    title: topics[i]!.title,
+    angle: topics[i]!.angle,
+    category: s.category.label,
+    pillarId: s.category.pillarId ?? null,
+    why: slotReason(s),
+    source: topics[i]!.source,
+  }));
+  const settings: PlanSettings = {
+    accountIds: accounts.map((a) => a.id),
+    categories: input.categories,
+    goal: input.goal,
+    tone: input.tone,
+    language: input.language,
+    format: input.format,
+    length: input.length,
+    hashtags: input.hashtags,
+    cta: input.cta,
+    times: input.times,
+    notes: input.notes,
+    campaignId: input.campaignId ?? null,
+    outline,
+  };
+  const name = input.name || `${input.days}-day plan from ${new Date(`${input.startDate}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" })}`;
+
+  await db.$transaction([
+    db.contentPlan.create({ data: { id: planId, workspaceId: ws, createdById: userId, continuedFromId: opts.continuedFromId ?? null, autoContinue: opts.autoContinue ?? false, name, startDate: input.startDate, days: input.days, postsPerDay: input.postsPerDay, settings: toJson(settings) } }),
+    db.contentItem.createMany({
+      data: slots.map((s, i) => ({
+        id: outline[i]!.id,
+        workspaceId: ws,
+        createdById: userId,
+        socialAccountId: s.accountId,
+        campaignId: input.campaignId ?? null,
+        contentPillarId: s.category.pillarId ?? null,
+        contentPlanId: planId,
+        title: outline[i]!.title,
+        goal: input.goal,
+        format: s.format,
+        status: "idea",
+        scheduledAt: s.at,
+        aiAssisted: true,
+      })),
+    }),
+  ]);
+  for (const o of outline) await enqueue("generate_plan_post", `plan-draft:${o.id}`, { contentId: o.id }, { workspaceId: ws, maxAttempts: 3 });
+  return { planId, posts: slots.length };
+}

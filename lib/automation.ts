@@ -1,0 +1,209 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { UserError } from "@/lib/action";
+import { logAudit, notify } from "@/lib/activity";
+import { stringList } from "@/lib/json";
+import { enqueue } from "@/lib/jobs/queue";
+import { scheduleAt } from "@/lib/content-schedule";
+import { createPlanFromInput, planSchema } from "@/lib/content-plan-create";
+import { addDays, parsePlanSettings } from "@/lib/content-plan";
+import { dayKey, formatInZone } from "@/lib/time";
+
+export const AUTOMATION_MODES = ["approval", "automatic"] as const;
+export type AutomationMode = (typeof AUTOMATION_MODES)[number];
+
+/** Auto-continue creates the next plan this many days before the current one ends. */
+export const CONTINUE_DAYS_BEFORE_END = 3;
+
+// ---------------------------------------------------------------- publishing pause / stop
+
+export async function pausePublishing(workspaceId: string, userId: string) {
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { publishingPausedAt: true } });
+  if (ws.publishingPausedAt) return { alreadyPaused: true };
+  await db.workspace.update({ where: { id: workspaceId }, data: { publishingPausedAt: new Date(), publishingPausedById: userId } });
+  await logAudit(workspaceId, userId, "automation.publishing_paused", "workspace", workspaceId);
+  await notify(workspaceId, { roles: ["owner", "admin"] }, { type: "automation", title: "Publishing paused", body: "Nothing will be published until someone resumes it on the Automation page.", link: "/app/automation" });
+  return { alreadyPaused: false };
+}
+
+/**
+ * Resumes publishing. Future posts are queued again; posts whose time passed during the pause are
+ * moved back to Approved with a note, so nothing goes out late without someone choosing to.
+ */
+export async function resumePublishing(workspaceId: string, userId: string, now = new Date()) {
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { publishingPausedAt: true, timezone: true } });
+  if (!ws.publishingPausedAt) return { requeued: 0, missed: 0 };
+  await db.workspace.update({ where: { id: workspaceId }, data: { publishingPausedAt: null, publishingPausedById: null } });
+  // Includes posts that fell due just before the pause but weren't run yet. Posts whose reminder was
+  // already sent stay "scheduled" until someone marks them published, so they're left alone.
+  const scheduled = await db.contentItem.findMany({ where: { workspaceId, status: "scheduled", scheduledAt: { not: null } }, select: { id: true, scheduledAt: true, publishMode: true } });
+  let requeued = 0;
+  let missed = 0;
+  for (const item of scheduled) {
+    const when = item.scheduledAt!;
+    if (item.publishMode === "reminder" && when.getTime() < now.getTime()) continue;
+    if (when.getTime() >= now.getTime() + 30_000) {
+      await enqueue("publish_content", `publish:${item.id}:${when.toISOString()}`, { contentId: item.id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId, rearm: true });
+      requeued++;
+    } else {
+      const note = `Its time (${formatInZone(when, ws.timezone)}) passed while publishing was paused. Pick a new time to schedule it.`;
+      const moved = await db.contentItem.updateMany({ where: { id: item.id, status: "scheduled" }, data: { status: "approved", lastError: note } });
+      if (moved.count) {
+        await db.contentActivity.create({ data: { contentItemId: item.id, actorUserId: userId, action: "unscheduled", note } });
+        missed++;
+      }
+    }
+  }
+  await logAudit(workspaceId, userId, "automation.publishing_resumed", "workspace", workspaceId, { requeued, missed });
+  if (missed) {
+    await notify(workspaceId, { roles: ["owner", "admin"] }, { type: "automation", title: `${missed} post${missed === 1 ? "" : "s"} missed ${missed === 1 ? "its" : "their"} time during the pause`, body: "They're back in Approved. Pick new times to schedule them.", link: "/app/calendar?view=list" });
+  }
+  return { requeued, missed };
+}
+
+/** Moves every post scheduled for the future back to Approved. Their queued jobs then do nothing. */
+export async function stopAllScheduled(workspaceId: string, userId: string, now = new Date()) {
+  const items = await db.contentItem.findMany({ where: { workspaceId, status: "scheduled", scheduledAt: { gt: now } }, select: { id: true } });
+  if (!items.length) return { stopped: 0 };
+  const ids = items.map((i) => i.id);
+  const res = await db.contentItem.updateMany({ where: { id: { in: ids }, status: "scheduled" }, data: { status: "approved" } });
+  await db.contentActivity.createMany({ data: ids.map((id) => ({ contentItemId: id, actorUserId: userId, action: "unscheduled", note: "Removed from the schedule by “Stop all scheduled publishing”." })) });
+  await logAudit(workspaceId, userId, "automation.stopped_all", "workspace", workspaceId, { stopped: res.count });
+  await notify(workspaceId, { roles: ["owner", "admin"] }, { type: "automation", title: "All scheduled publishing stopped", body: `${res.count} post${res.count === 1 ? "" : "s"} moved back to Approved.`, link: "/app/calendar?view=list" });
+  return { stopped: res.count };
+}
+
+// ---------------------------------------------------------------- mode
+
+/**
+ * Switches the automation mode. Fully automatic needs explicit consent, can't be combined with
+ * "require approval", and is recorded in the audit log with who agreed and when.
+ */
+export async function setAutomationMode(workspaceId: string, user: { id: string; name: string; emailVerifiedAt: Date | null }, mode: AutomationMode, consent: boolean) {
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { automationMode: true, requireApproval: true } });
+  if (mode === ws.automationMode) return;
+  if (mode === "automatic") {
+    if (!consent) throw new UserError("Confirm that you understand posts will be published without review.");
+    if (ws.requireApproval) throw new UserError("This workspace requires approval before scheduling. Turn that off on the Team page first, or keep approval mode.");
+    if (!user.emailVerifiedAt) throw new UserError("Verify your email address before turning on fully automatic mode.");
+    await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "automatic", automaticConsentAt: new Date(), automaticConsentById: user.id } });
+    await logAudit(workspaceId, user.id, "automation.mode_automatic", "workspace", workspaceId, { consent: "Posts created by automation may be scheduled and published without review." });
+    await notify(workspaceId, { roles: ["owner", "admin"] }, { type: "automation", title: "Fully automatic mode turned on", body: `${user.name} allowed automation to schedule posts without review.`, link: "/app/automation" });
+  } else {
+    await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "approval", automaticConsentAt: null, automaticConsentById: null } });
+    await logAudit(workspaceId, user.id, "automation.mode_approval", "workspace", workspaceId);
+  }
+}
+
+// ---------------------------------------------------------------- after a plan draft is written
+
+/**
+ * Called when a content-plan draft has been written. Only plans that auto-continue created are
+ * handled: in approval mode the draft goes for approval; in fully automatic mode it is scheduled at
+ * its planned time if it passes every check and has nothing to review, otherwise it goes for approval.
+ */
+export async function afterPlanDraft(contentId: string, now = new Date()): Promise<"manual" | "review" | "scheduled"> {
+  const item = await db.contentItem.findUnique({ where: { id: contentId }, select: { id: true, status: true, workspaceId: true, contentPlanId: true, reviewFlags: true, scheduledAt: true, createdById: true } });
+  if (!item?.contentPlanId || item.status !== "draft") return "manual";
+  const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId }, select: { continuedFromId: true, createdById: true } });
+  if (!plan?.continuedFromId) return "manual";
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { id: true, automationMode: true, requireApproval: true } });
+
+  let reason = "Approval mode: automation never schedules posts on its own.";
+  if (ws.automationMode === "automatic" && !ws.requireApproval) {
+    const flags = stringList(item.reviewFlags);
+    const member = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: plan.createdById, status: "active" }, include: { user: { select: { id: true, emailVerifiedAt: true } } } });
+    if (flags.length) reason = `It has ${flags.length} item${flags.length === 1 ? "" : "s"} to check before publishing.`;
+    else if (!item.scheduledAt || item.scheduledAt.getTime() < now.getTime() + 5 * 60_000) reason = "Its planned time has passed.";
+    else if (!member) reason = "The person who set up this plan is no longer in the workspace.";
+    else {
+      try {
+        await scheduleAt({ user: member.user, workspace: ws }, item.id, item.scheduledAt, { note: "Scheduled automatically (fully automatic mode)" });
+        return "scheduled";
+      } catch (err) {
+        if (!(err instanceof UserError)) throw err;
+        reason = err.message;
+      }
+    }
+  }
+  const moved = await db.contentItem.updateMany({ where: { id: item.id, status: "draft" }, data: { status: "review" } });
+  if (moved.count) await db.contentActivity.create({ data: { contentItemId: item.id, action: "submitted", note: `Sent for approval automatically. ${reason}`.slice(0, 1000) } });
+  return "review";
+}
+
+// ---------------------------------------------------------------- auto-continue
+
+/**
+ * Creates the next period for plans set to continue, a few days before they end, with the same
+ * settings. Runs from the scheduler; `limit` keeps one run short (each plan makes one AI call).
+ */
+export async function runAutoContinue(opts: { now?: Date; limit?: number } = {}) {
+  const now = opts.now ?? new Date();
+  const plans = await db.contentPlan.findMany({
+    where: { autoContinue: true, nextPlanId: null },
+    include: { workspace: { select: { id: true, timezone: true, automationMode: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  let created = 0;
+  for (const plan of plans) {
+    if (created >= (opts.limit ?? 1)) break;
+    const tz = plan.workspace.timezone;
+    const today = dayKey(now, tz);
+    const nextStart = addDays(plan.startDate, plan.days);
+    if (today < addDays(nextStart, -CONTINUE_DAYS_BEFORE_END)) continue;
+    const settings = parsePlanSettings(plan.settings);
+    const startDate = nextStart > today ? nextStart : addDays(today, 1);
+    const note = async (text: string) => {
+      if (plan.autoContinueNote === text) return;
+      await db.contentPlan.update({ where: { id: plan.id }, data: { autoContinueNote: text } });
+      await notify(plan.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, { type: "automation", title: `Couldn't plan the next ${plan.days} days`, body: text, link: `/app/studio/plan/${plan.id}` });
+    };
+    const member = await db.workspaceMember.findFirst({ where: { workspaceId: plan.workspaceId, userId: plan.createdById, status: "active" } });
+    if (!member) {
+      await note("The person who set up this plan is no longer in the workspace. Turn auto-continue on again from your own account.");
+      continue;
+    }
+    const accounts = await db.socialAccount.findMany({ where: { id: { in: settings.accountIds }, workspaceId: plan.workspaceId, connectionStatus: { not: "disconnected" } }, select: { id: true } });
+    const parsed = planSchema.safeParse({
+      name: "",
+      accountIds: accounts.map((a) => a.id),
+      days: plan.days,
+      startDate,
+      postsPerDay: plan.postsPerDay,
+      categories: settings.categories,
+      goal: settings.goal,
+      tone: settings.tone,
+      language: settings.language,
+      format: settings.format,
+      length: settings.length,
+      hashtags: settings.hashtags,
+      cta: settings.cta,
+      times: settings.times,
+      notes: settings.notes,
+      campaignId: settings.campaignId,
+    });
+    if (!parsed.success) {
+      await note(accounts.length ? "This plan's settings are no longer valid. Create the next plan by hand." : "None of this plan's accounts are connected any more.");
+      continue;
+    }
+    try {
+      const { planId, posts } = await createPlanFromInput({ id: plan.workspaceId, timezone: tz }, plan.createdById, parsed.data, { continuedFromId: plan.id, autoContinue: true });
+      await db.contentPlan.update({ where: { id: plan.id }, data: { nextPlanId: planId, autoContinueNote: null } });
+      await logAudit(plan.workspaceId, null, "content_plan.continued", "content_plan", planId, { from: plan.id, posts, mode: plan.workspace.automationMode });
+      await notify(plan.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, {
+        type: "automation",
+        title: `The next ${plan.days} days were planned automatically`,
+        body:
+          plan.workspace.automationMode === "automatic"
+            ? `${posts} posts are being written. Posts that pass every check are scheduled; anything to review goes to Approvals.`
+            : `${posts} posts are being written and will go to Approvals for review.`,
+        link: `/app/studio/plan/${planId}`,
+      });
+      created++;
+    } catch (err) {
+      if (!(err instanceof UserError)) throw err;
+      await note(err.message);
+    }
+  }
+  return { plansContinued: created };
+}

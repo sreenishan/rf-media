@@ -7,6 +7,7 @@ import {
   WandSparkles,
   CalendarDays,
   CalendarRange,
+  Bot,
   ImageIcon,
   CheckCheck,
   Send,
@@ -55,6 +56,7 @@ export const NAV: NavGroup[] = [
       { href: "/app/media", label: "Media library", icon: ImageIcon, description: "Images, videos and brand assets", keywords: "upload assets" },
       { href: "/app/approvals", label: "Approvals", icon: CheckCheck, description: "Content waiting for review" },
       { href: "/app/publishing", label: "Publishing", icon: Send, description: "Queue and publish history", keywords: "queue failed retry" },
+      { href: "/app/automation", label: "Automation", icon: Bot, description: "Approval or automatic mode, pause and stop publishing", keywords: "autopilot pause stop automatic approval" },
     ],
   },
   {

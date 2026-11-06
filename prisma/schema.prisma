@@ -62,6 +62,14 @@ model Workspace {
   planId                String    @default("trial")
   timezone              String    @default("Asia/Kolkata")
   requireApproval       Boolean   @default(false)
+  /// Automation mode: "approval" (default: automation never schedules anything) or "automatic"
+  /// (automation may schedule AI drafts that pass every check). Switching to automatic needs explicit consent.
+  automationMode        String    @default("approval")
+  automaticConsentAt    DateTime?
+  automaticConsentById  String?
+  /// When set, nothing is published: due posts stay scheduled until publishing resumes.
+  publishingPausedAt    DateTime?
+  publishingPausedById  String?
   onboardingCompletedAt DateTime?
   /// White-label report branding (agencies): shown on reports instead of / alongside RF Media.
   reportBrandName       String    @default("")
@@ -714,18 +722,26 @@ model WebhookDelivery {
 
 /// A multi-day AI content plan: its settings and outline. Posts link back via ContentItem.contentPlanId.
 model ContentPlan {
-  id          String    @id @default(uuid())
-  workspaceId String
-  createdById String
-  name        String
+  id               String    @id @default(uuid())
+  workspaceId      String
+  createdById      String
+  name             String
   /// First day, YYYY-MM-DD in the workspace time zone.
-  startDate   String
-  days        Int
-  postsPerDay Int
+  startDate        String
+  days             Int
+  postsPerDay      Int
   /// JSON: accounts, categories, goal, tone, language, format, hashtag preference, times, notes.
-  settings    String    @default("{}")
-  createdAt   DateTime  @default(now())
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  settings         String    @default("{}")
+  /// Create the next period automatically when this one nears its end.
+  autoContinue     Boolean   @default(false)
+  /// Set on plans that auto-continue created (their posts are handled by the automation mode).
+  continuedFromId  String?
+  /// The plan auto-continue created after this one.
+  nextPlanId       String?
+  /// Why the last auto-continue attempt didn't create a plan (e.g. AI limit), shown on the page.
+  autoContinueNote String?
+  createdAt        DateTime  @default(now())
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
 }

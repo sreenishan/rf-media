@@ -115,8 +115,10 @@ export const removeMember = workspaceAction("team.manage", z.object({ memberId: 
 });
 
 export const setRequireApproval = workspaceAction("workspace.manage", z.object({ enabled: z.boolean() }), async ({ enabled }, ctx) => {
-  await db.workspace.update({ where: { id: ctx.workspace.id }, data: { requireApproval: enabled } });
-  await logAudit(ctx.workspace.id, ctx.user.id, "workspace.approval_setting", "workspace", ctx.workspace.id, { enabled });
+  // Requiring approval and fully automatic publishing contradict each other: approval wins.
+  const switchMode = enabled && ctx.workspace.automationMode === "automatic";
+  await db.workspace.update({ where: { id: ctx.workspace.id }, data: { requireApproval: enabled, ...(switchMode && { automationMode: "approval", automaticConsentAt: null, automaticConsentById: null }) } });
+  await logAudit(ctx.workspace.id, ctx.user.id, "workspace.approval_setting", "workspace", ctx.workspace.id, { enabled, ...(switchMode && { automationMode: "approval" }) });
   revalidatePath("/app/team");
   return { ok: true, message: enabled ? "Approval is now required before scheduling" : "Approval is now optional" };
 });

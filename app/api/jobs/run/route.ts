@@ -4,6 +4,7 @@ import { safeEqual } from "@/lib/crypto";
 import { runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
+import { runAutoContinue } from "@/lib/automation";
 import { db } from "@/lib/db";
 import { SCHEDULER_HEARTBEAT_KEY } from "@/lib/jobs/queue";
 
@@ -29,7 +30,12 @@ async function run(req: Request) {
   const scheduled = await scheduleDailySyncs();
   // Publishing first: it's time-critical. AI drafting for content plans gets the remaining time.
   const results = await runDueJobs(25, { excludeTypes: ["generate_plan_post"] });
-  const drafts = await runPlanDrafts({ budgetMs: 30_000 });
+  // Auto-continue makes one AI call per plan, so at most one plan per run, and drafting gets less time when it ran.
+  const continued = await runAutoContinue({ limit: 1 }).catch((err) => {
+    console.error("[automation] auto-continue failed", err instanceof Error ? err.message : err);
+    return { plansContinued: 0, error: true };
+  });
+  const drafts = await runPlanDrafts({ budgetMs: continued.plansContinued ? 10_000 : 30_000 });
   // Campaign alerts never repeat within a week, so running them on every call is safe.
   const alerts = await runCampaignAlerts().catch((err) => {
     console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);
@@ -40,7 +46,7 @@ async function run(req: Request) {
     console.error("[recurring] failed", err instanceof Error ? err.message : err);
     return { recurringDraftsCreated: 0, error: true };
   });
-  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, accountsScheduled: scheduled, ...alerts, ...recurring });
+  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, ...continued, accountsScheduled: scheduled, ...alerts, ...recurring });
 }
 
 export const GET = run;
