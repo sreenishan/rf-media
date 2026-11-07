@@ -59,7 +59,8 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
       { scope: "instagram_business_content_publish", reason: "Publish posts you schedule and approve" },
     ],
     analyticsNotes: "Requires an Instagram professional (business or creator) account. A Facebook Page isn't needed.",
-    publishingNotes: "Stories are not published via API here; they use the reminder workflow.",
+    publishingNotes:
+      "Photos, carousels (2–20 photos and videos) and reels publish directly. Photos are converted to JPEG when needed and must be between 4:5 and 1.91:1. Stories use the reminder workflow. Instagram allows about 50 posts a day from apps.",
     docsUrl: "https://developers.facebook.com/docs/instagram-platform",
   },
   facebook: {

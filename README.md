@@ -61,7 +61,7 @@ In local development, emails (verification, password reset, invitations) are wri
 | `META_APP_ID/SECRET` | Facebook Pages | Meta app review required for `pages_manage_posts` and insights scopes |
 | `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |
 | `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
-| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin`. Others use the reminder workflow. |
+| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin,instagram`. Others use the reminder workflow. Instagram also needs `STORAGE_DRIVER=s3`: it downloads media from presigned links |
 | `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_<PLAN>_<INTERVAL>` | billing | otherwise simulated checkout in non-production |
 
 OAuth redirect URI to register with each provider: `${APP_URL}/api/oauth/<platform>/callback`.
@@ -101,7 +101,7 @@ tests/                Vitest unit + integration tests
 
 ### Publishing pipeline
 
-Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<scheduledAt>`. The runner atomically claims jobs, then moves content `scheduled → publishing` with a conditional update, so concurrent runners or retries can never publish twice (covered by `tests/publishing.test.ts`). Rescheduled posts make old jobs no-ops. Failures retry with exponential backoff, then mark the post **failed** with an explanation and notify the team. A post is only marked **published** when the platform returns a post ID. Where direct publishing isn't verified or supported, the post goes through the **reminder workflow**: at the scheduled time the team is notified with the content ready to copy, and marks it published manually.
+Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<scheduledAt>`. The runner atomically claims jobs, then moves content `scheduled → publishing` with a conditional update, so concurrent runners or retries can never publish twice (covered by `tests/publishing.test.ts`). Rescheduled posts make old jobs no-ops. Failures retry with exponential backoff, then mark the post **failed** with an explanation and notify the team. A post is only marked **published** when the platform returns a post ID. Instagram publishes in steps (upload, video processing, publish): each step is saved on the post, so a retry picks up where the last one stopped, and waiting for a video doesn't use up a retry. Where direct publishing isn't verified or supported, the post goes through the **reminder workflow**: at the scheduled time the team is notified with the content ready to copy, and marks it published manually.
 
 ### Metrics & recommendations
 
@@ -115,8 +115,8 @@ Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<s
 |---|---|
 | OAuth connect (Meta, LinkedIn, Google/YouTube) | Implemented; requires your OAuth app credentials and platform review |
 | Profile identification after connect | Implemented (LinkedIn userinfo, YouTube channels, Meta pages/IG business) |
-| Direct publishing | **LinkedIn**: text, single-image and multi-image posts for profiles and Company Pages, behind `FEATURE_PUBLISHING_PLATFORMS`. Other platforms use the reminder workflow until their adapters are verified |
-| Analytics import | **LinkedIn**: daily metrics, per-post stats, Company Page posts and follower history (see the setup guide for which LinkedIn approvals each needs). Other platforms: not yet — sync verifies the connection and says so. Demo accounts provide sample data outside production |
+| Direct publishing | **LinkedIn**: text, single-image and multi-image posts for profiles and Company Pages. **Instagram**: photos, carousels (2–20) and reels, with JPEG conversion and Instagram's checks before scheduling ([setup guide](docs/instagram-setup.md)). Both behind `FEATURE_PUBLISHING_PLATFORMS`. Other platforms use the reminder workflow until their adapters are verified |
+| Analytics import | **LinkedIn**: daily metrics, per-post stats, Company Page posts and follower history (see the setup guide for which LinkedIn approvals each needs). **Instagram**: posts and reels from the last 180 days with their insights, daily reach, views and followers. Other platforms: not yet — sync verifies the connection and says so. Demo accounts provide sample data outside production |
 | Token refresh | Automatic when the provider issues refresh tokens; otherwise owners are warned a week before expiry |
 | TikTok, Pinterest, X | Planned (app review required) |
 | Competitor data | Team-logged public observations only (no scraping, no private data) |
@@ -130,4 +130,4 @@ Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<s
 npm test
 ```
 
-Covers metric formulas, best-time estimation, audit scoring, permissions, token encryption, UTM building, billing webhook transitions and signature verification, content safety checks, platform validation, timezone/DST conversion, weekly planning, input validation, and publishing idempotency against a real database.
+Covers metric formulas, best-time estimation, audit scoring, permissions, token encryption, UTM building, billing webhook transitions and signature verification, content safety checks, platform validation, timezone/DST conversion, weekly planning, input validation, and publishing idempotency against a real database. LinkedIn and Instagram publishing run end to end against stand-ins for their APIs (`tests/helpers/fake-linkedin.ts`, `tests/helpers/fake-instagram.ts`).

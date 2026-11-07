@@ -180,10 +180,20 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
   extraMedia.forEach((m) => mediaById.set(m.id, m));
   const selectedMedia = c.mediaAssetIds.map((id) => mediaById.get(id)).filter(Boolean) as MediaItem[];
 
-  const validations = validateForPlatform({ platform: platform.id, format: c.format, hook: c.hook, caption: c.caption, cta: c.cta, hashtags: c.hashtags, mediaCount: selectedMedia.length });
+  const route = routeFor(account, c.format);
+  const validations = validateForPlatform({
+    platform: platform.id,
+    format: c.format,
+    hook: c.hook,
+    caption: c.caption,
+    cta: c.cta,
+    hashtags: c.hashtags,
+    mediaCount: selectedMedia.length,
+    media: selectedMedia,
+    direct: route.mode === "direct",
+  });
   const errors = validations.filter((v) => v.level === "error");
   const fullText = composeCaption(c);
-  const route = routeFor(account, c.format);
   // The account's own above-average hashtags that aren't on this post yet.
   const suggestedTags = (account ? (options.performance[account.id]?.topHashtags ?? []) : []).filter((t) => !c.hashtags.some((h) => h.toLowerCase() === t.tag)).slice(0, 5);
   const score = scoreContent({

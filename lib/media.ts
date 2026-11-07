@@ -3,13 +3,16 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "@/lib/env";
+import { signValue, verifySignedValue } from "@/lib/crypto";
 
 /**
  * Object storage for uploaded media. Local disk in development (STORAGE_DRIVER=local); any
  * S3-compatible bucket in staging/production (STORAGE_DRIVER=s3: AWS S3, Cloudflare R2, Backblaze B2…).
- * Keys are namespaced by workspace. Files are never public — they're served through /api/media/[id],
- * which checks workspace membership.
+ * Keys are namespaced by workspace. Files are never public: they're served through /api/media/[id],
+ * which checks workspace membership. The one exception is temporaryPublicUrl, an expiring link for
+ * platforms that download a post's media themselves (Instagram).
  */
 const ROOT = path.join(process.cwd(), "storage", "media");
 
@@ -39,17 +42,53 @@ export const ALLOWED_MIME: Record<string, { kind: "image" | "video"; ext: string
 export const uploadsEnabled = env.STORAGE_DRIVER !== "none";
 
 export async function putObject(workspaceId: string, id: string, ext: string, data: Buffer, contentType?: string) {
+  return putObjectAt(path.posix.join(workspaceId, `${id}.${ext}`), data, contentType);
+}
+
+/** Writes a file at a storage path (relative, as stored in MediaAsset.storagePath). */
+export async function putObjectAt(rel: string, data: Buffer, contentType?: string) {
   if (!uploadsEnabled) throw new Error("File storage is not configured");
-  const rel = path.posix.join(workspaceId, `${id}.${ext}`);
+  if (rel.includes("..")) throw new Error("Invalid path");
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     await client.send(new PutObjectCommand({ Bucket: name, Key: objectKey(rel), Body: data, ContentType: contentType }));
     return rel;
   }
   const abs = path.join(ROOT, rel);
+  if (!abs.startsWith(ROOT)) throw new Error("Invalid path");
   await mkdir(path.dirname(abs), { recursive: true });
   await writeFile(abs, data);
   return rel;
+}
+
+/** Where a converted copy of an upload is kept (e.g. the JPEG Instagram needs), next to the original. */
+export const variantPath = (storagePath: string, variant: string, ext: string) => `${storagePath.replace(/\.[^./]+$/, "")}.${variant}.${ext}`;
+
+/**
+ * A temporary link anyone can open, for platforms that download media themselves (Instagram fetches
+ * photos and videos from a URL). With S3/R2 it's a presigned link straight to the bucket, which stays
+ * private. On local disk it's a signed link to /api/media-link, which a platform can only reach when
+ * APP_URL is public (a tunnel).
+ */
+export async function temporaryPublicUrl(rel: string, ttlSeconds = 2 * 3600): Promise<string> {
+  if (rel.includes("..")) throw new Error("Invalid path");
+  if (!uploadsEnabled) throw new Error("File storage is not configured");
+  if (env.STORAGE_DRIVER === "s3") {
+    const { client, name } = bucket();
+    return getSignedUrl(client, new GetObjectCommand({ Bucket: name, Key: objectKey(rel) }), { expiresIn: ttlSeconds });
+  }
+  const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const url = new URL("/api/media-link", env.APP_URL);
+  url.searchParams.set("p", rel);
+  url.searchParams.set("e", String(expires));
+  url.searchParams.set("s", signValue("media-link", `${rel}\n${expires}`));
+  return url.toString();
+}
+
+/** Checks a signed local media link. Returns the storage path, or null when the link is invalid or expired. */
+export function verifyMediaLink(p: string | null, e: string | null, s: string | null, now = Date.now()): string | null {
+  if (!p || !e || !s || p.includes("..") || !/^\d{1,12}$/.test(e) || Number(e) * 1000 < now) return null;
+  return verifySignedValue("media-link", `${p}\n${e}`, s) ? p : null;
 }
 
 export async function getObject(rel: string): Promise<Buffer> {

@@ -116,14 +116,17 @@ export async function failJob(id: string, attempts: number, maxAttempts: number,
   return willRetry;
 }
 
-/** Thrown by a job handler to try again later without using up an attempt (e.g. a provider rate limit). */
+/**
+ * Thrown by a job handler to try again later without using up an attempt (e.g. a provider rate limit,
+ * or a platform still processing a video). `since`: when the waiting began (default: when the job was created).
+ */
 export class JobDeferred extends Error {
-  constructor(message: string, public delayMs = 60_000) {
+  constructor(message: string, public delayMs = 60_000, public since: Date | null = null) {
     super(message);
   }
 }
 
-/** Jobs stop being deferred after this long, so a job never waits forever. */
+/** Jobs stop being deferred after waiting this long, so a job never waits forever. */
 export const MAX_DEFER_AGE_MS = 24 * 3600_000;
 
 export async function deferJob(id: string, delayMs: number, reason: string) {

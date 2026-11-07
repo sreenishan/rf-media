@@ -34,7 +34,8 @@ async function processJob(job: Job): Promise<JobResult> {
     await completeJob(job.id);
     return { id: job.id, type: job.type, outcome };
   } catch (err) {
-    if (err instanceof JobDeferred && Date.now() - job.createdAt.getTime() < MAX_DEFER_AGE_MS) {
+    // A publish job is often created days before it's due, so a handler can say when its wait began.
+    if (err instanceof JobDeferred && Date.now() - (err.since ?? job.createdAt).getTime() < MAX_DEFER_AGE_MS) {
       await deferJob(job.id, err.delayMs, err.message);
       if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, err.message, true);
       return { id: job.id, type: job.type, outcome: "deferred" };

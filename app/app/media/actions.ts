@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
-import { removeObject } from "@/lib/media";
+import { removeObject, variantPath } from "@/lib/media";
 import { stringList, toJson } from "@/lib/json";
 import { logAudit } from "@/lib/activity";
 
@@ -32,6 +32,8 @@ export const deleteAsset = workspaceAction("media.manage", z.object({ id: z.stri
   for (const d of drafts) await db.contentItem.update({ where: { id: d.id }, data: { mediaAssetIds: toJson(stringList(d.mediaAssetIds).filter((x) => x !== id)) } });
   await db.mediaAsset.delete({ where: { id } });
   await removeObject(asset.storagePath);
+  // The JPEG copy made for Instagram, if there is one.
+  if (asset.mimeType.startsWith("image/")) await removeObject(variantPath(asset.storagePath, "ig", "jpg"));
   await logAudit(ctx.workspace.id, ctx.user.id, "media.deleted", "media_asset", id, { fileName: asset.fileName });
   revalidatePath("/app/media");
   return { ok: true, message: "File deleted." };

@@ -18,7 +18,7 @@ _November 2026. Everything that can be built without outside accounts is done an
 
 **Order:** do 1 and 2 first (quick, and they unblock everything else). **Start 4 and 5 on day one** even though they come later in the list, because their reviews take weeks. Do 6 once the business is ready to take payments, and 7 just before inviting customers.
 
-**Honest status:** connecting Instagram, Facebook and YouTube is built, but importing their analytics and publishing to them is **not built yet**. Only LinkedIn has both (see the README's status table). After you create the Meta and Google apps, I build those parts using a real test account, and Meta's review needs them working before you submit. Until then those platforms use the **reminder workflow**: RF Media notifies you at the scheduled time with the post ready to paste.
+**Honest status:** LinkedIn and Instagram have analytics import and direct publishing built, tested against stand-ins for their APIs; each needs its developer app to be verified live. Facebook and YouTube can connect, but importing and publishing for them are **not built yet** (see the README's status table). Until a platform's publishing is verified and switched on, it uses the **reminder workflow**: RF Media notifies you at the scheduled time with the post ready to paste.
 
 All settings below are added in **Vercel → project → Settings → Environment Variables** (for staging: `rf-media-staging`). Each change needs a redeploy (or the next push) to take effect.
 
@@ -52,7 +52,7 @@ Without this, sign-up verification, password resets, team invites and the weekly
 Without this, images and videos can't be uploaded, so Instagram posts can't be scheduled.
 
 1. Sign up at **cloudflare.com** → **R2** → enable it (free tier: 10 GB).
-2. **Create bucket**: `rf-media-staging` (and later a separate `rf-media-production`). Keep it **private**; the app serves files itself.
+2. **Create bucket**: `rf-media-staging` (and later a separate `rf-media-production`). Keep it **private**: the app serves files itself, and Instagram gets short-lived links to the files it publishes.
 3. **Manage R2 API Tokens → Create**: permission "Object Read & Write", limited to that bucket.
 4. In Vercel set:
 
@@ -87,12 +87,12 @@ This has the longest wait, and Meta's review needs a working demo.
 3. Business login settings → OAuth redirect URI `https://rf-media-staging.vercel.app/api/oauth/instagram/callback`.
 4. Set `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` (the Instagram app ID and secret from that page, not the Meta app ID).
 
-**Built:** connecting, plus importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views. **I'll check:** connecting your real account on staging. **Still to build:** Instagram publishing (it needs image storage, step 2) and Facebook Pages (Facebook Login for Business, `META_APP_ID`/`META_APP_SECRET`, redirect `…/api/oauth/facebook/callback`).
+**Built:** connecting; importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views; and publishing photos, carousels and reels (stories use reminders). **I'll check:** connecting your real account on staging, then, once file storage (step 2) exists, publishing a photo, a carousel and a reel to it. After that, set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram` so scheduled Instagram posts publish automatically. **Still to build:** uploads that go straight to R2, because Vercel limits uploads through the app to 4.5 MB, which rules out most videos; and Facebook Pages (Facebook Login for Business, `META_APP_ID`/`META_APP_SECRET`, redirect `…/api/oauth/facebook/callback`).
 
 **Before customers can connect (start early):**
 1. Create a **Meta Business portfolio** at business.facebook.com, complete **Business verification** (business documents; takes days) and connect it to the app.
 2. Add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and the data deletion and deauthorize URLs (to be built).
-3. Submit **App Review** for `instagram_business_basic`, `instagram_business_manage_insights` and, once publishing is built, `instagram_business_content_publish`; Facebook Pages later needs `pages_show_list`, `pages_read_engagement`, `read_insights` and `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
+3. Submit **App Review** for `instagram_business_basic`, `instagram_business_manage_insights` and `instagram_business_content_publish`; Facebook Pages later needs `pages_show_list`, `pages_read_engagement`, `read_insights` and `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
 
 ## 5. Google Cloud for YouTube (start on day one)
 

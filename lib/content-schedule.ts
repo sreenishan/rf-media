@@ -37,6 +37,8 @@ export async function assertSchedulable(ctx: ScheduleActor, item: Awaited<Return
   if (item.status === "failed" && ctx.workspace.requireApproval && !item.approvedAt) throw new UserError("This post needs approval first.");
   const route = publishRoute(item.socialAccount, item.format);
   if (route.mode === "blocked") throw new UserError(route.reason);
+  const ids = stringList(item.mediaAssetIds);
+  const media = ids.length ? await db.mediaAsset.findMany({ where: { id: { in: ids }, workspaceId: item.workspaceId } }) : [];
   const errors = validateForPlatform({
     platform: item.socialAccount.platform,
     format: item.format,
@@ -44,7 +46,10 @@ export async function assertSchedulable(ctx: ScheduleActor, item: Awaited<Return
     caption: item.caption,
     cta: item.cta,
     hashtags: stringList(item.hashtags),
-    mediaCount: stringList(item.mediaAssetIds).length,
+    mediaCount: ids.length,
+    // In the order chosen: a carousel's first photo sets its shape.
+    media: ids.map((id) => media.find((m) => m.id === id)).filter((m): m is NonNullable<typeof m> => !!m),
+    direct: route.mode === "direct",
   }).filter((v) => v.level === "error");
   if (errors.length) throw new UserError(errors.map((e) => e.message).join(" "));
 }

@@ -42,14 +42,24 @@ describe("account capabilities", () => {
     }
   });
 
-  it("reports Instagram imports from the granted permissions, and no publishing yet", () => {
+  it("reports Instagram imports from the granted permissions", () => {
     const full = cap({ platform: "instagram", accountType: "business", grantedScopes: ["instagram_business_basic", "instagram_business_manage_insights"] }, true);
     expect(full.analytics!.level).toBe("yes");
     expect(full.history!.level).toBe("yes");
-    expect(full.publishing!.summary).toBe("Reminder only");
     const basic = cap({ platform: "instagram", accountType: "business", grantedScopes: ["instagram_business_basic"] });
     expect(basic.analytics!.level).toBe("partial");
     expect(basic.analytics!.reason).toMatch(/insights permission/);
+  });
+
+  it("publishes to Instagram directly only with the posting permission, publishing switched on and file storage", () => {
+    const ig = { platform: "instagram", accountType: "business", grantedScopes: ["instagram_business_basic", "instagram_business_content_publish"] };
+    const direct = cap(ig).publishing!;
+    expect(direct).toMatchObject({ summary: "Direct", level: "partial" });
+    expect(direct.reason).toMatch(/Single post, Carousel, Reel posts publish automatically.*Story posts get a reminder.*50 posts a day/);
+    expect(cap({ ...ig, grantedScopes: ["instagram_business_basic"] }).publishing!.reason).toMatch(/instagram_business_content_publish/);
+    expect(cap(ig, false).publishing!.reason).toMatch(/not switched on/);
+    const noStorage = Object.fromEntries(accountCapabilities({ ...base, ...ig }, { publishingVerified: true, uploadsEnabled: false }).map((c) => [c.key, c]));
+    expect(noStorage.publishing!.summary).toBe("Needs file storage");
   });
 
   it("labels demo accounts as simulated and disconnected ones as paused", () => {
@@ -75,6 +85,13 @@ describe("publish route", () => {
   it("publishes directly when the permission was granted", () => {
     expect(publishRoute({ ...acct, grantedScopes: JSON.stringify(["w_member_social"]) }, "post").mode).toBe("direct");
     expect(publishRoute({ ...acct, accountType: "organization", grantedScopes: JSON.stringify(["w_member_social"]) }, "post").mode).toBe("reminder");
+  });
+  it("does the same for Instagram, where stories always get a reminder", () => {
+    const ig = { ...acct, platform: "instagram", accountType: "business", grantedScopes: JSON.stringify(["instagram_business_basic", "instagram_business_content_publish"]) };
+    expect(publishRoute(ig, "reel").mode).toBe("direct");
+    expect(publishRoute(ig, "story").mode).toBe("reminder");
+    const noPosting = publishRoute({ ...ig, grantedScopes: JSON.stringify(["instagram_business_basic"]) }, "post");
+    expect(noPosting).toMatchObject({ mode: "reminder", reason: expect.stringMatching(/Instagram posting permission/) });
   });
 });
 

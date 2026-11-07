@@ -1,6 +1,7 @@
 /**
  * Pure Instagram helpers (no I/O) for the Instagram API with Instagram Login (graph.instagram.com):
- * token and profile parsing, insights mapping and the Pacific-time days Instagram reports in.
+ * token and profile parsing, insights mapping, the Pacific-time days Instagram reports in, and the
+ * publishing rules and error meanings. Safe to import in the browser (the studio's checks use it).
  * Docs: https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login
  * Unit-tested in tests/instagram.test.ts.
  */
@@ -186,4 +187,165 @@ export function regainAccessMs(headers: Headers): number | null {
     for (const m of (headers.get(h) ?? "").matchAll(/"estimated_time_to_regain_access"\s*:\s*(\d+)/g)) minutes = Math.max(minutes, Number(m[1]));
   }
   return minutes > 0 ? minutes * 60_000 : null;
+}
+
+// ------------------------------------------------------------------ publishing
+
+/** Needed to publish. Without it, the account's posts go through the reminder workflow. */
+export const IG_PUBLISH_SCOPE = "instagram_business_content_publish";
+
+/**
+ * Instagram's publishing rules (content publishing docs, v27.0). Photos that aren't JPEG or are over
+ * 8 MB are converted before upload, so neither is a check here.
+ */
+export const IG_LIMITS = {
+  hashtags: 30,
+  mentions: 20,
+  carouselItems: 20,
+  /** Feed photos run from 4:5 (portrait) to 1.91:1 (landscape). */
+  minRatio: 4 / 5,
+  maxRatio: 1.91,
+  imageBytes: 8 * 1024 * 1024,
+  /** Instagram scales wider photos down to this width anyway. */
+  imageMaxWidth: 1440,
+  reelMinSeconds: 3,
+  reelMaxSeconds: 15 * 60,
+  videoBytes: 300 * 1024 * 1024,
+} as const;
+
+/** Hashtags and @mentions as Instagram counts them (a # or @ inside a word, URL or email doesn't count). */
+export const countHashtags = (text: string) => text.match(/(?:^|[^\p{L}\p{N}_&/])#[\p{L}\p{N}_]+/gu)?.length ?? 0;
+export const countMentions = (text: string) => text.match(/(?:^|[^\p{L}\p{N}_./])@[\p{L}\p{N}_][\p{L}\p{N}_.]*/gu)?.length ?? 0;
+
+export type IgMediaFacts = { fileName?: string; mimeType: string; sizeBytes?: number | null; width?: number | null; height?: number | null; durationSeconds?: number | null };
+export type IgPostType = "image" | "reel" | "carousel";
+
+/**
+ * Which kind of Instagram post a draft becomes: one photo is a photo post, one video a reel, and
+ * two or more files a carousel. A reel must be a single video.
+ */
+export function igPostType(format: string, media: Pick<IgMediaFacts, "mimeType">[]): { type: IgPostType } | { error: string } {
+  const isVideo = (m: Pick<IgMediaFacts, "mimeType">) => m.mimeType.startsWith("video/");
+  if (!media.length) return { error: "Instagram posts need a photo or video." };
+  if (format === "reel") {
+    if (media.length > 1) return { error: "A reel is a single video. Remove the other files, or change the format to a carousel." };
+    return isVideo(media[0]!) ? { type: "reel" } : { error: "Reels need a video. Choose a video, or change the format to a single post." };
+  }
+  if (media.length === 1) return { type: isVideo(media[0]!) ? "reel" : "image" };
+  if (media.length > IG_LIMITS.carouselItems) return { error: `Instagram carousels can have up to ${IG_LIMITS.carouselItems} photos or videos; this one has ${media.length}.` };
+  return { type: "carousel" };
+}
+
+const ratioText = (r: number) => (r >= 1 ? `${(Math.round(r * 100) / 100).toString()}:1` : `1:${(Math.round((1 / r) * 100) / 100).toString()}`);
+
+/**
+ * Media rules for posts RF Media publishes to Instagram. When the post goes through the reminder
+ * workflow, the Instagram app crops and trims on its own, so the same findings are only warnings.
+ */
+export function instagramMediaIssues(format: string, media: IgMediaFacts[], direct: boolean): { level: "error" | "warning"; message: string }[] {
+  const out: { level: "error" | "warning"; message: string }[] = [];
+  // Stories are posted by hand from a reminder, in the Instagram app, which fits them to 9:16.
+  if (!media.length || format === "story") return out;
+  const level = direct ? "error" : "warning";
+  const plan = igPostType(format, media);
+  if ("error" in plan) return [{ level, message: plan.error }];
+  media.forEach((m, i) => {
+    const name = m.fileName ? `“${m.fileName}”` : media.length > 1 ? `Item ${i + 1}` : m.mimeType.startsWith("video/") ? "The video" : "The photo";
+    if (m.mimeType.startsWith("image/")) {
+      if (m.mimeType === "image/gif") out.push({ level: "warning", message: `${name} is a GIF: Instagram shows it as a still photo (its first frame).` });
+      if (m.width && m.height) {
+        const r = m.width / m.height;
+        // 1% tolerance: Instagram itself rounds, and phone crops are rarely exact.
+        if (r < IG_LIMITS.minRatio * 0.99) out.push({ level, message: `${name} is too tall for an Instagram feed post (${ratioText(r)}). Instagram accepts 4:5 portrait up to 1.91:1 landscape: crop it to 4:5 or square.` });
+        else if (r > IG_LIMITS.maxRatio * 1.01) out.push({ level, message: `${name} is too wide for an Instagram feed post (${ratioText(r)}). Instagram accepts 4:5 portrait up to 1.91:1 landscape: crop it to 1.91:1 or square.` });
+      }
+      return;
+    }
+    if ((m.sizeBytes ?? 0) > IG_LIMITS.videoBytes) out.push({ level, message: `${name} is larger than Instagram's 300 MB limit for videos.` });
+    const secs = m.durationSeconds;
+    if (secs && secs < IG_LIMITS.reelMinSeconds) out.push({ level, message: `${name} is shorter than 3 seconds, Instagram's minimum for videos.` });
+    else if (secs && plan.type === "reel" && secs > IG_LIMITS.reelMaxSeconds) out.push({ level, message: `${name} is longer than 15 minutes, Instagram's limit for reels.` });
+  });
+  return out;
+}
+
+/** What to do about a content-publishing error, by Meta's error_subcode. */
+export type IgPublishProblem = {
+  message: string;
+  /** later: same upload, after waitMs. fresh: start a new upload. ready: still processing, check again. no: needs a change. */
+  retry: "later" | "fresh" | "ready" | "no";
+  waitMs?: number;
+};
+
+const PUBLISH_PROBLEMS: Record<number, IgPublishProblem> = {
+  2207042: { message: "Instagram's daily limit for posts published by apps was reached (about 50 in 24 hours).", retry: "later", waitMs: 60 * 60_000 },
+  2207027: { message: "Instagram is still processing the media.", retry: "ready" },
+  2207020: { message: "Instagram's copy of the upload expired.", retry: "fresh" },
+  2207008: { message: "Instagram couldn't find the upload.", retry: "fresh" },
+  2207006: { message: "Instagram couldn't find the upload.", retry: "fresh" },
+  2207001: { message: "Instagram had a server error.", retry: "fresh" },
+  2207032: { message: "Instagram couldn't create the post.", retry: "fresh" },
+  2207053: { message: "Instagram had an unknown upload error.", retry: "fresh" },
+  2207003: { message: "Instagram took too long to download the file.", retry: "fresh" },
+  2207052: { message: "Instagram couldn't download the file from RF Media's storage.", retry: "fresh" },
+  2207005: { message: "Instagram didn't accept the photo's file format. Upload it as a JPEG.", retry: "no" },
+  2207009: { message: "Instagram only accepts feed photos from 4:5 portrait to 1.91:1 landscape. Crop the photo, then try again.", retry: "no" },
+  2207004: { message: "The photo is larger than Instagram's 8 MB limit.", retry: "no" },
+  2207010: { message: "The caption is too long for Instagram: 2,200 characters, 30 hashtags and 20 @mentions at most.", retry: "no" },
+  2207040: { message: "Instagram allows at most 20 @mentions in a post.", retry: "no" },
+  2207026: { message: "Instagram couldn't use this video. Videos must be MP4 or MOV, with H.264 or HEVC video and AAC audio, 3 seconds to 15 minutes long.", retry: "no" },
+  2207057: { message: "The video's cover time is outside the video.", retry: "no" },
+  2207028: { message: "Instagram carousels need 2 to 20 photos or videos.", retry: "no" },
+  2207023: { message: "Instagram didn't recognise the media type.", retry: "no" },
+  2207051: { message: "Instagram blocked this post as possible spam. If that's a mistake, report it in the Instagram app, then try again.", retry: "no" },
+  2207050: { message: "Instagram has restricted this account. Open the Instagram app to resolve it, then try again.", retry: "no" },
+};
+
+export function publishProblem(subcode: number | null | undefined): IgPublishProblem | null {
+  return subcode ? (PUBLISH_PROBLEMS[subcode] ?? null) : null;
+}
+
+/** A failed container's `status` holds the error subcode, e.g. "ERROR: 2207026" (shape varies, so any 7-digit run counts). */
+export function statusSubcode(status: unknown): number | null {
+  const m = typeof status === "string" ? status.match(/\b(\d{7})\b/) : null;
+  return m ? Number(m[1]) : null;
+}
+
+export type IgContainerStatus = "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED";
+
+export function parseContainerStatus(json: unknown): { code: IgContainerStatus | null; subcode: number | null } {
+  const o = isObj(json) ? json : {};
+  const code = typeof o.status_code === "string" && ["EXPIRED", "ERROR", "FINISHED", "IN_PROGRESS", "PUBLISHED"].includes(o.status_code) ? (o.status_code as IgContainerStatus) : null;
+  return { code, subcode: statusSubcode(o.status) };
+}
+
+/**
+ * Publishing progress saved on the post (platformPayload.instagram) between steps, so a retry
+ * reuses Instagram's upload instead of creating a second post.
+ */
+export type IgPublishState = {
+  contentId: string;
+  /** Changes when the caption, media or format changes; a stale upload is then discarded. */
+  fingerprint: string;
+  /** Carousel items, once created. */
+  children?: string[];
+  /** The upload to publish (the carousel itself for carousels). */
+  containerId?: string;
+  /** When the first upload for this attempt was created. */
+  startedAt: string;
+  /** Set just before asking Instagram to publish. */
+  publishRequestedAt?: string;
+};
+
+export function parsePublishState(json: unknown, contentId: string): IgPublishState | null {
+  if (!isObj(json) || json.contentId !== contentId || typeof json.fingerprint !== "string" || typeof json.startedAt !== "string") return null;
+  const ids = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : undefined);
+  return {
+    contentId,
+    fingerprint: json.fingerprint,
+    startedAt: json.startedAt,
+    children: ids(json.children),
+    containerId: typeof json.containerId === "string" ? json.containerId : undefined,
+    publishRequestedAt: typeof json.publishRequestedAt === "string" ? json.publishRequestedAt : undefined,
+  };
 }

@@ -4,13 +4,27 @@
  * adapters exist. Never claims a capability the code doesn't have.
  */
 import { capabilitiesFromScopes } from "@/lib/integrations/linkedin-parse";
-import { IG_INSIGHTS_SCOPE } from "@/lib/integrations/instagram-parse";
+import { IG_INSIGHTS_SCOPE, IG_PUBLISH_SCOPE } from "@/lib/integrations/instagram-parse";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 
 /** Platforms whose publishing adapter is built (others always get reminders). */
-export const PUBLISH_ADAPTERS = new Set(["linkedin"]);
+export const PUBLISH_ADAPTERS = new Set(["linkedin", "instagram"]);
 /** Platforms whose analytics import is built. */
 export const ANALYTICS_ADAPTERS = new Set(["linkedin", "instagram"]);
+
+/**
+ * Whether the account granted the platform's posting permission. Without it a direct post would be
+ * refused, so the account's posts get reminders instead. `missing` names the permission.
+ */
+export function postingPermission(a: { platform: string; accountType: string; grantedScopes: string[] }): { ok: true } | { ok: false; missing: string } {
+  if (a.platform === "linkedin") {
+    const li = capabilitiesFromScopes(a.grantedScopes);
+    const org = a.accountType === "organization";
+    return (org ? li.publishOrg : li.publishMember) ? { ok: true } : { ok: false, missing: org ? "w_organization_social" : "w_member_social" };
+  }
+  if (a.platform === "instagram") return a.grantedScopes.includes(IG_PUBLISH_SCOPE) ? { ok: true } : { ok: false, missing: IG_PUBLISH_SCOPE };
+  return { ok: true };
+}
 
 export type CapabilityLevel = "yes" | "partial" | "no" | "simulated";
 export type Capability = { key: "publishing" | "analytics" | "history"; label: string; level: CapabilityLevel; summary: string; reason: string };
@@ -27,7 +41,8 @@ export type CapabilityAccount = {
 
 const list = (formats: string[]) => formats.map((f) => FORMAT_LABELS[f as Format] ?? f).join(", ");
 
-export function accountCapabilities(a: CapabilityAccount, env: { publishingVerified: boolean }): Capability[] {
+/** env.uploadsEnabled: whether file storage is set up (Instagram posts always need a photo or video). */
+export function accountCapabilities(a: CapabilityAccount, env: { publishingVerified: boolean; uploadsEnabled?: boolean }): Capability[] {
   const p = getPlatform(a.platform);
   if (a.isDemo) {
     return [
@@ -52,19 +67,22 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
   let publishing: Capability;
   const direct = p.apiPublishFormats;
   const reminderFormats = p.formats.filter((f) => !direct.includes(f));
+  const permission = postingPermission(a);
   if (!PUBLISH_ADAPTERS.has(a.platform)) {
     publishing = { key: "publishing", label: "Publishing", level: "no", summary: "Reminder only", reason: `Direct publishing to ${p.name} isn't built yet (it needs ${p.name}'s app review). At the scheduled time you get a reminder with the post ready to paste.` };
-  } else if (li && !(org ? li.publishOrg : li.publishMember)) {
-    publishing = { key: "publishing", label: "Publishing", level: "no", summary: "Reminder only", reason: `The posting permission (${org ? "w_organization_social" : "w_member_social"}) wasn't granted. Reconnect and allow posting to publish directly.` };
+  } else if (!permission.ok) {
+    publishing = { key: "publishing", label: "Publishing", level: "no", summary: "Reminder only", reason: `The posting permission (${permission.missing}) wasn't granted. Reconnect and allow posting to publish directly.` };
   } else if (!env.publishingVerified) {
     publishing = { key: "publishing", label: "Publishing", level: "no", summary: "Reminder only", reason: `Direct publishing to ${p.name} is built but not switched on in this environment yet. Until then you get a reminder with the post ready to paste.` };
+  } else if (a.platform === "instagram" && env.uploadsEnabled === false) {
+    publishing = { key: "publishing", label: "Publishing", level: "no", summary: "Needs file storage", reason: "Every Instagram post needs a photo or video, and file storage isn't set up in this environment yet." };
   } else {
     publishing = {
       key: "publishing",
       label: "Publishing",
       level: reminderFormats.length ? "partial" : "yes",
       summary: "Direct",
-      reason: `${list(direct)} posts publish automatically and are marked published only after ${p.name} confirms.${reminderFormats.length ? ` ${list(reminderFormats)} posts get a reminder instead.` : ""}`,
+      reason: `${list(direct)} posts publish automatically and are marked published only after ${p.name} confirms.${reminderFormats.length ? ` ${list(reminderFormats)} posts get a reminder instead.` : ""}${a.platform === "instagram" ? " Instagram allows about 50 posts a day from apps." : ""}`,
     };
   }
 

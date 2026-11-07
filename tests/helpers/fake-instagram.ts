@@ -4,10 +4,29 @@ import { addDaysKey, ptDateKey, ptMidnight } from "@/lib/integrations/instagram-
 /**
  * A small stand-in for Instagram's login and Graph API (api.instagram.com and graph.instagram.com),
  * installed as the global fetch. It records every call and lets a test queue failures. Daily insights
- * are generated from the requested range, so any window gives consistent numbers.
+ * are generated from the requested range, so any window gives consistent numbers. Publishing follows
+ * Meta's container flow: uploads, video processing (IN_PROGRESS for `videoChecks` status checks), and
+ * an upload that can only be published once.
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
-type Endpoint = "code" | "exchange" | "refresh" | "me" | "media" | "media_insights" | "user_insights";
+type Endpoint = "code" | "exchange" | "refresh" | "me" | "media" | "media_insights" | "user_insights" | "create" | "status" | "publish" | "permalink";
+
+/** A publishing upload ("container"), as Instagram tracks it. */
+export type FakeContainer = {
+  id: string;
+  params: Record<string, string>;
+  status: "IN_PROGRESS" | "FINISHED" | "ERROR" | "EXPIRED" | "PUBLISHED";
+  /** Status checks that still answer IN_PROGRESS (videos). */
+  checksLeft: number;
+  /** For a video that will fail processing: the error subcode it reports. */
+  failWith?: number;
+};
+
+/** A Graph API error body, as Instagram sends it. */
+export const graphError = (status: number, code: number, subcode?: number, message = "fake Instagram error"): FakeReply => ({
+  status,
+  body: { error: { message, type: "OAuthException", code, ...(subcode && { error_subcode: subcode }), fbtrace_id: "fake" } },
+});
 
 export type FakeMedia = {
   id: string;
@@ -36,8 +55,77 @@ export class FakeInstagram {
   noViews = new Set<string>();
   private failures: Partial<Record<Endpoint, FakeReply[]>> = {};
 
+  // Publishing
+  containers = new Map<string, FakeContainer>();
+  /** Every post published, in order. */
+  published: { mediaId: string; containerId: string; params: Record<string, string> }[] = [];
+  /** How many status checks a new video upload answers IN_PROGRESS before it's processed. */
+  videoChecks = 1;
+  /** The next video upload fails processing with this subcode. */
+  failNextVideoWith: number | null = null;
+  /** Publish the next post but lose the reply, as when the connection times out. */
+  dropNextPublishReply = false;
+  private seq = 0;
+
   failNext(endpoint: Endpoint, ...replies: FakeReply[]) {
     (this.failures[endpoint] ??= []).push(...replies);
+  }
+
+  private newId() {
+    return `179${String(++this.seq).padStart(14, "0")}`;
+  }
+
+  /** POST /{ig-user-id}/media (create an upload) and /{ig-user-id}/media_publish. */
+  private handlePublishing(path: string, form: URLSearchParams): Response {
+    const m = path.match(/^\/v\d+\.\d+\/(\w+)\/(media|media_publish)$/);
+    if (!m) return this.reply({ status: 404, body: { error: { message: `fake Instagram: no route for POST ${path}`, code: 100 } } });
+    if (m[1] !== this.profile.user_id) return this.reply(graphError(400, 100, 33, "Unsupported post request. Object does not exist"));
+    const params = Object.fromEntries([...form].filter(([k]) => k !== "access_token"));
+
+    if (m[2] === "media") {
+      const failed = this.queued("create");
+      if (failed) return failed;
+      const id = this.newId();
+      if (params.media_type === "CAROUSEL") {
+        const children = (params.children ?? "").split(",").filter(Boolean);
+        if (children.length < 2 || children.length > 20) return this.reply(graphError(400, 100, 2207028));
+        if (children.some((c) => this.containers.get(c)?.status !== "FINISHED")) return this.reply(graphError(400, 9007, 2207027, "The media is not ready for publishing"));
+        this.containers.set(id, { id, params, status: "FINISHED", checksLeft: 0 });
+      } else if (params.video_url) {
+        this.containers.set(id, { id, params, status: "IN_PROGRESS", checksLeft: this.videoChecks, failWith: this.failNextVideoWith ?? undefined });
+        this.failNextVideoWith = null;
+      } else if (params.image_url) {
+        this.containers.set(id, { id, params, status: "FINISHED", checksLeft: 0 });
+      } else {
+        return this.reply(graphError(400, 100, undefined, "image_url or video_url is required"));
+      }
+      return this.ok({ id });
+    }
+
+    const failed = this.queued("publish");
+    if (failed) return failed;
+    const c = this.containers.get(params.creation_id ?? "");
+    if (!c) return this.reply(graphError(400, 24, 2207008, "The media builder does not exist or has expired"));
+    if (c.status === "IN_PROGRESS") return this.reply(graphError(400, 9007, 2207027, "The media is not ready for publishing"));
+    if (c.status === "PUBLISHED") return this.reply(graphError(400, 100, undefined, "fake Instagram: this upload was already published"));
+    if (c.status !== "FINISHED") return this.reply(graphError(400, -2, 2207020, "The media has expired"));
+    c.status = "PUBLISHED";
+    const mediaId = this.newId();
+    this.published.push({ mediaId, containerId: c.id, params: c.params });
+    const type = c.params.media_type === "CAROUSEL" ? "CAROUSEL_ALBUM" : c.params.media_type === "REELS" ? "VIDEO" : "IMAGE";
+    this.media.unshift({
+      id: mediaId,
+      caption: c.params.caption,
+      media_type: type,
+      media_product_type: c.params.media_type === "REELS" ? "REELS" : "FEED",
+      timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "+0000"),
+      permalink: `https://www.instagram.com/p/FAKE${this.seq}/`,
+    });
+    if (this.dropNextPublishReply) {
+      this.dropNextPublishReply = false;
+      throw new TypeError("fetch failed: socket hang up");
+    }
+    return this.ok({ id: mediaId });
   }
 
   install() {
@@ -63,11 +151,19 @@ export class FakeInstagram {
     return this.reply({ status: 200, body });
   }
 
+  /** Parameters POSTed to a path ending in `suffix` (without the access token), in order. */
+  postsTo(suffix: string): Record<string, string>[] {
+    return this.calls
+      .filter((c) => c.method === "POST" && c.url.pathname.endsWith(suffix))
+      .map((c) => Object.fromEntries([...new URLSearchParams(c.body ?? "")].filter(([k]) => k !== "access_token")));
+  }
+
   private async handle(url: URL, init?: RequestInit): Promise<Response> {
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : null;
     this.calls.push({ method, url, body });
     const q = url.searchParams;
+    const form = new URLSearchParams(body ?? "");
     const path = url.pathname;
 
     if (url.host === "api.instagram.com" && path === "/oauth/access_token" && method === "POST") {
@@ -77,7 +173,9 @@ export class FakeInstagram {
       );
     }
     if (url.host !== "graph.instagram.com") return this.reply({ status: 404, body: { error: { message: `fake Instagram: no host ${url.host}` } } });
-    if (!q.get("access_token")) return this.reply({ status: 400, body: { error: { message: "An access token is required", code: 104 } } });
+    if (!(method === "POST" ? form.get("access_token") : q.get("access_token"))) return this.reply({ status: 400, body: { error: { message: "An access token is required", code: 104 } } });
+
+    if (method === "POST") return this.handlePublishing(path, form);
 
     if (path === "/access_token" && q.get("grant_type") === "ig_exchange_token") {
       return this.queued("exchange") ?? this.ok({ access_token: "long-token", token_type: "bearer", expires_in: 5183944 });
@@ -129,6 +227,26 @@ export class FakeInstagram {
       const n = Number(id.replace(/\D/g, "").slice(-3)) || 1;
       const value: Record<string, number> = { reach: n * 10, views: n * 20, likes: n * 2, comments: n, saved: n * 3, shares: n * 4 };
       return this.ok({ data: metrics.map((m) => ({ name: m, period: "lifetime", values: [{ value: value[m] ?? 0 }] })) });
+    }
+
+    // GET /{id}: an upload's status, or a published post's link.
+    const node = path.match(/^\/v\d+\.\d+\/(\d+)$/);
+    if (node) {
+      const id = node[1]!;
+      const fields = q.get("fields") ?? "";
+      const container = this.containers.get(id);
+      if (container && fields.includes("status_code")) {
+        const failed = this.queued("status");
+        if (failed) return failed;
+        if (container.status === "IN_PROGRESS") {
+          if (container.checksLeft > 0) container.checksLeft--;
+          else container.status = container.failWith ? "ERROR" : "FINISHED";
+        }
+        const status = container.status === "ERROR" ? `Error: Media upload has failed with error code ${container.failWith}` : container.status;
+        return this.ok({ id, status_code: container.status, status });
+      }
+      const post = this.media.find((p) => p.id === id);
+      if (post && fields.includes("permalink")) return this.queued("permalink") ?? this.ok({ id, permalink: post.permalink });
     }
     return this.reply({ status: 404, body: { error: { message: `fake Instagram: no route for ${method} ${path}`, code: 100 } } });
   }

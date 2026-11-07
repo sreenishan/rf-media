@@ -1,4 +1,5 @@
 import { getPlatform } from "@/lib/platforms";
+import { countHashtags, countMentions, IG_LIMITS, instagramMediaIssues, type IgMediaFacts } from "@/lib/integrations/instagram-parse";
 
 /**
  * Deterministic safety/quality checks applied to every draft (AI-generated or not).
@@ -46,15 +47,26 @@ export function findPlaceholder(input: { hook?: string | null; caption: string; 
   return [input.hook ?? "", input.caption, input.cta ?? ""].join("\n").match(/\[[^\]\n]{2,80}\]/)?.[0] ?? null;
 }
 
-/** Platform format validation shown live in the editor and enforced before scheduling. */
-export function validateForPlatform(input: ReviewInput & { mediaCount: number }): Validation[] {
+/**
+ * Platform format validation shown live in the editor and enforced before scheduling. `media`, when
+ * given, adds the platform's media rules (Instagram); `direct` says the post will be published through
+ * the API, where those rules are enforced, rather than posted by hand from a reminder.
+ */
+export function validateForPlatform(input: ReviewInput & { mediaCount: number; media?: IgMediaFacts[]; direct?: boolean }): Validation[] {
   const p = getPlatform(input.platform);
   const out: Validation[] = [];
   const full = composeCaption(input);
   if (!input.caption.trim() && !input.hook?.trim()) out.push({ level: "error", message: "Add a caption before scheduling." });
   if (full.length > p.captionLimit) out.push({ level: "error", message: `Caption is ${full.length} characters; ${p.name} allows ${p.captionLimit}.` });
-  if (input.hashtags.length > p.hashtagLimit) out.push({ level: "error", message: `${p.name} allows up to ${p.hashtagLimit} hashtags.` });
+  // Instagram counts hashtags written into the caption as well as the hashtag list.
+  const tagCount = p.id === "instagram" ? Math.max(input.hashtags.length, countHashtags(full)) : input.hashtags.length;
+  if (tagCount > p.hashtagLimit) out.push({ level: "error", message: `${p.name} allows up to ${p.hashtagLimit} hashtags${p.id === "instagram" ? `, including any in the caption (this post has ${tagCount})` : ""}.` });
   else if (input.hashtags.length > p.recommendedHashtags[1]) out.push({ level: "warning", message: `${input.hashtags.length} hashtags is more than the ${p.recommendedHashtags[0]}–${p.recommendedHashtags[1]} usually recommended for ${p.name}.` });
+  if (p.id === "instagram") {
+    const mentions = countMentions(full);
+    if (mentions > IG_LIMITS.mentions) out.push({ level: "error", message: `Instagram allows up to ${IG_LIMITS.mentions} @mentions in a post; this one has ${mentions}.` });
+    if (input.media) out.push(...instagramMediaIssues(input.format ?? "post", input.media, !!input.direct));
+  }
   if (input.format && !p.formats.includes(input.format as never)) out.push({ level: "error", message: `${p.name} doesn't support the “${input.format}” format.` });
   const needsMedia = ["instagram", "youtube", "tiktok", "pinterest"].includes(p.id) || ["carousel", "reel", "short", "video", "story", "pin"].includes(input.format ?? "");
   if (needsMedia && input.mediaCount === 0) out.push({ level: "error", message: `Add at least one image or video — ${p.name} requires media for this format.` });

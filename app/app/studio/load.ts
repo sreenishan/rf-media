@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import type { WorkspaceContext } from "@/lib/workspace";
 import { stringList, parseJson } from "@/lib/json";
 import { integrationStatus } from "@/lib/integrations/oauth";
+import { postingPermission } from "@/lib/account-capabilities";
 import { getPlatform } from "@/lib/platforms";
 import { env } from "@/lib/env";
 import { resolveAiProvider } from "@/lib/ai/provider";
@@ -51,7 +52,10 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
       isDemo: a.isDemo,
       status: a.connectionStatus,
       timezone: a.timezone,
-      publishingVerified: integrationStatus(getPlatform(a.platform).id).publishingVerified,
+      // Direct only when switched on here and the account allowed posting (as publishRoute decides).
+      publishingVerified:
+        integrationStatus(getPlatform(a.platform).id).publishingVerified &&
+        postingPermission({ platform: a.platform, accountType: a.accountType, grantedScopes: stringList(a.grantedScopes) }).ok,
     })),
     pillars: pillars.map((p) => ({ id: p.id, name: p.name, color: p.color })),
     campaigns: campaigns.map((c) => ({ id: c.id, name: c.name })),

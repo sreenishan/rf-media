@@ -14,6 +14,7 @@ import { relativeTime } from "@/lib/utils";
 import { AccountActions, ConnectPlatform } from "./client";
 import { AccountAvatar } from "@/components/account-avatar";
 import { accountCapabilities, tokenWarning, type CapabilityLevel } from "@/lib/account-capabilities";
+import { uploadsEnabled } from "@/lib/media";
 import type { PlatformId } from "@/lib/platforms";
 
 export const metadata = { title: "Social accounts" };
@@ -24,7 +25,7 @@ const ERRORS: Record<string, string> = {
   forbidden: "You don't have permission to connect accounts in this workspace.",
   not_configured: "That integration isn't configured in this environment yet.",
   exchange: "The platform didn't complete the connection. Please try again.",
-  no_accounts: "No eligible accounts were found. Instagram requires a professional account linked to a Facebook Page.",
+  no_accounts: "No eligible accounts were found. Instagram needs a professional (Business or Creator) account, and Facebook a Page you manage.",
   unsupported: "That platform isn't supported.",
 };
 
@@ -91,7 +92,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
               const status = STATUS[a.connectionStatus] ?? STATUS.error!;
               const scopes = stringList(a.grantedScopes);
               const capInput = { platform: a.platform, accountType: a.accountType, isDemo: a.isDemo, connectionStatus: a.connectionStatus, grantedScopes: scopes, tokenExpiresAt: a.tokenExpiresAt, hasRefreshToken: !!a.encryptedRefreshToken };
-              const caps = a.connectionStatus === "disconnected" ? [] : accountCapabilities(capInput, { publishingVerified: integrationStatus(a.platform as PlatformId).publishingVerified });
+              const caps = a.connectionStatus === "disconnected" ? [] : accountCapabilities(capInput, { publishingVerified: integrationStatus(a.platform as PlatformId).publishingVerified, uploadsEnabled });
               const expiry = tokenWarning(capInput);
               return (
                 <li key={a.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">

@@ -2,24 +2,34 @@ import "server-only";
 import type { SocialAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { sha256 } from "@/lib/crypto";
 import { stringList } from "@/lib/json";
+import { getObject, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { safeProfileImage } from "@/lib/profile-image";
 import {
-  addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, igFormat, lastPtDays, metricValues, parseCodeExchange, parseIgTime, parseLongLivedToken,
-  parseProfile, postStats, ptDateKey, ptMidnight, regainAccessMs, seriesByDay, unixSeconds, type IgErrorKind, type IgMedia, type InsightRow,
+  addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseCodeExchange, parseContainerStatus,
+  parseIgTime, parseLongLivedToken, parseProfile, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, unixSeconds,
+  type IgErrorKind, type IgMedia, type IgPublishState, type InsightRow,
 } from "@/lib/integrations/instagram-parse";
 
 /**
  * Instagram API with Instagram Login (Business Login for Instagram): works with any Instagram
- * professional account, with no Facebook Page needed. Token exchange, profile and analytics import.
+ * professional account, with no Facebook Page needed. Token exchange, profile, analytics import and publishing.
  * https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login
  */
 const GRAPH = "https://graph.instagram.com";
 const DAY = 86400_000;
 
 export class InstagramError extends Error {
-  /** retryAfterMs: how long Meta asked us to wait after a rate limit, when it said. */
-  constructor(message: string, public kind: IgErrorKind, public status: number, public code: number | null = null, public retryAfterMs: number | null = null) {
+  /** retryAfterMs: how long to wait before trying again, when known. subcode: Meta's error_subcode. */
+  constructor(
+    message: string,
+    public kind: IgErrorKind,
+    public status: number,
+    public code: number | null = null,
+    public retryAfterMs: number | null = null,
+    public subcode: number | null = null,
+  ) {
     super(message);
   }
   get retryable() {
@@ -27,14 +37,33 @@ export class InstagramError extends Error {
   }
 }
 
-/** GET on graph.instagram.com. The token goes in the query string, as Meta documents; URLs are never logged. */
-async function igGet<T>(token: string, path: string, params: Record<string, string | number> = {}, versioned = true): Promise<T> {
-  const url = new URL(`${GRAPH}${versioned ? `/${env.INSTAGRAM_API_VERSION}` : ""}${path}`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  url.searchParams.set("access_token", token);
+type GraphError = { message?: string; code?: number; error_subcode?: number };
+
+/**
+ * One call to graph.instagram.com. GET sends the token in the query string, as Meta documents;
+ * POST sends it with the other parameters in a form body (captions and media links can be long).
+ * URLs are never logged.
+ */
+async function igRequest<T>(
+  token: string,
+  path: string,
+  params: Record<string, string | number> = {},
+  opts: { method?: "GET" | "POST"; versioned?: boolean; timeoutMs?: number } = {},
+): Promise<T> {
+  const method = opts.method ?? "GET";
+  const url = new URL(`${GRAPH}${opts.versioned === false ? "" : `/${env.INSTAGRAM_API_VERSION}`}${path}`);
+  let body: URLSearchParams | undefined;
+  if (method === "GET") {
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+    url.searchParams.set("access_token", token);
+  } else {
+    body = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) body.set(k, String(v));
+    body.set("access_token", token);
+  }
   let res: Response;
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    res = await fetch(url, { method, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000) });
   } catch {
     throw new InstagramError("Couldn't reach Instagram. We'll retry.", "server", 0);
   }
@@ -43,7 +72,7 @@ async function igGet<T>(token: string, path: string, params: Record<string, stri
   try {
     json = text ? JSON.parse(text) : null;
   } catch {}
-  const e = (json as { error?: { message?: string; code?: number } } | null)?.error;
+  const e = (json as { error?: GraphError } | null)?.error;
   if (!res.ok || e) {
     const kind = classifyGraphError(res.status, e?.code);
     const detail = e?.message ? `: ${e.message.slice(0, 200)}` : "";
@@ -53,10 +82,12 @@ async function igGet<T>(token: string, path: string, params: Record<string, stri
       : kind === "rate_limit" ? "Instagram rate limit reached. We'll retry later."
       : kind === "server" ? `Instagram is temporarily unavailable (${res.status}).`
       : `Instagram rejected the request (${res.status})${detail}`;
-    throw new InstagramError(msg, kind, res.status, e?.code ?? null, kind === "rate_limit" ? regainAccessMs(res.headers) : null);
+    throw new InstagramError(msg, kind, res.status, e?.code ?? null, kind === "rate_limit" ? regainAccessMs(res.headers) : null, e?.error_subcode ?? null);
   }
   return json as T;
 }
+
+const igGet = <T>(token: string, path: string, params: Record<string, string | number> = {}, versioned = true) => igRequest<T>(token, path, params, { versioned });
 
 // ------------------------------------------------------------------ tokens and profile
 
@@ -256,4 +287,262 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
     days: Object.keys(rows).length,
     note: insightsOk ? null : "Posts imported with like and comment counts. Reconnect and allow insights to import reach and views.",
   };
+}
+
+// ------------------------------------------------------------------ publishing
+
+/**
+ * Publishing is a few steps: Instagram downloads each photo or video from a link into an upload
+ * ("container"), videos are processed, then the upload is published. Each step is saved on the post
+ * (IgPublishState), so a retry continues where the last attempt stopped. An upload can only be
+ * published once, and a retry checks its status first, so a lost reply never leads to a second post.
+ * https://developers.facebook.com/docs/instagram-platform/content-publishing
+ */
+export type IgPublishMedia = {
+  id: string;
+  storagePath: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+};
+
+export type IgPublishInput = {
+  account: SocialAccount;
+  token: string;
+  contentId: string;
+  format: string;
+  caption: string;
+  altText?: string;
+  media: IgPublishMedia[];
+  state: IgPublishState | null;
+  saveState: (state: IgPublishState | null) => Promise<void>;
+};
+
+export type IgPublishResult =
+  | { kind: "published"; mediaId: string; url: string | null; recovered: boolean }
+  /** Instagram is still processing a video: check again after retryInMs. */
+  | { kind: "processing"; since: Date; retryInMs: number };
+
+/** Instagram asks for status checks about once a minute. */
+const CHECK_AGAIN_MS = 60_000;
+/** Longer than this and something's wrong with the video. */
+const PROCESSING_LIMIT_MS = 30 * 60_000;
+/** Instagram downloads photos straight away and videos within minutes; links last longer to be safe. */
+const LINK_TTL_SECONDS = 2 * 3600;
+
+/** Identifies what's being published; an upload made for an older version of the post is discarded. */
+function publishFingerprint(input: IgPublishInput) {
+  return sha256(JSON.stringify([input.account.id, input.format, input.caption, input.altText ?? "", input.media.map((m) => [m.id, m.storagePath, m.sizeBytes])])).slice(0, 32);
+}
+
+/** A photo Instagram accepts: JPEG, at most 8 MB. Others are converted, and the copy is kept next to the original. */
+async function instagramPhotoPath(m: IgPublishMedia): Promise<string> {
+  if (m.mimeType === "image/jpeg" && m.sizeBytes <= IG_LIMITS.imageBytes) return m.storagePath;
+  const fail = () => new InstagramError(`Couldn't convert “${m.fileName}” to a JPEG for Instagram. Upload it as a JPEG under 8 MB instead.`, "client", 0);
+  let sharp: (typeof import("sharp"))["default"];
+  try {
+    sharp = (await import("sharp")).default;
+  } catch {
+    throw fail();
+  }
+  const input = await getObject(m.storagePath);
+  let out: Buffer | null = null;
+  try {
+    for (const quality of [90, 80, 70]) {
+      // GIFs become their first frame; transparent areas become white, as on Instagram.
+      out = await sharp(input, { animated: false })
+        .rotate()
+        .resize({ width: IG_LIMITS.imageMaxWidth, withoutEnlargement: true })
+        .flatten({ background: "#ffffff" })
+        .jpeg({ quality, mozjpeg: true })
+        .toBuffer();
+      if (out.length <= IG_LIMITS.imageBytes) break;
+    }
+  } catch {
+    throw fail();
+  }
+  if (!out || out.length > IG_LIMITS.imageBytes) throw fail();
+  return putObjectAt(variantPath(m.storagePath, "ig", "jpg"), out, "image/jpeg");
+}
+
+/** Turns a content-publishing error into one the job runner understands, or rethrows it. */
+function publishingError(err: unknown): never {
+  if (!(err instanceof InstagramError)) throw err;
+  const p = publishProblem(err.subcode);
+  if (!p) throw err;
+  if (p.retry === "later") throw new InstagramError(`${p.message} RF Media will try again later.`, "rate_limit", err.status, err.code, p.waitMs ?? null, err.subcode);
+  if (p.retry === "fresh" || p.retry === "ready") throw new InstagramError(`${p.message} RF Media will try again.`, "server", err.status, err.code, null, err.subcode);
+  throw new InstagramError(p.message, "client", err.status, err.code, null, err.subcode);
+}
+
+async function createContainer(input: IgPublishInput, params: Record<string, string>): Promise<string> {
+  try {
+    const res = await igRequest<{ id?: string }>(input.token, `/${input.account.platformAccountId}/media`, params, { method: "POST", timeoutMs: 45_000 });
+    if (!res.id) throw new InstagramError("Instagram didn't return an upload ID.", "server", 502);
+    return res.id;
+  } catch (err) {
+    publishingError(err);
+  }
+}
+
+async function containerStatus(token: string, id: string) {
+  return parseContainerStatus(await igGet<unknown>(token, `/${id}`, { fields: "status_code,status" }));
+}
+
+/** The error for an upload Instagram couldn't process. */
+function failedUpload(subcode: number | null): InstagramError {
+  const p = publishProblem(subcode);
+  if (p && p.retry !== "no") return new InstagramError(`${p.message} RF Media will try again.`, "server", 400, null, null, subcode);
+  return new InstagramError(p?.message ?? "Instagram couldn't process this media. Check the photo or video meets Instagram's requirements, then try again.", "client", 400, null, null, subcode);
+}
+
+function isVideo(m: IgPublishMedia) {
+  return m.mimeType.startsWith("video/");
+}
+
+async function itemParams(m: IgPublishMedia, extra: Record<string, string>): Promise<Record<string, string>> {
+  if (isVideo(m)) return { video_url: await temporaryPublicUrl(m.storagePath, LINK_TTL_SECONDS), ...extra };
+  return { image_url: await temporaryPublicUrl(await instagramPhotoPath(m), LINK_TTL_SECONDS), ...extra };
+}
+
+const altText = (input: IgPublishInput): Record<string, string> => (input.altText?.trim() ? { alt_text: input.altText.trim().slice(0, 1000) } : {});
+
+/** Waits on uploads Instagram is still processing, or fails the attempt if one failed or took far too long. */
+async function checkProcessing(input: IgPublishInput, state: IgPublishState, ids: string[]): Promise<IgPublishResult | null> {
+  let pending = false;
+  for (const id of ids) {
+    const st = await containerStatus(input.token, id);
+    if (st.code === "ERROR" || st.code === "EXPIRED") {
+      await input.saveState(null);
+      throw st.code === "ERROR" ? failedUpload(st.subcode) : new InstagramError("Instagram's copy of the upload expired. RF Media will start again.", "server", 400);
+    }
+    if (st.code === "IN_PROGRESS") pending = true;
+  }
+  if (!pending) return null;
+  const since = new Date(state.startedAt);
+  if (Date.now() - since.getTime() > PROCESSING_LIMIT_MS) {
+    await input.saveState(null);
+    throw new InstagramError(
+      "Instagram was still processing the video after 30 minutes. Check it's an MP4 or MOV with H.264 or HEVC video and AAC audio, under 300 MB, then try again.",
+      "client",
+      400,
+    );
+  }
+  return { kind: "processing", since, retryInMs: CHECK_AGAIN_MS };
+}
+
+/** Asks Instagram to publish an upload that's ready, and returns the post's ID and link. */
+async function publishContainer(input: IgPublishInput, state: IgPublishState): Promise<IgPublishResult> {
+  const containerId = state.containerId!;
+  await input.saveState({ ...state, publishRequestedAt: new Date().toISOString() });
+  let mediaId: string;
+  try {
+    const res = await igRequest<{ id?: string }>(input.token, `/${input.account.platformAccountId}/media_publish`, { creation_id: containerId }, { method: "POST", timeoutMs: 45_000 });
+    if (!res.id) throw new InstagramError("Instagram didn't confirm the post ID. RF Media will check before trying again.", "server", 502);
+    mediaId = res.id;
+  } catch (err) {
+    if (err instanceof InstagramError) {
+      const p = publishProblem(err.subcode);
+      // Not processed yet: check again shortly, with the same upload.
+      if (p?.retry === "ready") return { kind: "processing", since: new Date(state.startedAt), retryInMs: CHECK_AGAIN_MS };
+      // The upload can't be used again: the next attempt starts a new one.
+      if (p && (p.retry === "fresh" || p.retry === "no")) await input.saveState(null);
+    }
+    // Anything else keeps the upload: the next attempt checks whether it was published after all.
+    publishingError(err);
+  }
+  const url = await igGet<{ permalink?: string }>(input.token, `/${mediaId}`, { fields: "permalink" })
+    .then((r) => (typeof r.permalink === "string" && r.permalink.startsWith("https://") ? r.permalink : null))
+    .catch(() => null);
+  return { kind: "published", mediaId, url, recovered: false };
+}
+
+/**
+ * Instagram says the upload was published, but the reply never reached RF Media (a timeout, or a crash).
+ * Finds the post among the latest ones by caption, or as the only new post since the attempt began.
+ */
+async function recoverPublished(input: IgPublishInput, state: IgPublishState): Promise<IgPublishResult> {
+  const res = await igGet<{ data?: IgMedia[] }>(input.token, "/me/media", { fields: "id,caption,permalink,timestamp", limit: 10 });
+  const since = new Date(state.startedAt).getTime() - 5 * 60_000;
+  const recent = (res.data ?? []).filter((m) => m.id && (parseIgTime(m.timestamp)?.getTime() ?? 0) >= since);
+  const norm = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const match = recent.find((m) => norm(m.caption) === norm(input.caption)) ?? (recent.length === 1 ? recent[0] : undefined);
+  if (!match) {
+    throw new InstagramError(
+      "Instagram reports this post as published, but RF Media can't find it among your latest posts to link it. Check your Instagram profile before posting it again.",
+      "client",
+      200,
+    );
+  }
+  return { kind: "published", mediaId: match.id, url: match.permalink?.startsWith("https://") ? match.permalink : null, recovered: true };
+}
+
+/**
+ * Publishes one post: a photo, a reel (one video), or a carousel (2–20 photos and videos). Returns
+ * "processing" while Instagram works on a video; the job runner calls again later with the saved state.
+ */
+export async function publishToInstagram(input: IgPublishInput): Promise<IgPublishResult> {
+  const plan = igPostType(input.format, input.media);
+  if ("error" in plan) throw new InstagramError(plan.error, "client", 400);
+  const fingerprint = publishFingerprint(input);
+  let state = input.state;
+
+  // 1. An earlier attempt left an upload: find out what happened to it first.
+  if (state?.containerId) {
+    const st = await containerStatus(input.token, state.containerId);
+    if (st.code === "PUBLISHED") return recoverPublished(input, state);
+    if (st.code === null) {
+      // Starting again could post twice if the earlier upload went live, so stop and ask.
+      await input.saveState(null);
+      throw new InstagramError("Instagram didn't say what happened to the earlier attempt. Check your Instagram profile, then retry if the post isn't there.", "client", 200);
+    }
+    if (state.fingerprint !== fingerprint || st.code === "EXPIRED") state = null;
+    else if (st.code === "ERROR") {
+      // Reported once, then forgotten: retrying the same post afterwards starts a new upload.
+      await input.saveState(null);
+      throw failedUpload(st.subcode);
+    } else if (st.code === "IN_PROGRESS") {
+      return (await checkProcessing(input, state, [state.containerId])) ?? publishContainer(input, state);
+    } else return publishContainer(input, state);
+  } else if (state && state.fingerprint !== fingerprint) state = null;
+
+  // 2. Create the upload(s).
+  if (!state) state = { contentId: input.contentId, fingerprint, startedAt: new Date().toISOString() };
+
+  if (plan.type === "carousel") {
+    if (!state.children) {
+      // A few at a time keeps a 20-item carousel well inside the scheduler's time limit; order is kept.
+      const children: string[] = new Array(input.media.length);
+      const firstPhoto = input.media.findIndex((m) => !isVideo(m));
+      await eachLimit([...input.media.keys()], 4, async (i) => {
+        const m = input.media[i]!;
+        const extra: Record<string, string> = isVideo(m) ? { media_type: "VIDEO", is_carousel_item: "true" } : { is_carousel_item: "true", ...(i === firstPhoto ? altText(input) : {}) };
+        children[i] = await createContainer(input, await itemParams(m, extra));
+      });
+      state = { ...state, children };
+      await input.saveState(state);
+    }
+    // Videos in a carousel must finish processing before the carousel can be made.
+    const videoIds = state.children!.filter((_, i) => input.media[i] && isVideo(input.media[i]!));
+    const waiting = await checkProcessing(input, state, videoIds);
+    if (waiting) return waiting;
+    state = { ...state, containerId: await createContainer(input, { media_type: "CAROUSEL", children: state.children!.join(","), caption: input.caption }) };
+    await input.saveState(state);
+    return publishContainer(input, state);
+  }
+
+  const m = input.media[0]!;
+  const params = plan.type === "reel"
+    ? await itemParams(m, { media_type: "REELS", caption: input.caption, share_to_feed: "true" })
+    : await itemParams(m, { caption: input.caption, ...altText(input) });
+  state = { ...state, containerId: await createContainer(input, params) };
+  await input.saveState(state);
+  if (plan.type === "reel") {
+    const waiting = await checkProcessing(input, state, [state.containerId!]);
+    if (waiting) return waiting;
+  }
+  return publishContainer(input, state);
 }
