@@ -43,6 +43,7 @@ In local development, emails (verification, password reset, invitations) are wri
 
 - **Local:** SQLite (`prisma/schema.prisma`, `prisma/migrations`) and files in `storage/`.
 - **Staging/production:** PostgreSQL (generated `prisma/postgres/schema.prisma` with its own migrations) and S3-compatible storage. The server refuses to start with local-only settings. **Deployment guide: [docs/deployment.md](docs/deployment.md)** (Vercel or Docker/Railway).
+- **Uploads:** files up to 4 MB go through the app (`POST /api/media`). Larger ones go straight from the browser to the bucket through a link signed for that one file (`/api/media/direct/start` and `/finish`, `lib/direct-upload.ts`), because Vercel refuses requests over 4.5 MB. The bucket needs a CORS policy allowing `PUT` from the site (see the deployment guide).
 - Demo data, demo accounts, simulated publishing and simulated checkout are disabled when `APP_ENV=production`. Everywhere they appear they are labelled.
 - Health check: `GET /api/health`. Scheduler: call `/api/jobs/run` every minute with `Authorization: Bearer $CRON_SECRET` (Vercel Cron, a cron service, or `npm run worker`).
 - CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on SQLite, and migrations, drift check, tests and build on PostgreSQL.

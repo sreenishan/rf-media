@@ -4,7 +4,7 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 
 > **Update, 6 November 2026:** Phase A (A1–A6) is built, tested and live on staging. The tables below show the current status; section 3 lists what was built and where. What remains needs your developer apps (Phase B) or a decision (section 4).
 >
-> **Update, 7 November 2026:** Instagram (part of B2) is built ahead of the Meta app: connecting, post and daily insights import, and publishing photos, carousels and reels. It's tested against a stand-in for Instagram's API and waits for the Meta app and R2 storage to be verified live ([docs/instagram-setup.md](instagram-setup.md)).
+> **Update, 7 November 2026:** Instagram (part of B2) is built ahead of the Meta app: connecting, post and daily insights import, and publishing photos, carousels and reels. It's tested against a stand-in for Instagram's API and waits for the Meta app and R2 storage to be verified live ([docs/instagram-setup.md](instagram-setup.md)). Files over 4 MB, such as reel videos, now upload straight from the browser to R2, since Vercel refuses larger requests through the app.
 
 ## 1. What the repository already has
 
@@ -70,7 +70,7 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Rate-limit handling (Retry-After) | ✅ | LinkedIn `Retry-After` sets the minimum wait (capped at 6 hours) (A5) |
 | Never publish unfilled AI placeholders | ✅ | Blocked at scheduling and again at publish time (A1, A5) |
 | Direct publishing: **LinkedIn** | ✅⛔ | Built (text, single and multi-image, profiles and pages); needs your LinkedIn app to enable live |
-| Direct publishing: **Instagram** | ✅⛔ | Built (photos, carousels of 2–20, reels; stories use reminders): JPEG conversion, Instagram's shape and length checks before scheduling, video processing waits, never a second post after a lost reply. Needs the Meta app and R2 to enable live; videos over 4.5 MB also need uploads straight to R2 |
+| Direct publishing: **Instagram** | ✅⛔ | Built (photos, carousels of 2–20, reels; stories use reminders): JPEG conversion, Instagram's shape and length checks before scheduling, video processing waits, never a second post after a lost reply. Needs the Meta app and R2 (with its CORS policy, for uploading videos straight to the bucket) to enable live |
 | Direct publishing: Facebook, YouTube, X | ❌⛔ | Not built; reminder workflow until then |
 
 ### Dashboard, analytics, data (brief §9–10, §12)
@@ -81,7 +81,7 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Publishing activity log with actual time, retries, error, URL per attempt | ✅ | Publishing page log: ran at, scheduled for (late runs flagged), result, error, next retry, link, retry button (A5) |
 | Post performance pulled back from platforms | 🟡⛔ | LinkedIn and Instagram (Instagram waiting on the Meta app) |
 | Tenant isolation, roles, audit log, encrypted credentials, validation | ✅ | |
-| Unit + integration tests | ✅ | 307 tests |
+| Unit + integration tests | ✅ | 323 tests |
 | End-to-end publishing test against a fake platform API | ✅ | Fake LinkedIn API: plan → approval → schedule → scheduler → Published with link, plus duplicate runs, 429 with Retry-After, 503, expired and refreshed tokens, image posts (A6). Fake Instagram API: photo, PNG conversion, carousel, reel processing, lost reply, daily limit, failed video, expired token |
 | Docs: env vars, OAuth, scheduler, deployment | ✅ | `docs/deployment.md`, `docs/linkedin-setup.md`, `docs/LAUNCH_PLAN.md` |
 

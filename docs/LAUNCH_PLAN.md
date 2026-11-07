@@ -64,7 +64,21 @@ Without this, images and videos can't be uploaded, so Instagram posts can't be s
 | `S3_ENDPOINT` | `https://<your-account-id>.r2.cloudflarestorage.com` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | from the token in step 3 |
 
-5. Redeploy. **I'll check:** uploading in the Media library, attaching an image to an Instagram post, and scheduling it.
+5. **Bucket → Settings → CORS policy → Add**, and paste this. It lets the site upload large files, such as most videos, straight to the bucket; Vercel refuses anything over 4.5 MB passing through the app:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://rf-media-staging.vercel.app"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+   For production, add the production address to `AllowedOrigins`, or set the same policy on the production bucket.
+6. Redeploy. **I'll check:** uploading a photo and a large video in the Media library, attaching them to an Instagram post, and scheduling it.
 
 ## 3. LinkedIn app (about 20 minutes, plus approvals)
 
@@ -87,7 +101,7 @@ This has the longest wait, and Meta's review needs a working demo.
 3. Business login settings → OAuth redirect URI `https://rf-media-staging.vercel.app/api/oauth/instagram/callback`.
 4. Set `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` (the Instagram app ID and secret from that page, not the Meta app ID).
 
-**Built:** connecting; importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views; and publishing photos, carousels and reels (stories use reminders). **I'll check:** connecting your real account on staging, then, once file storage (step 2) exists, publishing a photo, a carousel and a reel to it. After that, set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram` so scheduled Instagram posts publish automatically. **Still to build:** uploads that go straight to R2, because Vercel limits uploads through the app to 4.5 MB, which rules out most videos; and Facebook Pages (Facebook Login for Business, `META_APP_ID`/`META_APP_SECRET`, redirect `…/api/oauth/facebook/callback`).
+**Built:** connecting; importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views; and publishing photos, carousels and reels (stories use reminders). **I'll check:** connecting your real account on staging, then, once file storage (step 2) exists, publishing a photo, a carousel and a reel to it. After that, set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram` so scheduled Instagram posts publish automatically. Reel videos are usually over Vercel's 4.5 MB limit, so they're uploaded straight to R2, which needs the CORS policy from step 2. **Still to build:** Facebook Pages (Facebook Login for Business, `META_APP_ID`/`META_APP_SECRET`, redirect `…/api/oauth/facebook/callback`).
 
 **Before customers can connect (start early):**
 1. Create a **Meta Business portfolio** at business.facebook.com, complete **Business verification** (business documents; takes days) and connect it to the app.

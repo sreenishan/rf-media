@@ -1,0 +1,100 @@
+import { DIRECT_UPLOAD_MIN_BYTES, HASH_MAX_BYTES, uploadMimeType } from "@/lib/upload-rules";
+
+/**
+ * Uploads one file to the media library from the browser. Small files go through the app
+ * (POST /api/media). Large ones go straight to the storage bucket, because Vercel refuses requests
+ * over 4.5 MB: the app issues a link for the file, the browser sends it there with progress, and the
+ * app checks it and adds it to the library (lib/direct-upload). Without a bucket (local development)
+ * everything goes through the app.
+ */
+export type UploadMeta = { width?: number; height?: number; duration?: number };
+export type UploadedAsset = { id: string; tags?: string; createdAt: string } & Record<string, unknown>;
+export type UploadOutcome = { ok: true; asset: UploadedAsset; duplicate: boolean } | { ok: false; error: string };
+
+export type UploadDeps = {
+  fetch: typeof fetch;
+  /** PUTs the file to a storage link; status 0 means the browser blocked or lost the request. */
+  put: (url: string, file: Blob, headers: Record<string, string>, onProgress: (fraction: number) => void) => Promise<{ status: number }>;
+  sha256: (file: Blob) => Promise<string>;
+};
+
+export const BLOCKED_BY_STORAGE =
+  "The upload to file storage was blocked. An administrator needs to allow uploads from this site in the storage bucket's CORS settings.";
+
+async function readJson(res: Response): Promise<Record<string, unknown>> {
+  return (await res.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+const errorOf = (json: Record<string, unknown>, fallback: string) => (typeof json.error === "string" ? json.error : fallback);
+
+async function throughApp(file: File, opts: { folder?: string; meta?: UploadMeta }, deps: UploadDeps): Promise<UploadOutcome> {
+  const form = new FormData();
+  form.set("file", file);
+  if (opts.folder) form.set("folder", opts.folder);
+  for (const [k, v] of Object.entries(opts.meta ?? {})) if (v) form.set(k, String(v));
+  const res = await deps.fetch("/api/media", { method: "POST", body: form });
+  const json = await readJson(res);
+  if (!res.ok) return { ok: false, error: res.status === 413 ? "File is too large to upload here." : errorOf(json, "Upload failed") };
+  return { ok: true, asset: json.asset as UploadedAsset, duplicate: !!json.duplicate };
+}
+
+export async function uploadMediaFile(
+  file: File,
+  opts: { folder?: string; meta?: UploadMeta; onProgress?: (fraction: number) => void } = {},
+  deps: UploadDeps = browserUploadDeps(),
+): Promise<UploadOutcome> {
+  try {
+    if (file.size <= DIRECT_UPLOAD_MIN_BYTES) return await throughApp(file, opts, deps);
+
+    const sha256 = file.size <= HASH_MAX_BYTES ? await deps.sha256(file).catch(() => null) : null;
+    const startRes = await deps.fetch("/api/media/direct/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: file.name, mimeType: uploadMimeType(file), sizeBytes: file.size, sha256 }),
+    });
+    const start = await readJson(startRes);
+    if (!startRes.ok) return { ok: false, error: errorOf(start, "Upload failed") };
+    // No bucket here (local development): the app takes the file itself.
+    if (!start.direct) return await throughApp(file, opts, deps);
+    if (start.duplicate) return { ok: true, asset: start.duplicate as UploadedAsset, duplicate: true };
+
+    const put = await deps.put(String(start.uploadUrl), file, (start.headers as Record<string, string>) ?? {}, opts.onProgress ?? (() => {}));
+    if (put.status === 0) return { ok: false, error: BLOCKED_BY_STORAGE };
+    if (put.status < 200 || put.status >= 300) return { ok: false, error: `The upload to file storage failed (${put.status}). Try again.` };
+
+    const finishRes = await deps.fetch("/api/media/direct/finish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: start.token, fileName: file.name, folder: opts.folder, ...opts.meta }),
+    });
+    const finish = await readJson(finishRes);
+    if (!finishRes.ok) return { ok: false, error: errorOf(finish, "Upload failed") };
+    return { ok: true, asset: finish.asset as UploadedAsset, duplicate: false };
+  } catch {
+    return { ok: false, error: "Network error, please retry." };
+  }
+}
+
+/** The real browser: XMLHttpRequest for upload progress, Web Crypto for the fingerprint. */
+export function browserUploadDeps(): UploadDeps {
+  return {
+    fetch: (input, init) => fetch(input, init),
+    put: (url, file, headers, onProgress) =>
+      new Promise((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", url);
+        for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) onProgress(e.loaded / e.total);
+        };
+        xhr.onload = () => resolve({ status: xhr.status });
+        xhr.onerror = () => resolve({ status: 0 });
+        xhr.onabort = () => resolve({ status: 0 });
+        xhr.send(file);
+      }),
+    sha256: async (file) => {
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    },
+  };
+}

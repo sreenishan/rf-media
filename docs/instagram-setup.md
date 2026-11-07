@@ -77,7 +77,7 @@ Scheduled Instagram posts publish on their own, with the same scheduler, approva
 
 **How a post is published.** Instagram downloads each file into an upload ("container"), processes videos, and then publishes the upload. RF Media saves each step on the post. While a video is processing, the job checks back every minute without using up a retry, for up to 30 minutes. An upload can only be published once, and a retry checks its status before doing anything. So a reply lost in a timeout never leads to a second post: RF Media finds the post on the profile and links it.
 
-**Large files on Vercel.** Uploads go through the app, and Vercel limits a request to 4.5 MB. Photos under that work. Most videos are larger, so reels can't be uploaded on Vercel until uploads go straight from the browser to R2 (planned).
+**Large files.** Vercel refuses requests over 4.5 MB, so files over 4 MB (most reel videos) are uploaded straight from the browser to R2, with a progress percentage. This needs the bucket's CORS policy from LAUNCH_PLAN step 2; without it, large uploads are blocked and the app says so.
 
 **Live check, once the Meta app and R2 exist.** Publish a photo, a carousel and a short reel to your own account, and confirm that each appears with its link in RF Media. Meta's docs disagree with each other on a few points the tests can't settle, so check these too:
 - The upload path uses the account's Instagram user ID (`user_id`), the same one the import uses.

@@ -44,7 +44,20 @@ EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
 ## Option A — Vercel + Neon + Cloudflare R2 (no Docker)
 
 1. **Database:** create a Neon project (region: Singapore, closest to India) and copy the connection string.
-2. **Storage:** in Cloudflare → R2, create a bucket (`rf-media-staging`), then an API token with *Object Read & Write* for that bucket. Note the account ID, access key and secret.
+2. **Storage:** in Cloudflare → R2, create a bucket (`rf-media-staging`), then an API token with *Object Read & Write* for that bucket. Note the account ID, access key and secret. Then add the bucket's **CORS policy** (bucket → Settings → CORS policy), with the site's address:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://rf-media-staging.vercel.app"],
+       "AllowedMethods": ["PUT"],
+       "AllowedHeaders": ["Content-Type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   Files over 4 MB (most videos) are uploaded straight from the browser to the bucket, because Vercel refuses requests over 4.5 MB. Without this policy the browser blocks those uploads. Smaller files go through the app and work either way. The bucket stays private: each upload link is signed for one file and expires after 15 minutes.
 3. **Push the code to GitHub.** The included CI workflow runs tests on SQLite and PostgreSQL on every push.
 4. **Vercel → New Project →** import the repo. `vercel.json` pins functions to Singapore (`sin1`), next to the Neon database. Keep the app and database in the same region: every page makes many queries, and a cross-ocean round trip on each makes the app feel slow. `vercel.json` already sets the build command (`npm run build:pg && npm run db:pg:deploy`, which builds against Postgres and applies migrations). Add the environment variables above.
 5. **Scheduler:** `vercel.json` runs `/api/jobs/run` once a day (daily analytics sync; allowed on every Vercel plan). Vercel adds `Authorization: Bearer $CRON_SECRET` automatically. Scheduled posts need it **every minute** — either upgrade to Vercel Pro and change the schedule to `* * * * *`, or create a free job at cron-job.org:

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Film, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatBytes } from "@/lib/utils";
+import { uploadMediaFile } from "@/lib/upload-client";
 import { Button } from "@/components/ui/button";
 
 export type MediaItem = {
@@ -52,42 +53,35 @@ async function readVideoMeta(file: File): Promise<{ width?: number; height?: num
   });
 }
 
-/** Drag-and-drop uploader posting to /api/media. */
+/** Drag-and-drop uploader. Large files go straight to file storage (lib/upload-client). */
 export function MediaUploader({ folder, onUploaded, compact, disabled }: { folder?: string; onUploaded: (asset: MediaItem) => void; compact?: boolean; disabled?: boolean }) {
   const [dragging, setDragging] = React.useState(false);
   const [uploading, setUploading] = React.useState<{ name: string; done: boolean }[]>([]);
+  // Share of the current file sent so far, for large files that go straight to storage.
+  const [progress, setProgress] = React.useState<number | null>(null);
   const input = React.useRef<HTMLInputElement>(null);
 
   const upload = async (files: FileList | File[]) => {
     const list = Array.from(files).slice(0, 10);
     setUploading(list.map((f) => ({ name: f.name, done: false })));
     for (const [i, file] of list.entries()) {
-      const form = new FormData();
-      form.set("file", file);
-      if (folder) form.set("folder", folder);
-      if (file.type.startsWith("video/")) {
-        const meta = await readVideoMeta(file);
-        if (meta.width) form.set("width", String(meta.width));
-        if (meta.height) form.set("height", String(meta.height));
-        if (meta.duration) form.set("duration", String(meta.duration));
-      }
-      try {
-        const res = await fetch("/api/media", { method: "POST", body: form });
-        const json = await res.json();
-        if (!res.ok) toast.error(`${file.name}: ${json.error ?? "Upload failed"}`);
-        else {
-          if (json.duplicate) toast.info(`${file.name} is already in your library.`);
-          onUploaded({ ...json.asset, tags: JSON.parse(json.asset.tags ?? "[]"), createdAt: json.asset.createdAt });
-        }
-      } catch {
-        toast.error(`${file.name}: network error, please retry.`);
+      setProgress(null);
+      const meta = file.type.startsWith("video/") ? await readVideoMeta(file) : {};
+      const result = await uploadMediaFile(file, { folder, meta, onProgress: setProgress });
+      if (!result.ok) toast.error(`${file.name}: ${result.error}`);
+      else {
+        if (result.duplicate) toast.info(`${file.name} is already in your library.`);
+        const asset = result.asset;
+        onUploaded({ ...asset, tags: JSON.parse(asset.tags ?? "[]"), createdAt: asset.createdAt } as unknown as MediaItem);
       }
       setUploading((u) => u.map((x, j) => (j === i ? { ...x, done: true } : x)));
     }
+    setProgress(null);
     setTimeout(() => setUploading([]), 800);
   };
 
   const busy = uploading.some((u) => !u.done);
+  const percent = progress === null ? "" : ` ${Math.min(99, Math.round(progress * 100))}%`;
   if (disabled) {
     return (
       <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-border-strong bg-subtle text-center", compact ? "px-4 py-5" : "px-6 py-10")}>
@@ -117,7 +111,7 @@ export function MediaUploader({ folder, onUploaded, compact, disabled }: { folde
     >
       <UploadCloud className={cn("text-muted", compact ? "size-5" : "size-7")} />
       <p className="mt-2 text-sm font-medium text-fg">
-        {busy ? `Uploading ${uploading.filter((u) => u.done).length + 1} of ${uploading.length}…` : "Drop images or videos here"}
+        {busy ? `Uploading ${uploading.filter((u) => u.done).length + 1} of ${uploading.length}…${percent}` : "Drop images or videos here"}
       </p>
       <p className="mt-0.5 text-xs text-muted">JPG, PNG, WebP, GIF up to 20 MB · MP4, MOV up to 300 MB</p>
       <Button

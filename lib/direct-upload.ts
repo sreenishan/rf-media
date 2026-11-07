@@ -1,0 +1,141 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { db } from "@/lib/db";
+import { signValue, verifySignedValue } from "@/lib/crypto";
+import { toJson } from "@/lib/json";
+import { rateLimit } from "@/lib/rate-limit";
+import { ALLOWED_MIME, directUploadsEnabled, imageSize, objectSize, presignedUpload, readObjectStart, removeObject, sniffMime } from "@/lib/media";
+
+/**
+ * Uploads that go straight from the browser to the storage bucket (Vercel refuses requests over
+ * 4.5 MB, so large files can't pass through the app):
+ *
+ * 1. start: the app checks the file's type and size and returns a link valid for this one file
+ *    (its exact size is signed), plus a signed ticket naming where it will be stored.
+ * 2. The browser PUTs the file to the bucket.
+ * 3. finish: the app checks the file arrived with that size and really is an image or video
+ *    (from its first bytes), then adds it to the media library.
+ *
+ * The ticket is signed, so finish can only register the file its own start issued, in the same
+ * workspace, for the same person.
+ */
+export class UploadError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+type Actor = { workspaceId: string; userId: string };
+
+type Ticket = { w: string; u: string; id: string; ext: string; mime: string; size: number; sha: string | null; exp: number };
+
+const TICKET_TTL_MS = 60 * 60_000;
+/** Enough of the file to recognise it and read an image's size (a JPEG's size can follow up to 64 KB of photo details). */
+const SNIFF_BYTES = 256 * 1024;
+
+function issueTicket(t: Ticket): string {
+  const body = Buffer.from(JSON.stringify(t)).toString("base64url");
+  return `${body}.${signValue("media-upload", body)}`;
+}
+
+function readTicket(token: unknown, now = Date.now()): Ticket | null {
+  if (typeof token !== "string" || token.length > 2000) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig || !verifySignedValue("media-upload", body, sig)) return null;
+  try {
+    const t = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Ticket;
+    return t.exp > now ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+const storagePath = (t: Pick<Ticket, "w" | "id" | "ext">) => `${t.w}/${t.id}.${t.ext}`;
+
+export type StartInput = { fileName: string; mimeType: string; sizeBytes: number; sha256?: string | null };
+export type StartResult =
+  | { direct: false }
+  | { direct: true; duplicate: Awaited<ReturnType<typeof db.mediaAsset.findFirst>> }
+  | { direct: true; uploadUrl: string; headers: Record<string, string>; token: string };
+
+export async function startDirectUpload(actor: Actor, input: StartInput): Promise<StartResult> {
+  // Local disk can only be written through the app, which has no size limit outside Vercel.
+  if (!directUploadsEnabled) return { direct: false };
+  const rule = ALLOWED_MIME[input.mimeType];
+  if (!rule) throw new UploadError("Unsupported file type. Use JPG, PNG, WebP, GIF, MP4 or MOV.", 415);
+  if (!Number.isInteger(input.sizeBytes) || input.sizeBytes <= 0) throw new UploadError("This file is empty.", 400);
+  if (input.sizeBytes > rule.maxMB * 1024 * 1024) throw new UploadError(`File is too large. Max ${rule.maxMB} MB for this type.`, 413);
+
+  const sha = typeof input.sha256 === "string" && /^[0-9a-f]{64}$/.test(input.sha256) ? input.sha256 : null;
+  if (sha) {
+    const duplicate = await db.mediaAsset.findFirst({ where: { workspaceId: actor.workspaceId, sha256: sha } });
+    if (duplicate) return { direct: true, duplicate };
+  }
+  if (!(await rateLimit(`media-upload:${actor.userId}`, 200, 3600))) throw new UploadError("That's a lot of uploads in an hour. Try again a little later.", 429);
+
+  const ticket: Ticket = { w: actor.workspaceId, u: actor.userId, id: randomUUID(), ext: rule.ext, mime: input.mimeType, size: input.sizeBytes, sha, exp: Date.now() + TICKET_TTL_MS };
+  return {
+    direct: true,
+    uploadUrl: await presignedUpload(storagePath(ticket), input.mimeType, input.sizeBytes),
+    headers: { "Content-Type": input.mimeType },
+    token: issueTicket(ticket),
+  };
+}
+
+export type FinishInput = { token: string; fileName: string; folder?: string; tags?: string[]; width?: number | null; height?: number | null; duration?: number | null };
+
+const dimension = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 100_000 ? v : null);
+
+export async function finishDirectUpload(actor: Actor, input: FinishInput) {
+  const t = readTicket(input.token);
+  if (!t) throw new UploadError("This upload expired. Upload the file again.", 400);
+  if (t.w !== actor.workspaceId || t.u !== actor.userId) throw new UploadError("This upload belongs to someone else.", 403);
+
+  // Finishing twice (a retried request) returns the same file.
+  const existing = await db.mediaAsset.findUnique({ where: { id: t.id } });
+  if (existing) {
+    if (existing.workspaceId !== actor.workspaceId) throw new UploadError("This upload belongs to someone else.", 403);
+    return existing;
+  }
+
+  const rel = storagePath(t);
+  const size = await objectSize(rel);
+  if (size === null) throw new UploadError("The file didn't reach storage. Upload it again.", 409);
+  const discard = async (message: string, status: number) => {
+    await removeObject(rel);
+    return new UploadError(message, status);
+  };
+  if (size !== t.size) throw await discard("The file changed during upload. Upload it again.", 409);
+
+  // Don't trust the browser's word for the type: check the file's own first bytes.
+  const head = await readObjectStart(rel, SNIFF_BYTES);
+  const mime = sniffMime(head);
+  const rule = mime ? ALLOWED_MIME[mime] : undefined;
+  if (!mime || !rule || rule.kind !== ALLOWED_MIME[t.mime]?.kind) throw await discard("This file isn't a supported image or video. Use JPG, PNG, WebP, GIF, MP4 or MOV.", 415);
+  const dims = rule.kind === "image" ? imageSize(head) : null;
+
+  try {
+    return await db.mediaAsset.create({
+      data: {
+        id: t.id,
+        workspaceId: actor.workspaceId,
+        storagePath: rel,
+        fileName: input.fileName.slice(0, 200) || `upload.${rule.ext}`,
+        mimeType: mime,
+        sizeBytes: size,
+        width: dims?.width ?? dimension(input.width),
+        height: dims?.height ?? dimension(input.height),
+        durationSeconds: rule.kind === "video" ? dimension(input.duration) : null,
+        folder: (input.folder || "General").slice(0, 60),
+        tags: toJson((input.tags ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20)),
+        sha256: t.sha,
+        createdById: actor.userId,
+      },
+    });
+  } catch (err) {
+    // Two finishes at once: the other one created it.
+    const again = await db.mediaAsset.findUnique({ where: { id: t.id } });
+    if (again) return again;
+    throw err;
+  }
+}

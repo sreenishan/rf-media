@@ -1,11 +1,14 @@
 import "server-only";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { mkdir, open, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "@/lib/env";
 import { signValue, verifySignedValue } from "@/lib/crypto";
+import { ALLOWED_MIME } from "@/lib/upload-rules";
+
+export { ALLOWED_MIME };
 
 /**
  * Object storage for uploaded media. Local disk in development (STORAGE_DRIVER=local); any
@@ -24,22 +27,21 @@ function bucket() {
     endpoint: env.S3_ENDPOINT,
     forcePathStyle: env.S3_FORCE_PATH_STYLE,
     credentials: { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY },
+    // Optional checksums off: a presigned upload link is signed before the file exists, so the SDK's
+    // default would sign an empty file's checksum and the upload would fail. Many S3-compatible
+    // stores (R2, B2) also accept only some of the newer checksums. Data still travels over TLS.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
   });
   return { client: s3, name: env.S3_BUCKET };
 }
 const objectKey = (rel: string) => `media/${rel}`;
 
-export const ALLOWED_MIME: Record<string, { kind: "image" | "video"; ext: string; maxMB: number }> = {
-  "image/jpeg": { kind: "image", ext: "jpg", maxMB: 20 },
-  "image/png": { kind: "image", ext: "png", maxMB: 20 },
-  "image/webp": { kind: "image", ext: "webp", maxMB: 20 },
-  "image/gif": { kind: "image", ext: "gif", maxMB: 15 },
-  "video/mp4": { kind: "video", ext: "mp4", maxMB: 300 },
-  "video/quicktime": { kind: "video", ext: "mov", maxMB: 300 },
-};
-
 /** False when STORAGE_DRIVER=none: the UI hides uploads and explains why. */
 export const uploadsEnabled = env.STORAGE_DRIVER !== "none";
+
+/** Uploads straight from the browser need a bucket (local disk is only reachable through the app). */
+export const directUploadsEnabled = env.STORAGE_DRIVER === "s3";
 
 export async function putObject(workspaceId: string, id: string, ext: string, data: Buffer, contentType?: string) {
   return putObjectAt(path.posix.join(workspaceId, `${id}.${ext}`), data, contentType);
@@ -83,6 +85,58 @@ export async function temporaryPublicUrl(rel: string, ttlSeconds = 2 * 3600): Pr
   url.searchParams.set("e", String(expires));
   url.searchParams.set("s", signValue("media-link", `${rel}\n${expires}`));
   return url.toString();
+}
+
+/**
+ * A link the browser can PUT one file to, straight into the bucket. The file's exact size is part of
+ * the signature, so a different file can't be sent with it.
+ */
+export async function presignedUpload(rel: string, contentType: string, sizeBytes: number, ttlSeconds = 15 * 60): Promise<string> {
+  if (rel.includes("..")) throw new Error("Invalid path");
+  if (!directUploadsEnabled) throw new Error("Direct uploads need S3 storage");
+  const { client, name } = bucket();
+  return getSignedUrl(client, new PutObjectCommand({ Bucket: name, Key: objectKey(rel), ContentType: contentType, ContentLength: sizeBytes }), { expiresIn: ttlSeconds });
+}
+
+/** A stored file's size, or null when there's no file at that path. */
+export async function objectSize(rel: string): Promise<number | null> {
+  if (rel.includes("..") || !uploadsEnabled) return null;
+  if (env.STORAGE_DRIVER === "s3") {
+    const { client, name } = bucket();
+    try {
+      const head = await client.send(new HeadObjectCommand({ Bucket: name, Key: objectKey(rel) }));
+      return head.ContentLength ?? null;
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e.name === "NotFound" || e.name === "NoSuchKey" || e.$metadata?.httpStatusCode === 404) return null;
+      throw err;
+    }
+  }
+  const abs = path.join(ROOT, rel);
+  if (!abs.startsWith(ROOT)) return null;
+  return stat(abs).then((s) => s.size, () => null);
+}
+
+/** The first `bytes` of a stored file, enough to check its type and read an image's size without downloading it all. */
+export async function readObjectStart(rel: string, bytes: number): Promise<Buffer> {
+  if (rel.includes("..")) throw new Error("Invalid path");
+  if (!uploadsEnabled) throw new Error("File storage is not configured");
+  if (env.STORAGE_DRIVER === "s3") {
+    const { client, name } = bucket();
+    const res = await client.send(new GetObjectCommand({ Bucket: name, Key: objectKey(rel), Range: `bytes=0-${bytes - 1}` }));
+    if (!res.Body) throw new Error("Object not found");
+    return Buffer.from(await res.Body.transformToByteArray()).subarray(0, bytes);
+  }
+  const abs = path.join(ROOT, rel);
+  if (!abs.startsWith(ROOT)) throw new Error("Invalid path");
+  const file = await open(abs, "r");
+  try {
+    const buf = Buffer.alloc(bytes);
+    const { bytesRead } = await file.read(buf, 0, bytes, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
 }
 
 /** Checks a signed local media link. Returns the storage path, or null when the link is invalid or expired. */
