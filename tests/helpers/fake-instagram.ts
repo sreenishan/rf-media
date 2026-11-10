@@ -51,6 +51,10 @@ export class FakeInstagram {
   };
   /** Permissions the sign-in granted, as debug_token reports them. */
   grantedScopes = ["instagram_basic", "instagram_manage_insights", "instagram_content_publish", "instagram_manage_messages", "instagram_manage_comments"];
+  /** The business that granted access (from /me?fields=client_business_id), its Instagram accounts, and accounts linked to Pages. */
+  clientBusinessId: string | null = null;
+  businessInstagramIds: string[] = [];
+  pageInstagramIds: string[] = [];
   media: FakeMedia[] = [];
   /** Media whose full metric set is rejected (as for posts from before the account went professional). */
   noViews = new Set<string>();
@@ -181,6 +185,10 @@ export class FakeInstagram {
       return this.queued("debug") ?? this.ok({ data: { app_id: q.get("access_token")?.split("|")[0], type: "SYSTEM_USER", is_valid: true, expires_at: 0, scopes: this.grantedScopes, granular_scopes: this.grantedScopes.map((scope) => ({ scope, target_ids: [this.profile.id] })) } });
     }
     if (path.endsWith("/me/assigned_instagram_accounts")) return this.queued("accounts") ?? this.ok({ data: [{ id: this.profile.id, username: this.profile.username }] });
+    // Other places Meta may list the shared accounts (empty unless a test sets them).
+    if (path.endsWith("/me") && q.get("fields")?.includes("client_business_id")) return this.ok({ id: "system-user-1", ...(this.clientBusinessId && { client_business_id: this.clientBusinessId }) });
+    if (this.clientBusinessId && path.endsWith(`/${this.clientBusinessId}/owned_instagram_accounts`)) return this.ok({ data: this.businessInstagramIds.map((id) => ({ id })) });
+    if (path.endsWith("/me/accounts")) return this.ok({ data: this.pageInstagramIds.map((id, i) => ({ id: `page-${i}`, instagram_business_account: { id } })) });
 
     const mediaList = path.match(/^\/v\d+\.\d+\/(\d+)\/media$/);
     if (mediaList) {

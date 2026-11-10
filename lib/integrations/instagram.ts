@@ -120,23 +120,61 @@ const PROFILE_FIELDS = "id,username,name,profile_picture_url,followers_count";
  * come back empty depending on how the business shared them.
  */
 export async function fetchInstagramProfile(token: string) {
-  const info = env.META_APP_ID && env.META_APP_SECRET
-    ? await igRequest<unknown>(`${env.META_APP_ID}|${env.META_APP_SECRET}`, "/debug_token", { input_token: token }).then(parseTokenInfo).catch(() => null)
-    : null;
-  const assigned = await igGet<unknown>(token, "/me/assigned_instagram_accounts", { fields: "id,username" })
-    .then(parseAssignedAccounts)
-    .catch((err: Error) => {
-      console.warn("[instagram] assigned_instagram_accounts failed:", err.message);
-      return [];
-    });
-  const ids = [...new Set([...(info?.instagramIds ?? []), ...assigned.map((a) => a.id)])];
-  if (!ids.length) console.warn(`[instagram] no shared accounts found (token check ${info ? `ok, ${info.scopes.length} permissions` : "unavailable"})`);
+  const ids = await sharedAccountIds(token);
   const out = [];
   for (const id of ids) {
     const p = parseProfile(await igGet<unknown>(token, `/${id}`, { fields: PROFILE_FIELDS }));
     out.push({ platformAccountId: p.userId, username: p.username, displayName: p.name ?? p.username, accountType: p.accountType, imageUrl: p.pictureUrl });
   }
   return out;
+}
+
+/**
+ * Where Meta lists the Instagram accounts a Unified login token covers depends on the token type and
+ * on how the business shared them, so each documented place is tried in turn until one has accounts:
+ * the token check's granular permissions, the system user's assigned accounts, the business that
+ * granted access (client_business_id), then Pages with a linked Instagram account. Each step's outcome
+ * (counts and error messages only, never tokens) is logged when nothing is found.
+ */
+async function sharedAccountIds(token: string): Promise<string[]> {
+  const log: string[] = [];
+  const ids = new Set<string>();
+  const step = async (label: string, run: () => Promise<string[]>) => {
+    if (ids.size) return;
+    try {
+      const found = await run();
+      found.forEach((id) => ids.add(id));
+      log.push(`${label}=${found.length}`);
+    } catch (err) {
+      log.push(`${label}=error(${(err as Error).message.slice(0, 120)})`);
+    }
+  };
+  const rows = (json: unknown) => parseAssignedAccounts(json).map((a) => a.id);
+
+  await step("debug_token", async () => {
+    if (!env.META_APP_ID || !env.META_APP_SECRET) return [];
+    const raw = await igRequest<unknown>(`${env.META_APP_ID}|${env.META_APP_SECRET}`, "/debug_token", { input_token: token });
+    const data = raw && typeof raw === "object" && "data" in raw ? (raw as { data: Record<string, unknown> }).data : {};
+    const granular = Array.isArray(data.granular_scopes) ? (data.granular_scopes as { scope?: string; target_ids?: unknown[] }[]) : [];
+    log.push(`type=${String(data.type ?? "?")}`, `granular=${granular.map((g) => `${g.scope}:${g.target_ids?.length ?? "all"}`).join("|") || "none"}`);
+    return parseTokenInfo(raw).instagramIds;
+  });
+  await step("assigned", async () => rows(await igGet<unknown>(token, "/me/assigned_instagram_accounts", { fields: "id,username" })));
+  await step("me_instagram", async () => rows(await igGet<unknown>(token, "/me/instagram_accounts", { fields: "id,username" })));
+  await step("business", async () => {
+    const me = await igGet<{ client_business_id?: string }>(token, "/me", { fields: "id,client_business_id" });
+    if (!me.client_business_id) return [];
+    const owned = await igGet<unknown>(token, `/${me.client_business_id}/owned_instagram_accounts`, { fields: "id,username" }).then(rows).catch(() => [] as string[]);
+    if (owned.length) return owned;
+    return rows(await igGet<unknown>(token, `/${me.client_business_id}/instagram_accounts`, { fields: "id,username" }));
+  });
+  await step("pages", async () => {
+    const pages = await igGet<{ data?: { instagram_business_account?: { id?: string } }[] }>(token, "/me/accounts", { fields: "instagram_business_account" });
+    return (pages.data ?? []).map((p) => p.instagram_business_account?.id).filter((id): id is string => !!id);
+  });
+
+  if (!ids.size) console.warn(`[instagram] no shared accounts found: ${log.join(" ")}`);
+  return [...ids];
 }
 
 // ------------------------------------------------------------------ analytics import

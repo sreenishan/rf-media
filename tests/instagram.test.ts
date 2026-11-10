@@ -155,23 +155,36 @@ describe("Connecting Instagram with Unified login", () => {
       accountType: "business",
       imageUrl: "https://scontent.cdninstagram.com/v/p.jpg",
     });
-    expect(fake.calls.map((c) => c.url.pathname)).toEqual(["/v27.0/debug_token", "/v27.0/me/assigned_instagram_accounts", "/v27.0/17841400000000001"]);
+    // The token check lists the account, so the other places aren't asked.
+    expect(fake.calls.map((c) => c.url.pathname)).toEqual(["/v27.0/debug_token", "/v27.0/17841400000000001"]);
     expect(fake.calls[0]!.url.searchParams.get("input_token")).toBe("system-user-token");
-
-    // assigned_instagram_accounts empty or failing: the token check's accounts are enough.
-    fake.failNext("accounts", { status: 200, body: { data: [] } });
-    expect((await fetchProfile("instagram", "system-user-token")).map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
-    fake.failNext("accounts", { status: 400, body: { error: { message: "Unsupported get request", code: 100 } } });
-    expect(await fetchProfile("instagram", "system-user-token")).toHaveLength(1);
 
     // The token check unavailable: assigned_instagram_accounts is enough.
     fake.failNext("debug", { status: 500, body: { error: { message: "Temporary", code: 2 } } });
     expect(await fetchProfile("instagram", "system-user-token")).toHaveLength(1);
 
-    // Neither lists an account.
-    fake.failNext("debug", { status: 200, body: { data: { scopes: ["instagram_basic"], granular_scopes: [] } } });
+    // Nowhere lists an account: logged with each place's outcome.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const noTargets = { status: 200, body: { data: { type: "SYSTEM_USER", scopes: ["instagram_basic"], granular_scopes: [{ scope: "instagram_basic" }] } } };
+    fake.failNext("debug", noTargets);
     fake.failNext("accounts", { status: 200, body: { data: [] } });
     expect(await fetchProfile("instagram", "system-user-token")).toEqual([]);
+    expect(String(warn.mock.calls.at(-1)?.[0])).toMatch(/no shared accounts found: .*type=SYSTEM_USER granular=instagram_basic:all .*assigned=0 me_instagram=error.*business=0 pages=0/);
+
+    // The business that granted access lists it.
+    fake.clientBusinessId = "842728215552013";
+    fake.businessInstagramIds = [fake.profile.id as string];
+    fake.failNext("debug", noTargets);
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    expect((await fetchProfile("instagram", "system-user-token")).map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
+
+    // A Page with the Instagram account linked lists it.
+    fake.businessInstagramIds = [];
+    fake.pageInstagramIds = [fake.profile.id as string];
+    fake.failNext("debug", noTargets);
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    expect(await fetchProfile("instagram", "system-user-token")).toHaveLength(1);
+    warn.mockRestore();
   });
 });
 
