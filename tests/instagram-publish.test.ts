@@ -19,7 +19,7 @@ import { FakeInstagram, graphError } from "./helpers/fake-instagram";
  * database, with only Instagram replaced (tests/helpers/fake-instagram.ts). Publishing is switched on
  * for Instagram in the test environment (vitest.config.ts).
  */
-const ALL_SCOPES = ["instagram_business_basic", "instagram_business_manage_insights", "instagram_business_content_publish"];
+const ALL_SCOPES = ["instagram_basic", "instagram_manage_insights", "instagram_content_publish"];
 const photo = (width: number, height: number, mimeType = "image/jpeg") => ({ mimeType, width, height });
 const video = (seconds: number) => ({ mimeType: "video/mp4", durationSeconds: seconds, sizeBytes: 5_000_000 });
 
@@ -133,7 +133,7 @@ async function igAccount(scopes = ALL_SCOPES) {
     },
   });
   // Instagram knows this account by the same ID.
-  fake.profile.user_id = account.platformAccountId;
+  fake.profile.id = account.platformAccountId;
   return account;
 }
 
@@ -354,7 +354,7 @@ describe("publishing to Instagram", () => {
   });
 
   it("sends a reminder instead when the account didn't allow posting", async () => {
-    const account = await igAccount(["instagram_business_basic", "instagram_business_manage_insights"]);
+    const account = await igAccount(["instagram_basic", "instagram_manage_insights"]);
     // The shape check is only a warning here: the Instagram app crops when posting by hand.
     const item = await scheduledPost(account.id, [await upload("jpeg", { width: 1080, height: 1920 })]);
     const after = await runFor(item.id);

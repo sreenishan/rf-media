@@ -51,14 +51,15 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     formats: ["post", "carousel", "reel", "story"],
     apiPublishFormats: ["post", "carousel", "reel"],
     media: { maxImageMB: 8, maxVideoMB: 300, aspectRatios: ["1:1", "4:5", "1.91:1", "9:16"], videoMaxSeconds: 900 },
-    // Business Login for Instagram: works for any professional account, no Facebook Page needed.
+    // Unified login: sign in with Facebook or Instagram; any professional account, no Facebook Page needed.
+    // The permissions are set in the Meta app's Instagram configuration; these are what it must include.
     oauthProvider: "instagram",
     scopes: [
-      { scope: "instagram_business_basic", reason: "Read your profile and posts" },
-      { scope: "instagram_business_manage_insights", reason: "Read reach, views and engagement" },
-      { scope: "instagram_business_content_publish", reason: "Publish posts you schedule and approve" },
+      { scope: "instagram_basic", reason: "Read your profile and posts" },
+      { scope: "instagram_manage_insights", reason: "Read reach, views and engagement" },
+      { scope: "instagram_content_publish", reason: "Publish posts you schedule and approve" },
     ],
-    analyticsNotes: "Requires an Instagram professional (business or creator) account. A Facebook Page isn't needed.",
+    analyticsNotes: "Requires an Instagram professional (business or creator) account. A Facebook Page isn't needed; you can sign in with Instagram or Facebook.",
     publishingNotes:
       "Photos, carousels (2–20 photos and videos) and reels publish directly. Photos are converted to JPEG when needed and must be between 4:5 and 1.91:1. Stories use the reminder workflow. Instagram allows about 50 posts a day from apps.",
     docsUrl: "https://developers.facebook.com/docs/instagram-platform",

@@ -2,14 +2,14 @@ import { vi } from "vitest";
 import { addDaysKey, ptDateKey, ptMidnight } from "@/lib/integrations/instagram-parse";
 
 /**
- * A small stand-in for Instagram's login and Graph API (api.instagram.com and graph.instagram.com),
+ * A small stand-in for Meta's Unified login and the Instagram API on graph.facebook.com,
  * installed as the global fetch. It records every call and lets a test queue failures. Daily insights
  * are generated from the requested range, so any window gives consistent numbers. Publishing follows
  * Meta's container flow: uploads, video processing (IN_PROGRESS for `videoChecks` status checks), and
  * an upload that can only be published once.
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
-type Endpoint = "code" | "exchange" | "refresh" | "me" | "media" | "media_insights" | "user_insights" | "create" | "status" | "publish" | "permalink";
+type Endpoint = "code" | "debug" | "accounts" | "me" | "media" | "media_insights" | "user_insights" | "create" | "status" | "publish" | "permalink";
 
 /** A publishing upload ("container"), as Instagram tracks it. */
 export type FakeContainer = {
@@ -41,15 +41,16 @@ export type FakeMedia = {
 
 export class FakeInstagram {
   calls: { method: string; url: URL; body: string | null }[] = [];
+  /** The Instagram professional account shared at sign-in (its id is what publishing paths must use). */
   profile: Record<string, unknown> = {
-    id: "app-scoped-1",
-    user_id: "17841400000000001",
+    id: "17841400000000001",
     username: "crumbandco",
     name: "Crumb & Co.",
-    account_type: "BUSINESS",
     profile_picture_url: "https://scontent.cdninstagram.com/v/p.jpg",
     followers_count: 1520,
   };
+  /** Permissions the sign-in granted, as debug_token reports them. */
+  grantedScopes = ["instagram_basic", "instagram_manage_insights", "instagram_content_publish", "instagram_manage_messages", "instagram_manage_comments"];
   media: FakeMedia[] = [];
   /** Media whose full metric set is rejected (as for posts from before the account went professional). */
   noViews = new Set<string>();
@@ -79,7 +80,7 @@ export class FakeInstagram {
   private handlePublishing(path: string, form: URLSearchParams): Response {
     const m = path.match(/^\/v\d+\.\d+\/(\w+)\/(media|media_publish)$/);
     if (!m) return this.reply({ status: 404, body: { error: { message: `fake Instagram: no route for POST ${path}`, code: 100 } } });
-    if (m[1] !== this.profile.user_id) return this.reply(graphError(400, 100, 33, "Unsupported post request. Object does not exist"));
+    if (m[1] !== this.profile.id) return this.reply(graphError(400, 100, 33, "Unsupported post request. Object does not exist"));
     const params = Object.fromEntries([...form].filter(([k]) => k !== "access_token"));
 
     if (m[2] === "media") {
@@ -166,36 +167,34 @@ export class FakeInstagram {
     const form = new URLSearchParams(body ?? "");
     const path = url.pathname;
 
-    if (url.host === "api.instagram.com" && path === "/oauth/access_token" && method === "POST") {
-      return (
-        this.queued("code") ??
-        this.ok({ data: [{ access_token: "short-token", user_id: "17841400000000001", permissions: "instagram_business_basic,instagram_business_manage_insights,instagram_business_content_publish" }] })
-      );
+    if (url.host !== "graph.facebook.com") return this.reply({ status: 404, body: { error: { message: `fake Instagram: no host ${url.host}` } } });
+    // Unified login's code exchange: app ID and secret, no access token.
+    if (/^\/v\d+\.\d+\/oauth\/access_token$/.test(path) && method === "GET") {
+      if (!q.get("client_secret") || !q.get("code")) return this.reply(graphError(400, 101, undefined, "Missing client_secret or code"));
+      return this.queued("code") ?? this.ok({ access_token: "system-user-token", token_type: "bearer" });
     }
-    if (url.host !== "graph.instagram.com") return this.reply({ status: 404, body: { error: { message: `fake Instagram: no host ${url.host}` } } });
     if (!(method === "POST" ? form.get("access_token") : q.get("access_token"))) return this.reply({ status: 400, body: { error: { message: "An access token is required", code: 104 } } });
 
     if (method === "POST") return this.handlePublishing(path, form);
 
-    if (path === "/access_token" && q.get("grant_type") === "ig_exchange_token") {
-      return this.queued("exchange") ?? this.ok({ access_token: "long-token", token_type: "bearer", expires_in: 5183944 });
+    if (/\/debug_token$/.test(path)) {
+      return this.queued("debug") ?? this.ok({ data: { app_id: q.get("access_token")?.split("|")[0], type: "SYSTEM_USER", is_valid: true, expires_at: 0, scopes: this.grantedScopes } });
     }
-    if (path === "/refresh_access_token" && q.get("grant_type") === "ig_refresh_token") {
-      return this.queued("refresh") ?? this.ok({ access_token: "renewed-token", token_type: "bearer", expires_in: 5183944 });
-    }
-    if (path.endsWith("/me")) return this.queued("me") ?? this.ok(this.profile);
+    if (path.endsWith("/me/assigned_instagram_accounts")) return this.queued("accounts") ?? this.ok({ data: [{ id: this.profile.id, username: this.profile.username }] });
 
-    if (path.endsWith("/me/media")) {
+    const mediaList = path.match(/^\/v\d+\.\d+\/(\d+)\/media$/);
+    if (mediaList) {
       const failed = this.queued("media");
       if (failed) return failed;
       const limit = Number(q.get("limit") ?? 25);
       const start = Number(q.get("after") ?? 0);
       const page = this.media.slice(start, start + limit);
       const more = start + limit < this.media.length;
-      return this.ok({ data: page, paging: { cursors: { after: String(start + limit) }, ...(more && { next: "https://graph.instagram.com/next-page" }) } });
+      return this.ok({ data: page, paging: { cursors: { after: String(start + limit) }, ...(more && { next: "https://graph.facebook.com/next-page" }) } });
     }
 
-    if (path.endsWith("/me/insights")) {
+    // Account insights come per day; a post's insights have no period.
+    if (/^\/v\d+\.\d+\/\d+\/insights$/.test(path) && q.get("period") === "day") {
       const failed = this.queued("user_insights");
       if (failed) return failed;
       const metric = q.get("metric");
@@ -247,6 +246,8 @@ export class FakeInstagram {
       }
       const post = this.media.find((p) => p.id === id);
       if (post && fields.includes("permalink")) return this.queued("permalink") ?? this.ok({ id, permalink: post.permalink });
+      // Any other ID is read as the Instagram account itself (tests use made-up account IDs).
+      if (!container && !post) return this.queued("me") ?? this.ok({ ...this.profile, id });
     }
     return this.reply({ status: 404, body: { error: { message: `fake Instagram: no route for ${method} ${path}`, code: 100 } } });
   }

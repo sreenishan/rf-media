@@ -1,13 +1,13 @@
 /**
- * Pure Instagram helpers (no I/O) for the Instagram API with Instagram Login (graph.instagram.com):
+ * Pure Instagram helpers (no I/O) for the Instagram API with Unified login (graph.facebook.com):
  * token and profile parsing, insights mapping, the Pacific-time days Instagram reports in, and the
  * publishing rules and error meanings. Safe to import in the browser (the studio's checks use it).
- * Docs: https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login
+ * Docs: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login
  * Unit-tested in tests/instagram.test.ts.
  */
 
 /** Needed for reach, views and other insights. Without it only posts and like/comment counts import. */
-export const IG_INSIGHTS_SCOPE = "instagram_business_manage_insights";
+export const IG_INSIGHTS_SCOPE = "instagram_manage_insights";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -26,26 +26,37 @@ export function num(v: unknown): number | null {
 
 // ------------------------------------------------------------------ tokens and profile
 
-/** The code exchange's short-lived token (valid 1 hour) and the permissions the person granted. */
-export function parseCodeExchange(json: unknown): { accessToken: string; permissions: string[] } {
+/**
+ * The code exchange's token. With Unified login it's a business integration system user token, which
+ * by default never expires (no expires_in); a configuration can make it last 60 days instead.
+ */
+export function parseCodeExchange(json: unknown, now = Date.now()): { accessToken: string; expiresAt: Date | undefined } {
   const row = unwrap(json);
-  if (!row || typeof row.access_token !== "string" || !row.access_token) throw new Error("Instagram didn't return an access token.");
-  const raw = row.permissions;
-  const list = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? raw.split(",") : [];
-  return { accessToken: row.access_token, permissions: list.map((s) => s.trim()).filter(Boolean) };
-}
-
-/** A long-lived token (60 days), from the exchange or a refresh. */
-export function parseLongLivedToken(json: unknown, now = Date.now()): { accessToken: string; expiresAt: Date | undefined } {
-  const row = unwrap(json);
-  if (!row || typeof row.access_token !== "string" || !row.access_token) throw new Error("Instagram didn't return a long-lived access token.");
+  if (!row || typeof row.access_token !== "string" || !row.access_token) throw new Error("Meta didn't return an access token.");
   const secs = num(row.expires_in);
   return { accessToken: row.access_token, expiresAt: secs ? new Date(now + secs * 1000) : undefined };
 }
 
+/** debug_token: the permissions granted and when the token expires (0 means never). */
+export function parseTokenInfo(json: unknown): { scopes: string[]; expiresAt: Date | undefined } {
+  const data = isObj(json) && isObj(json.data) ? json.data : {};
+  const scopes = Array.isArray(data.scopes) ? data.scopes.filter((s): s is string => typeof s === "string") : [];
+  const exp = num(data.expires_at);
+  return { scopes, expiresAt: exp ? new Date(exp * 1000) : undefined };
+}
+
+/** The Instagram accounts the person shared when connecting (one token covers them all). */
+export function parseAssignedAccounts(json: unknown): { id: string; username: string | null }[] {
+  const rows = isObj(json) && Array.isArray(json.data) ? json.data : [];
+  return rows
+    .filter(isObj)
+    .map((r) => ({ id: typeof r.id === "string" || typeof r.id === "number" ? String(r.id) : "", username: typeof r.username === "string" ? r.username : null }))
+    .filter((r) => r.id);
+}
+
 export type IgProfile = { userId: string; username: string; name: string | null; accountType: string; pictureUrl: string | null; followers: number | null };
 
-/** `user_id` is the professional account's ID (used for its media and in webhooks); `id` is app-scoped. */
+/** The professional account's profile (`id` on graph.facebook.com; `user_id` in older Instagram Login replies). */
 export function parseProfile(json: unknown): IgProfile {
   const row = unwrap(json);
   const userId = row && (typeof row.user_id === "string" || typeof row.user_id === "number") ? String(row.user_id) : row && typeof row.id === "string" ? row.id : null;
@@ -192,7 +203,7 @@ export function regainAccessMs(headers: Headers): number | null {
 // ------------------------------------------------------------------ publishing
 
 /** Needed to publish. Without it, the account's posts go through the reminder workflow. */
-export const IG_PUBLISH_SCOPE = "instagram_business_content_publish";
+export const IG_PUBLISH_SCOPE = "instagram_content_publish";
 
 /**
  * Instagram's publishing rules (content publishing docs, v27.0). Photos that aren't JPEG or are over

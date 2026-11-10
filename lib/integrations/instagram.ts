@@ -7,17 +7,20 @@ import { stringList } from "@/lib/json";
 import { getObject, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { safeProfileImage } from "@/lib/profile-image";
 import {
-  addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseCodeExchange, parseContainerStatus,
-  parseIgTime, parseLongLivedToken, parseProfile, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, unixSeconds,
+  addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange,
+  parseContainerStatus, parseIgTime, parseProfile, parseTokenInfo, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, unixSeconds,
   type IgErrorKind, type IgMedia, type IgPublishState, type InsightRow,
 } from "@/lib/integrations/instagram-parse";
 
 /**
- * Instagram API with Instagram Login (Business Login for Instagram): works with any Instagram
- * professional account, with no Facebook Page needed. Token exchange, profile, analytics import and publishing.
- * https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login
+ * Instagram API with Unified login (Facebook Login for Business with an Instagram configuration):
+ * people sign in with Facebook or Instagram and share one or more Instagram professional accounts.
+ * No Facebook Page is needed. Calls go to graph.facebook.com with the Instagram account's own ID
+ * (with this token, /me is a "business integration system user", not the account).
+ * Token exchange, profile, analytics import and publishing.
+ * https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login
  */
-const GRAPH = "https://graph.instagram.com";
+const GRAPH = "https://graph.facebook.com";
 const DAY = 86400_000;
 
 export class InstagramError extends Error {
@@ -40,7 +43,7 @@ export class InstagramError extends Error {
 type GraphError = { message?: string; code?: number; error_subcode?: number };
 
 /**
- * One call to graph.instagram.com. GET sends the token in the query string, as Meta documents;
+ * One call to graph.facebook.com. GET sends the token in the query string, as Meta documents;
  * POST sends it with the other parameters in a form body (captions and media links can be long).
  * URLs are never logged.
  */
@@ -48,18 +51,18 @@ async function igRequest<T>(
   token: string,
   path: string,
   params: Record<string, string | number> = {},
-  opts: { method?: "GET" | "POST"; versioned?: boolean; timeoutMs?: number } = {},
+  opts: { method?: "GET" | "POST"; versioned?: boolean; timeoutMs?: number; noToken?: boolean } = {},
 ): Promise<T> {
   const method = opts.method ?? "GET";
   const url = new URL(`${GRAPH}${opts.versioned === false ? "" : `/${env.INSTAGRAM_API_VERSION}`}${path}`);
   let body: URLSearchParams | undefined;
   if (method === "GET") {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    url.searchParams.set("access_token", token);
+    if (!opts.noToken) url.searchParams.set("access_token", token);
   } else {
     body = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) body.set(k, String(v));
-    body.set("access_token", token);
+    if (!opts.noToken) body.set("access_token", token);
   }
   let res: Response;
   try {
@@ -92,40 +95,34 @@ const igGet = <T>(token: string, path: string, params: Record<string, string | n
 // ------------------------------------------------------------------ tokens and profile
 
 /**
- * Exchanges the login code for a short-lived token (1 hour), then right away for a long-lived one
- * (60 days, renewable). A connection that only had the 1-hour token would stop working the same day,
- * so a failed second step fails the connection.
+ * Exchanges the login code for the connection's token: a business integration system user token,
+ * which by default never expires. The permissions actually granted come from debug_token (the
+ * exchange doesn't list them); if that check fails, the configuration's permissions are assumed.
  */
-export async function exchangeInstagramCode(input: { code: string; redirectUri: string; clientId: string; clientSecret: string }) {
-  const body = new URLSearchParams({
-    client_id: input.clientId,
-    client_secret: input.clientSecret,
-    grant_type: "authorization_code",
-    redirect_uri: input.redirectUri,
-    code: input.code,
-  });
-  const res = await fetch("https://api.instagram.com/oauth/access_token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`Instagram code exchange failed (${res.status})`);
-  const short = parseCodeExchange(await res.json());
-  const long = parseLongLivedToken(await igGet<unknown>(short.accessToken, "/access_token", { grant_type: "ig_exchange_token", client_secret: input.clientSecret }, false));
-  return { accessToken: long.accessToken, expiresAt: long.expiresAt, scopes: short.permissions };
+export async function exchangeInstagramCode(input: { code: string; redirectUri: string; clientId: string; clientSecret: string; fallbackScopes: string[] }) {
+  const app = { client_id: input.clientId, client_secret: input.clientSecret };
+  const token = parseCodeExchange(await igRequest<unknown>("", "/oauth/access_token", { ...app, redirect_uri: input.redirectUri, code: input.code }, { noToken: true }));
+  const info = await igRequest<unknown>(`${input.clientId}|${input.clientSecret}`, "/debug_token", { input_token: token.accessToken })
+    .then(parseTokenInfo)
+    .catch(() => null);
+  return {
+    accessToken: token.accessToken,
+    expiresAt: token.expiresAt ?? info?.expiresAt,
+    scopes: info?.scopes.length ? info.scopes : input.fallbackScopes,
+  };
 }
 
-/** Renews a long-lived token for another 60 days (it must be at least 24 hours old and unexpired). */
-export async function refreshInstagramToken(token: string) {
-  return parseLongLivedToken(await igGet<unknown>(token, "/refresh_access_token", { grant_type: "ig_refresh_token" }, false));
-}
+const PROFILE_FIELDS = "id,username,name,profile_picture_url,followers_count";
 
-const PROFILE_FIELDS = "user_id,username,name,account_type,profile_picture_url,followers_count";
-
+/** The Instagram accounts shared at sign-in, each with its profile. */
 export async function fetchInstagramProfile(token: string) {
-  const p = parseProfile(await igGet<unknown>(token, "/me", { fields: PROFILE_FIELDS }));
-  return [{ platformAccountId: p.userId, username: p.username, displayName: p.name ?? p.username, accountType: p.accountType, imageUrl: p.pictureUrl }];
+  const shared = parseAssignedAccounts(await igGet<unknown>(token, "/me/assigned_instagram_accounts", { fields: "id,username" }));
+  const out = [];
+  for (const a of shared) {
+    const p = parseProfile(await igGet<unknown>(token, `/${a.id}`, { fields: PROFILE_FIELDS }));
+    out.push({ platformAccountId: p.userId, username: p.username, displayName: p.name ?? p.username, accountType: p.accountType, imageUrl: p.pictureUrl });
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ analytics import
@@ -189,7 +186,7 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
   const insightsOk = stringList(account.grantedScopes).includes(IG_INSIGHTS_SCOPE);
 
   // Profile: name and picture (Instagram's picture links expire, so they're refreshed) and today's followers.
-  const profile = parseProfile(await igGet<unknown>(token, "/me", { fields: PROFILE_FIELDS }));
+  const profile = parseProfile(await igGet<unknown>(token, `/${account.platformAccountId}`, { fields: PROFILE_FIELDS }));
   await db.socialAccount.update({
     where: { id: account.id },
     data: { username: profile.username, displayName: profile.name ?? profile.username, profileImageUrl: safeProfileImage(profile.pictureUrl, "instagram") ?? account.profileImageUrl },
@@ -200,7 +197,7 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
   const media: IgMedia[] = [];
   let after: string | undefined;
   for (let page = 0; page < 4 && media.length < MAX_POSTS; page++) {
-    const res = await igGet<{ data?: IgMedia[]; paging?: { cursors?: { after?: string }; next?: string } }>(token, "/me/media", { fields: MEDIA_FIELDS, limit: 50, ...(after && { after }) });
+    const res = await igGet<{ data?: IgMedia[]; paging?: { cursors?: { after?: string }; next?: string } }>(token, `/${account.platformAccountId}/media`, { fields: MEDIA_FIELDS, limit: 50, ...(after && { after }) });
     const rows = res.data ?? [];
     media.push(...rows);
     after = res.paging?.next ? res.paging.cursors?.after : undefined;
@@ -246,7 +243,7 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
     // Reach comes as a daily series; 28 days per request keeps within Instagram's range limit.
     for (let i = 0; i < days.length; i += 28) {
       const chunk = days.slice(i, i + 28);
-      const res = await igGet<{ data?: InsightRow[] }>(token, "/me/insights", {
+      const res = await igGet<{ data?: InsightRow[] }>(token, `/${account.platformAccountId}/insights`, {
         metric: "reach",
         period: "day",
         metric_type: "time_series",
@@ -264,7 +261,7 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
     const have = new Set(stored.map((r) => r.date.toISOString().slice(0, 10)));
     const latest = new Set(days.slice(-3));
     await eachLimit(days.filter((k) => !have.has(k) || latest.has(k)), 6, async (k) => {
-      const res = await igGet<{ data?: InsightRow[] }>(token, "/me/insights", {
+      const res = await igGet<{ data?: InsightRow[] }>(token, `/${account.platformAccountId}/insights`, {
         metric: "views",
         period: "day",
         metric_type: "total_value",
@@ -465,7 +462,7 @@ async function publishContainer(input: IgPublishInput, state: IgPublishState): P
  * Finds the post among the latest ones by caption, or as the only new post since the attempt began.
  */
 async function recoverPublished(input: IgPublishInput, state: IgPublishState): Promise<IgPublishResult> {
-  const res = await igGet<{ data?: IgMedia[] }>(input.token, "/me/media", { fields: "id,caption,permalink,timestamp", limit: 10 });
+  const res = await igGet<{ data?: IgMedia[] }>(input.token, `/${input.account.platformAccountId}/media`, { fields: "id,caption,permalink,timestamp", limit: 10 });
   const since = new Date(state.startedAt).getTime() - 5 * 60_000;
   const recent = (res.data ?? []).filter((m) => m.id && (parseIgTime(m.timestamp)?.getTime() ?? 0) >= since);
   const norm = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, 120);

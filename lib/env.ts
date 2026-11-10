@@ -29,9 +29,11 @@ const schema = z.object({
   EMAIL_FROM: z.string().default("RF Media <no-reply@example.com>"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
-  /** From the Meta App Dashboard: Instagram > API setup with Instagram login (not the Meta app ID). */
-  INSTAGRAM_APP_ID: z.string().optional(),
-  INSTAGRAM_APP_SECRET: z.string().optional(),
+  /**
+   * Instagram uses Unified login: the Meta app ID and secret above, plus the ID of the app's Instagram
+   * configuration (App Dashboard > Facebook Login for Business > Configurations).
+   */
+  INSTAGRAM_CONFIG_ID: z.string().regex(/^\d+$/, "INSTAGRAM_CONFIG_ID is the configuration's numeric ID").optional(),
   INSTAGRAM_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v27.0"),
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),

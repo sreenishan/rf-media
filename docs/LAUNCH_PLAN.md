@@ -95,18 +95,19 @@ Follow **[docs/linkedin-setup.md](linkedin-setup.md)**, which is already written
 
 This has the longest wait, and Meta's review needs a working demo.
 
-**Instagram (about 20 minutes):** RF Media uses **Instagram Login**, so any public Business or Creator account can connect, with no Facebook Page needed. Follow **[docs/instagram-setup.md](instagram-setup.md)**. In short:
-1. **developers.facebook.com → Create app** → use case **Other** → type **Business**.
-2. Add the **Instagram** product → **API setup with Instagram login** → **Add account** (your Instagram account).
-3. Business login settings → OAuth redirect URI `https://rf-media-staging.vercel.app/api/oauth/instagram/callback`.
-4. Set `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` (the Instagram app ID and secret from that page, not the Meta app ID).
+**Instagram (about 30 minutes):** new Meta apps only get **Unified login** (Facebook Login for Business with an Instagram configuration), and RF Media uses it: any Business or Creator account can connect, signing in with Instagram or Facebook, with no Facebook Page needed. Follow **[docs/instagram-setup.md](instagram-setup.md)**. In short:
+1. **developers.facebook.com → Create app** → use case **Manage messaging & content on Instagram** only → connect the business portfolio.
+2. **API setup with Unified login** → create a configuration (add `instagram_manage_insights`) → Redirect URL `https://rf-media-staging.vercel.app/api/oauth/instagram/callback` → add your Instagram account as an Instagram Tester.
+3. Set `META_APP_ID`, `META_APP_SECRET` and `INSTAGRAM_CONFIG_ID`.
+
+**Staging's app:** "RF Media Social" (app ID 1339024052638493), managed by Rapdfly Private Limited.
 
 **Built:** connecting; importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views; and publishing photos, carousels and reels (stories use reminders). **I'll check:** connecting your real account on staging, then, once file storage (step 2) exists, publishing a photo, a carousel and a reel to it. After that, set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram` so scheduled Instagram posts publish automatically. Reel videos are usually over Vercel's 4.5 MB limit, so they're uploaded straight to R2, which needs the CORS policy from step 2. **Still to build:** Facebook Pages (Facebook Login for Business, `META_APP_ID`/`META_APP_SECRET`, redirect `…/api/oauth/facebook/callback`).
 
 **Before customers can connect (start early):**
 1. Create a **Meta Business portfolio** at business.facebook.com, complete **Business verification** (business documents; takes days) and connect it to the app.
 2. Add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and the data deletion and deauthorize URLs (to be built).
-3. Submit **App Review** for `instagram_business_basic`, `instagram_business_manage_insights` and `instagram_business_content_publish`; Facebook Pages later needs `pages_show_list`, `pages_read_engagement`, `read_insights` and `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
+3. Submit **App Review** for `instagram_basic`, `instagram_manage_insights` and `instagram_content_publish`; Facebook Pages later needs `pages_show_list`, `pages_read_engagement`, `read_insights` and `pages_manage_posts`. Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
 
 ## 5. Google Cloud for YouTube (start on day one)
 

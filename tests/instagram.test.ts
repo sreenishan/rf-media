@@ -8,34 +8,37 @@ import { buildAuthorizeUrl, exchangeCode, fetchProfile, integrationStatus } from
 import { ensureAccessToken } from "@/lib/integrations/tokens";
 import { syncInstagramAccount } from "@/lib/integrations/instagram";
 import {
-  classifyGraphError, igFormat, lastPtDays, metricValues, parseCodeExchange, parseIgTime, parseLongLivedToken, parseProfile, postStats, ptMidnight,
-  regainAccessMs, seriesByDay,
+  classifyGraphError, igFormat, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange, parseIgTime, parseProfile, parseTokenInfo, postStats,
+  ptMidnight, regainAccessMs, seriesByDay,
 } from "@/lib/integrations/instagram-parse";
 import { FakeInstagram, type FakeMedia } from "./helpers/fake-instagram";
 
 const DAY = 86400_000;
-const ALL_SCOPES = ["instagram_business_basic", "instagram_business_manage_insights", "instagram_business_content_publish"];
+const ALL_SCOPES = ["instagram_basic", "instagram_manage_insights", "instagram_content_publish"];
 
 describe("Instagram parsing", () => {
-  it("reads the code exchange in both response shapes", () => {
-    expect(parseCodeExchange({ data: [{ access_token: "a", user_id: "1", permissions: "instagram_business_basic, instagram_business_manage_insights" }] })).toEqual({
-      accessToken: "a",
-      permissions: ["instagram_business_basic", "instagram_business_manage_insights"],
-    });
-    expect(parseCodeExchange({ access_token: "b", permissions: ["instagram_business_basic"] }).permissions).toEqual(["instagram_business_basic"]);
-    expect(() => parseCodeExchange({ data: [] })).toThrow(/access token/);
+  it("reads the code exchange's token, which by default never expires", () => {
+    expect(parseCodeExchange({ access_token: "a", token_type: "bearer" })).toEqual({ accessToken: "a", expiresAt: undefined });
+    expect(parseCodeExchange({ access_token: "b", expires_in: 5183944 }, 0).expiresAt!.getTime()).toBe(5183944_000);
+    expect(() => parseCodeExchange({ error: "nope" })).toThrow(/access token/);
   });
 
-  it("turns expires_in into an expiry date", () => {
-    expect(parseLongLivedToken({ access_token: "t", expires_in: 5183944 }, 0).expiresAt!.getTime()).toBe(5183944_000);
-    expect(parseLongLivedToken({ access_token: "t" }).expiresAt).toBeUndefined();
+  it("reads the granted permissions and expiry from debug_token", () => {
+    expect(parseTokenInfo({ data: { scopes: ["instagram_basic", 3, "instagram_content_publish"], expires_at: 0 } })).toEqual({ scopes: ["instagram_basic", "instagram_content_publish"], expiresAt: undefined });
+    expect(parseTokenInfo({ data: { expires_at: 1800000000 } }).expiresAt!.getTime()).toBe(1800000000_000);
+    expect(parseTokenInfo(null)).toEqual({ scopes: [], expiresAt: undefined });
   });
 
-  it("reads the professional account's profile, flat or wrapped", () => {
-    const flat = parseProfile({ id: "app-1", user_id: "17841", username: "shop", name: " Shop ", account_type: "MEDIA_CREATOR", followers_count: 120 });
-    expect(flat).toMatchObject({ userId: "17841", username: "shop", name: "Shop", accountType: "creator", followers: 120 });
-    expect(parseProfile({ data: [{ user_id: "9", username: "x" }] })).toMatchObject({ userId: "9", name: null, accountType: "business", followers: null });
-    expect(() => parseProfile({ id: "app-1" })).toThrow();
+  it("lists the Instagram accounts shared at sign-in", () => {
+    expect(parseAssignedAccounts({ data: [{ id: "1784", username: "shop" }, { id: 99 }, { username: "no-id" }] })).toEqual([{ id: "1784", username: "shop" }, { id: "99", username: null }]);
+    expect(parseAssignedAccounts({})).toEqual([]);
+  });
+
+  it("reads the professional account's profile", () => {
+    const p = parseProfile({ id: "17841", username: "shop", name: " Shop ", followers_count: 120 });
+    expect(p).toMatchObject({ userId: "17841", username: "shop", name: "Shop", accountType: "business", followers: 120 });
+    expect(parseProfile({ data: [{ id: "9", username: "x" }] })).toMatchObject({ userId: "9", name: null, followers: null });
+    expect(() => parseProfile({ id: "17841" })).toThrow();
   });
 
   it("maps media to formats and stats", () => {
@@ -87,50 +90,48 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Login with Instagram", () => {
-  it("is configured from the Instagram app ID and secret", () => {
+describe("Connecting Instagram with Unified login", () => {
+  it("is configured from the Meta app ID, secret and the Instagram configuration", () => {
     expect(integrationStatus("instagram").oauthConfigured).toBe(true);
   });
 
-  it("sends people to Instagram's login with the permissions RF Media needs", () => {
+  it("sends people to Facebook Login for Business with the Instagram configuration, not a scope list", () => {
     const url = new URL(buildAuthorizeUrl("instagram", "state-1"));
-    expect(url.origin + url.pathname).toBe("https://www.instagram.com/oauth/authorize");
-    expect(url.searchParams.get("client_id")).toBe("ig-test-app");
+    expect(url.origin + url.pathname).toBe("https://www.facebook.com/v27.0/dialog/oauth");
+    expect(url.searchParams.get("client_id")).toBe("meta-test-app");
+    expect(url.searchParams.get("config_id")).toBe("987654321");
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("state")).toBe("state-1");
-    expect(url.searchParams.get("scope")).toBe(ALL_SCOPES.join(","));
     expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:3000/api/oauth/instagram/callback");
+    expect(url.searchParams.has("scope")).toBe(false);
   });
 
-  it("exchanges the code, then swaps the 1-hour token for a 60-day one", async () => {
+  it("exchanges the code for a token that doesn't expire, with the permissions actually granted", async () => {
+    fake.grantedScopes = ["instagram_basic", "instagram_content_publish"];
     const t = await exchangeCode("instagram", "the-code");
-    expect(t.accessToken).toBe("long-token");
-    expect(t.scopes).toEqual(ALL_SCOPES);
-    expect(t.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 59 * DAY);
-    const [code, swap] = fake.calls;
-    expect(code!.method).toBe("POST");
-    const form = new URLSearchParams(code!.body!);
-    expect(Object.fromEntries(form)).toMatchObject({
-      client_id: "ig-test-app",
-      client_secret: "ig-test-secret",
-      grant_type: "authorization_code",
+    expect(t).toEqual({ accessToken: "system-user-token", expiresAt: undefined, scopes: ["instagram_basic", "instagram_content_publish"] });
+    const [code, debug] = fake.calls;
+    expect(code!.url.pathname).toBe("/v27.0/oauth/access_token");
+    expect(Object.fromEntries(code!.url.searchParams)).toEqual({
+      client_id: "meta-test-app",
+      client_secret: "meta-test-secret",
       code: "the-code",
       redirect_uri: "http://localhost:3000/api/oauth/instagram/callback",
     });
-    expect(swap!.url.pathname).toBe("/access_token");
-    expect(swap!.url.searchParams.get("grant_type")).toBe("ig_exchange_token");
-    expect(swap!.url.searchParams.get("access_token")).toBe("short-token");
+    expect(debug!.url.pathname).toBe("/v27.0/debug_token");
+    expect(debug!.url.searchParams.get("input_token")).toBe("system-user-token");
+    expect(debug!.url.searchParams.get("access_token")).toBe("meta-test-app|meta-test-secret");
   });
 
-  it("fails the connection rather than keep a token that dies within the hour", async () => {
-    fake.failNext("exchange", { status: 400, body: { error: { message: "Invalid secret", code: 100 } } });
-    await expect(exchangeCode("instagram", "the-code")).rejects.toThrow(/Instagram rejected/);
-    fake.failNext("code", { status: 400, body: { error_type: "OAuthException", code: 400, error_message: "Invalid code" } });
-    await expect(exchangeCode("instagram", "bad")).rejects.toThrow(/code exchange failed/);
+  it("assumes the configuration's permissions when debug_token is unavailable, and fails on a bad code", async () => {
+    fake.failNext("debug", { status: 500, body: { error: { message: "Temporary", code: 2 } } });
+    expect((await exchangeCode("instagram", "the-code")).scopes).toEqual(ALL_SCOPES);
+    fake.failNext("code", { status: 400, body: { error: { message: "This authorization code has expired.", type: "OAuthException", code: 100 } } });
+    await expect(exchangeCode("instagram", "bad")).rejects.toThrow(/Instagram rejected the request/);
   });
 
-  it("identifies the professional account", async () => {
-    const [p] = await fetchProfile("instagram", "long-token");
+  it("adds every Instagram account shared at sign-in, with its profile", async () => {
+    const [p] = await fetchProfile("instagram", "system-user-token");
     expect(p).toEqual({
       platformAccountId: "17841400000000001",
       username: "crumbandco",
@@ -138,7 +139,9 @@ describe("Login with Instagram", () => {
       accountType: "business",
       imageUrl: "https://scontent.cdninstagram.com/v/p.jpg",
     });
-    expect(fake.calls[0]!.url.pathname).toBe("/v27.0/me");
+    expect(fake.calls.map((c) => c.url.pathname)).toEqual(["/v27.0/me/assigned_instagram_accounts", "/v27.0/17841400000000001"]);
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    expect(await fetchProfile("instagram", "system-user-token")).toEqual([]);
   });
 });
 
@@ -210,14 +213,14 @@ describe("Instagram import", () => {
     expect(day("2026-08-08")).toMatchObject({ reach: FakeInstagram.reachFor("2026-08-08"), impressions: FakeInstagram.viewsFor("2026-08-08"), followers: null });
     expect(day("2026-11-05")).toMatchObject({ reach: FakeInstagram.reachFor("2026-11-05"), impressions: FakeInstagram.viewsFor("2026-11-05") });
     expect(day("2026-11-06")).toMatchObject({ followers: 1520, reach: null, impressions: null });
-    expect(fake.callsTo("/me/insights", ["metric", "reach"])).toHaveLength(4);
-    expect(fake.callsTo("/me/insights", ["metric", "views"])).toHaveLength(90);
+    expect(fake.callsTo("/insights", ["metric", "reach"])).toHaveLength(4);
+    expect(fake.callsTo("/insights", ["metric", "views"])).toHaveLength(90);
 
     // The next day's sync only refreshes recent posts and the days Instagram may still revise.
     fake.calls = [];
     const again = await syncInstagramAccount(account, "long-token", now);
     expect(again.posts).toBe(3);
-    expect(fake.callsTo("/me/insights", ["metric", "views"])).toHaveLength(3);
+    expect(fake.callsTo("/insights", ["metric", "views"])).toHaveLength(3);
     expect(fake.calls.some((c) => c.url.pathname.includes("17900000000000105"))).toBe(false);
     // Stored days keep their views when only reach was refetched.
     expect((await db.accountMetricDaily.findFirstOrThrow({ where: { socialAccountId: account.id, date: new Date("2026-08-08T00:00:00Z") } })).impressions).toBe(FakeInstagram.viewsFor("2026-08-08"));
@@ -232,11 +235,11 @@ describe("Instagram import", () => {
       like_count: 7,
       comments_count: 2,
     }));
-    const account = await igAccount({ scopes: ["instagram_business_basic"] });
+    const account = await igAccount({ scopes: ["instagram_basic"] });
     const r = await syncInstagramAccount(account, "long-token", now);
     expect(r.posts).toBe(55);
     expect(r.note).toMatch(/Reconnect and allow insights/);
-    expect(fake.callsTo("/me/media")).toHaveLength(2);
+    expect(fake.callsTo("/media")).toHaveLength(2);
     expect(fake.calls.some((c) => c.url.pathname.endsWith("/insights"))).toBe(false);
     const post = await db.platformPost.findFirstOrThrow({ where: { socialAccountId: account.id } });
     expect(post).toMatchObject({ likes: 7, comments: 2, reach: null, impressions: null });
@@ -246,21 +249,11 @@ describe("Instagram import", () => {
 });
 
 describe("Instagram access", () => {
-  it("renews a token once it has under 50 days left", async () => {
+  it("uses the stored token as it is: Unified login tokens don't need renewing", async () => {
     const account = await igAccount({ expiresInDays: 40 });
-    expect(await ensureAccessToken(account)).toBe("renewed-token");
-    expect(fake.callsTo("/refresh_access_token")[0]!.url.searchParams.get("access_token")).toBe("long-token");
-    const after = await db.socialAccount.findUniqueOrThrow({ where: { id: account.id } });
-    expect(decryptSecret(after.encryptedAccessToken!)).toBe("renewed-token");
-    expect(after.tokenExpiresAt!.getTime()).toBeGreaterThan(Date.now() + 59 * DAY);
-  });
-
-  it("leaves a newer token alone, and keeps the current one if renewal fails", async () => {
-    expect(await ensureAccessToken(await igAccount({ expiresInDays: 55 }))).toBe("long-token");
-    expect(fake.callsTo("/refresh_access_token")).toHaveLength(0);
-    fake.failNext("refresh", { status: 500, body: { error: { message: "Temporary", code: 2 } } });
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(await ensureAccessToken(await igAccount({ expiresInDays: 30 }))).toBe("long-token");
+    expect(await ensureAccessToken(account)).toBe("long-token");
+    expect(fake.calls).toHaveLength(0);
+    expect(decryptSecret((await db.socialAccount.findUniqueOrThrow({ where: { id: account.id } })).encryptedAccessToken!)).toBe("long-token");
   });
 
   it("marks the account for reconnecting when Instagram rejects the token", async () => {

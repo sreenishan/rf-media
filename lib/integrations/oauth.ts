@@ -3,7 +3,7 @@ import { env } from "@/lib/env";
 import { getPlatform, type PlatformId } from "@/lib/platforms";
 import { parseProducts, scopesForProducts } from "@/lib/integrations/linkedin-parse";
 import { discoverAccounts } from "@/lib/integrations/linkedin";
-import { exchangeInstagramCode, fetchInstagramProfile, refreshInstagramToken } from "@/lib/integrations/instagram";
+import { exchangeInstagramCode, fetchInstagramProfile } from "@/lib/integrations/instagram";
 
 /**
  * Official OAuth 2.0 integrations. Each provider stays disabled until its client credentials
@@ -16,6 +16,8 @@ type ProviderConfig = {
   clientSecret?: string;
   scopeSeparator: string;
   extraAuthParams?: Record<string, string>;
+  /** The permissions come from a configuration on the provider's side (config_id), so no scope is sent. */
+  configured?: boolean;
 };
 
 const META_VERSION = "v21.0";
@@ -32,14 +34,16 @@ function providerFor(platform: PlatformId): ProviderConfig | null {
         scopeSeparator: ",",
       };
     case "instagram":
-      // Business Login for Instagram. Uses the Instagram app ID and secret from the Meta App Dashboard
-      // (Instagram > API setup with Instagram login), which differ from the Meta app's own ID.
+      // Unified login: Facebook Login for Business with the app's Instagram configuration. The
+      // configuration (config_id) sets the permissions, so no scope is sent. Meta app ID and secret.
       return {
-        authorizeUrl: "https://www.instagram.com/oauth/authorize",
-        tokenUrl: "https://api.instagram.com/oauth/access_token",
-        clientId: env.INSTAGRAM_APP_ID,
-        clientSecret: env.INSTAGRAM_APP_SECRET,
+        authorizeUrl: `https://www.facebook.com/${env.INSTAGRAM_API_VERSION}/dialog/oauth`,
+        tokenUrl: `https://graph.facebook.com/${env.INSTAGRAM_API_VERSION}/oauth/access_token`,
+        clientId: env.INSTAGRAM_CONFIG_ID ? env.META_APP_ID : undefined,
+        clientSecret: env.META_APP_SECRET,
         scopeSeparator: ",",
+        extraAuthParams: { config_id: env.INSTAGRAM_CONFIG_ID ?? "" },
+        configured: true,
       };
     case "linkedin":
       return {
@@ -103,7 +107,7 @@ export function buildAuthorizeUrl(platform: PlatformId, state: string): string {
   url.searchParams.set("redirect_uri", redirectUri(platform));
   url.searchParams.set("response_type", "code");
   url.searchParams.set("state", state);
-  url.searchParams.set("scope", scopesFor(platform).join(p.scopeSeparator));
+  if (!p.configured) url.searchParams.set("scope", scopesFor(platform).join(p.scopeSeparator));
   for (const [k, v] of Object.entries(p.extraAuthParams ?? {})) url.searchParams.set(k, v);
   return url.toString();
 }
@@ -113,7 +117,7 @@ export type TokenSet = { accessToken: string; refreshToken?: string; expiresAt?:
 export async function exchangeCode(platform: PlatformId, code: string): Promise<TokenSet> {
   const p = providerFor(platform);
   if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
-  if (platform === "instagram") return exchangeInstagramCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret });
+  if (platform === "instagram") return exchangeInstagramCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret, fallbackScopes: scopesFor(platform) });
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
@@ -135,8 +139,6 @@ export async function exchangeCode(platform: PlatformId, code: string): Promise<
 export async function refreshToken(platform: PlatformId, refresh: string): Promise<TokenSet> {
   const p = providerFor(platform);
   if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
-  // Instagram renews the long-lived access token itself; there's no separate refresh token.
-  if (platform === "instagram") return { ...(await refreshInstagramToken(refresh)), scopes: [] };
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: p.clientId, client_secret: p.clientSecret });
   const res = await fetch(p.tokenUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
   if (!res.ok) throw new Error(`Token refresh failed (${res.status})`);

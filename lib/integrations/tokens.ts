@@ -9,8 +9,11 @@ import { refreshToken } from "@/lib/integrations/oauth";
 export class TokenError extends Error {}
 
 const WARN_BEFORE_MS = 7 * 86400_000;
-/** Platforms whose long-lived access token renews itself (Instagram: another 60 days per renewal). */
-const SELF_RENEWING = new Set(["instagram"]);
+/**
+ * Platforms whose long-lived access token renews itself. None at the moment: Instagram's Unified login
+ * token doesn't expire by default (a 60-day one gets the usual reconnect warning instead).
+ */
+const SELF_RENEWING = new Set<string>([]);
 /** Renew once under 50 days are left: the token is then at least 10 days old (Instagram needs 24 hours). */
 const RENEW_WITHIN_MS = 50 * 86400_000;
 

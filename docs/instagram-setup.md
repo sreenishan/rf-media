@@ -1,16 +1,18 @@
 # Instagram integration — setup guide
 
-RF Media connects Instagram through Meta's **Instagram API with Instagram Login** (Business Login for Instagram, `graph.instagram.com`, version `v27.0`). It works with any Instagram **professional account** (Business or Creator). A Facebook Page isn't needed.
+RF Media connects Instagram through Meta's **Instagram API with Unified login**: Facebook Login for Business with an Instagram configuration, calling `graph.facebook.com` (version `v27.0`). People sign in with Instagram or Facebook and share one or more Instagram **professional accounts** (Business or Creator). A Facebook Page isn't needed.
+
+Meta stopped offering "Instagram login" (`graph.instagram.com`) to new apps in 2026; new apps only get Unified login, which is what RF Media uses.
 
 | What | Status | Permission |
 |---|---|---|
-| Connect (log in with Instagram) | ✅ | `instagram_business_basic` |
-| Posts and reels from the last 180 days (up to 100), with likes and comments | ✅ | `instagram_business_basic` |
-| Each post's reach, views, saves and shares | ✅ | `instagram_business_manage_insights` |
-| Daily reach and views for the last 90 days | ✅ | `instagram_business_manage_insights` |
-| Follower count | ✅ from the day you connect | `instagram_business_basic` |
+| Connect (sign in with Instagram or Facebook) | ✅ | `instagram_basic` |
+| Posts and reels from the last 180 days (up to 100), with likes and comments | ✅ | `instagram_basic` |
+| Each post's reach, views, saves and shares | ✅ | `instagram_manage_insights` |
+| Daily reach and views for the last 90 days | ✅ | `instagram_manage_insights` |
+| Follower count | ✅ from the day you connect | `instagram_basic` |
 | Stories | Not imported | Instagram keeps story stats for only 24 hours |
-| Publishing photos, carousels (2–20 photos and videos) and reels | ✅ built, to verify live (section 4) | `instagram_business_content_publish` |
+| Publishing photos, carousels (2–20 photos and videos) and reels | ✅ built, to verify live (section 4) | `instagram_content_publish` |
 | Publishing stories | Reminder workflow | — |
 
 Good to know:
@@ -18,28 +20,31 @@ Good to know:
 - Instagram retired **impressions** in 2025. Its replacement, **views** (times a post was shown or played), fills RF Media's impressions figures.
 - Daily numbers follow Instagram's days, which run midnight to midnight **Pacific time**, and can lag by up to 48 hours. The last three days are re-checked on every sync.
 - Instagram only reports the current follower count, so the follower chart fills in from the day you connect.
+- The connection's token is a "business integration system user" token. By default it **never expires**, so there's nothing to renew; it stops working only if the app is removed from the business (Business settings → Integrations → Connected apps). If a configuration is set to 60-day tokens instead, owners get a reconnect reminder before it lapses.
 
-## 1. Create the Meta app (about 20 minutes)
+## 1. Set up the Meta app (about 30 minutes)
 
-1. Check the Instagram account is a **public professional account**: in the Instagram app, **Settings → Account type and tools → Switch to professional account** (Business or Creator).
-2. Go to <https://developers.facebook.com>, log in with Facebook, and register as a developer if asked.
-3. **My Apps → Create app.** Use case **Other** → app type **Business** → app name `RF Media` and a contact email. Connecting a business portfolio can wait (it's needed before going Live).
-4. In the new app, add the **Instagram** product and open **API setup with Instagram login**.
-5. **Generate access tokens → Add account**, and log in with your Instagram account. This gives it a role on the app, which is what lets it connect while the app is in Development mode.
-6. **Set up Instagram business login → Business login settings → OAuth redirect URIs**, add each environment's address and save:
+1. Check the Instagram account is a **professional account**: in the Instagram app, **Settings → Account type and tools → Switch to professional account** (Business or Creator).
+2. Go to <https://developers.facebook.com>, log in with Facebook, and register as a developer. (Meta may refuse to verify some Facebook accounts; another person's account can own the app and add you as an admin under **App roles**.)
+3. **My Apps → Create app.** Name it without "Instagram", "IG", "FB" or "Meta" (Meta refuses those; staging uses `RF Media Social`). Use case: **Manage messaging & content on Instagram** only.
+4. **Connect a business portfolio** (the Instagram setup stays hidden without one). Staging's app is managed by Rapdfly Private Limited.
+5. **Use cases → Customise → API setup with Unified login → 1. Configure your app:** create a **configuration**. Keep **Instagram account** as the business asset and, under **Edit permissions**, make sure it includes `instagram_basic`, `instagram_content_publish` and **add `instagram_manage_insights`** (not there by default; without it only posts and like/comment counts import). The ads and messaging permissions it adds by default aren't used. The configuration must be **Instagram Login compatible**, or the Instagram sign-in option doesn't appear.
+6. **Redirect URL**: add each environment's address and save:
    - `https://rf-media-staging.vercel.app/api/oauth/instagram/callback`
    - `https://<your-domain>/api/oauth/instagram/callback` (once production exists)
 
-   The address must match exactly, so check the saved value. If the dashboard added a slash at the end, RF Media has to send the same address (a one-line change in `redirectUri`, lib/integrations/oauth.ts).
-7. Copy the **Instagram app ID** and **Instagram app secret** shown on **API setup with Instagram login**. They're different from the Meta app ID at the top of the dashboard.
+   It must match exactly; check the saved value has no extra slash at the end.
+7. **2. Generate access tokens → Add account**: invite your Instagram account as an **Instagram Tester**, then accept it on instagram.com (**Settings → Website permissions → Apps and websites → Tester invites**). While the app is in Development mode, only people with a role on the app can connect.
+8. Note the **configuration ID** (from the configuration's details), and the **App ID** and **App secret** (**App settings → Basic**).
 
 ## 2. Configure RF Media
 
 In Vercel (never paste secrets into chat or commit them):
 
 ```bash
-INSTAGRAM_APP_ID=...
-INSTAGRAM_APP_SECRET=...
+META_APP_ID=...          # App settings → Basic
+META_APP_SECRET=...      # App settings → Basic → Show
+INSTAGRAM_CONFIG_ID=...  # the configuration's ID (numbers only)
 # Optional; this is the default.
 INSTAGRAM_API_VERSION=v27.0
 ```
@@ -48,7 +53,7 @@ Redeploy so the new settings take effect.
 
 ## 3. Connect and check
 
-**Social accounts → Instagram → Connect**, log in to Instagram and allow access. The first import starts straight away. Within a minute or two the account shows your name and picture, and its posts and daily numbers appear in Analytics and the account audit. The account's **What works** list shows what's imported.
+**Social accounts → Instagram → Connect**, sign in with Instagram (or Facebook), choose the business portfolio and the Instagram account(s) to share, and allow access. Each shared account is added. The first import starts straight away. Within a minute or two the account shows your name and picture, and its posts and daily numbers appear in Analytics and the account audit. The account's **What works** list shows what's imported.
 
 ## 4. Publishing
 
@@ -65,7 +70,7 @@ Scheduled Instagram posts publish on their own, with the same scheduler, approva
 
 1. **File storage (Cloudflare R2, LAUNCH_PLAN step 2).** Instagram doesn't accept uploads: it downloads each photo and video from a link. RF Media gives it a presigned link straight to the private bucket, valid for 2 hours, so the bucket stays private. Without storage there's no media, and every Instagram post needs some.
 2. **Publishing switched on:** add `instagram` to `FEATURE_PUBLISHING_PLATFORMS` (e.g. `linkedin,instagram`) once the live check below passes. Until then, Instagram posts get the reminder workflow.
-3. **The posting permission:** accounts that connected without `instagram_business_content_publish` get reminders, and the account page says so.
+3. **The posting permission:** accounts that connected without `instagram_content_publish` get reminders, and the account page says so.
 
 **Instagram's rules, checked before a post is scheduled**
 
@@ -80,22 +85,19 @@ Scheduled Instagram posts publish on their own, with the same scheduler, approva
 **Large files.** Vercel refuses requests over 4.5 MB, so files over 4 MB (most reel videos) are uploaded straight from the browser to R2, with a progress percentage. This needs the bucket's CORS policy from LAUNCH_PLAN step 2; without it, large uploads are blocked and the app says so.
 
 **Live check, once the Meta app and R2 exist.** Publish a photo, a carousel and a short reel to your own account, and confirm that each appears with its link in RF Media. Meta's docs disagree with each other on a few points the tests can't settle, so check these too:
-- The upload path uses the account's Instagram user ID (`user_id`), the same one the import uses.
+- Sign-in shows the Instagram option, and the token's permissions (from `debug_token`) include `instagram_manage_insights` and `instagram_content_publish`.
+- Publishing works with the Unified login token (Meta's publishing reference still lists a user token).
 - Carousels of 11–20 items. Some of Meta's pages still say 10.
 - The daily limit. Meta's pages say 50 in one place and 100 in another.
 
 ## 5. Before customers can connect
 
-While the app is in Development mode, only accounts added in step 5 of section 1 can connect. For customers' accounts:
+While the app is in Development mode, only people with a role on the app (and Instagram Testers, step 7 of section 1) can connect. For customers' accounts:
 
 1. Connect a **verified business portfolio** (Business Verification needs business documents and takes days, so start early).
-2. Add the **Deauthorize callback** and **Data deletion request** URLs in Business login settings. These endpoints aren't built yet; they come before App Review.
-3. Submit **App Review** for `instagram_business_basic`, `instagram_business_manage_insights` and `instagram_business_content_publish`. Each needs a use case and a screen recording; for publishing, record scheduling a post in RF Media and it appearing on Instagram.
+2. Add the **Deauthorize callback** and **Data deletion request** URLs in the app's settings. These endpoints aren't built yet; they come before App Review.
+3. Become a **Tech Provider** (the dashboard offers it) and submit **App Review** for Advanced Access to `instagram_basic`, `instagram_manage_insights` and `instagram_content_publish`. Each needs a use case and a screen recording; for publishing, record scheduling a post in RF Media and it appearing on Instagram.
 4. Switch the app to **Live**.
-
-## Access tokens
-
-Logging in gives a 1-hour token, which RF Media immediately exchanges for a 60-day one. The daily sync renews it once it has under 50 days left, so it never lapses while the account syncs. If renewal keeps failing, owners and admins get a reminder a week before expiry, and the account shows **Reconnect**.
 
 ## API versions
 
@@ -103,7 +105,8 @@ Meta supports each Graph API version for about two years. Before the configured 
 
 ## Reference
 
-- Business Login for Instagram: <https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login>
+- Instagram API with Unified login: <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login> (get started, authentication, permissions)
+- Facebook Login for Business (configurations): <https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business>
 - Media insights: <https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights>
 - Account insights: <https://developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights>
 - Content publishing: <https://developers.facebook.com/docs/instagram-platform/content-publishing> (error subcodes: <https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes>)
