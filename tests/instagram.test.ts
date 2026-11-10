@@ -24,9 +24,24 @@ describe("Instagram parsing", () => {
   });
 
   it("reads the granted permissions and expiry from debug_token", () => {
-    expect(parseTokenInfo({ data: { scopes: ["instagram_basic", 3, "instagram_content_publish"], expires_at: 0 } })).toEqual({ scopes: ["instagram_basic", "instagram_content_publish"], expiresAt: undefined });
+    expect(parseTokenInfo({ data: { scopes: ["instagram_basic", 3, "instagram_content_publish"], expires_at: 0 } })).toEqual({ scopes: ["instagram_basic", "instagram_content_publish"], expiresAt: undefined, instagramIds: [] });
     expect(parseTokenInfo({ data: { expires_at: 1800000000 } }).expiresAt!.getTime()).toBe(1800000000_000);
-    expect(parseTokenInfo(null)).toEqual({ scopes: [], expiresAt: undefined });
+    expect(parseTokenInfo(null)).toEqual({ scopes: [], expiresAt: undefined, instagramIds: [] });
+  });
+
+  it("reads the Instagram accounts each Instagram permission was granted for", () => {
+    const info = parseTokenInfo({
+      data: {
+        granular_scopes: [
+          { scope: "instagram_basic", target_ids: ["1784", 1785] },
+          { scope: "instagram_content_publish", target_ids: ["1784"] },
+          { scope: "business_management", target_ids: ["999"] },
+          { scope: "instagram_manage_insights" },
+          "junk",
+        ],
+      },
+    });
+    expect(info.instagramIds).toEqual(["1784", "1785"]);
   });
 
   it("lists the Instagram accounts shared at sign-in", () => {
@@ -140,7 +155,21 @@ describe("Connecting Instagram with Unified login", () => {
       accountType: "business",
       imageUrl: "https://scontent.cdninstagram.com/v/p.jpg",
     });
-    expect(fake.calls.map((c) => c.url.pathname)).toEqual(["/v27.0/me/assigned_instagram_accounts", "/v27.0/17841400000000001"]);
+    expect(fake.calls.map((c) => c.url.pathname)).toEqual(["/v27.0/debug_token", "/v27.0/me/assigned_instagram_accounts", "/v27.0/17841400000000001"]);
+    expect(fake.calls[0]!.url.searchParams.get("input_token")).toBe("system-user-token");
+
+    // assigned_instagram_accounts empty or failing: the token check's accounts are enough.
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    expect((await fetchProfile("instagram", "system-user-token")).map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
+    fake.failNext("accounts", { status: 400, body: { error: { message: "Unsupported get request", code: 100 } } });
+    expect(await fetchProfile("instagram", "system-user-token")).toHaveLength(1);
+
+    // The token check unavailable: assigned_instagram_accounts is enough.
+    fake.failNext("debug", { status: 500, body: { error: { message: "Temporary", code: 2 } } });
+    expect(await fetchProfile("instagram", "system-user-token")).toHaveLength(1);
+
+    // Neither lists an account.
+    fake.failNext("debug", { status: 200, body: { data: { scopes: ["instagram_basic"], granular_scopes: [] } } });
     fake.failNext("accounts", { status: 200, body: { data: [] } });
     expect(await fetchProfile("instagram", "system-user-token")).toEqual([]);
   });

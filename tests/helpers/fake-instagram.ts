@@ -178,7 +178,7 @@ export class FakeInstagram {
     if (method === "POST") return this.handlePublishing(path, form);
 
     if (/\/debug_token$/.test(path)) {
-      return this.queued("debug") ?? this.ok({ data: { app_id: q.get("access_token")?.split("|")[0], type: "SYSTEM_USER", is_valid: true, expires_at: 0, scopes: this.grantedScopes } });
+      return this.queued("debug") ?? this.ok({ data: { app_id: q.get("access_token")?.split("|")[0], type: "SYSTEM_USER", is_valid: true, expires_at: 0, scopes: this.grantedScopes, granular_scopes: this.grantedScopes.map((scope) => ({ scope, target_ids: [this.profile.id] })) } });
     }
     if (path.endsWith("/me/assigned_instagram_accounts")) return this.queued("accounts") ?? this.ok({ data: [{ id: this.profile.id, username: this.profile.username }] });
 

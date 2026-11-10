@@ -114,12 +114,26 @@ export async function exchangeInstagramCode(input: { code: string; redirectUri: 
 
 const PROFILE_FIELDS = "id,username,name,profile_picture_url,followers_count";
 
-/** The Instagram accounts shared at sign-in, each with its profile. */
+/**
+ * The Instagram accounts shared at sign-in, each with its profile. debug_token lists the accounts each
+ * Instagram permission was granted for; /me/assigned_instagram_accounts is asked too, since either can
+ * come back empty depending on how the business shared them.
+ */
 export async function fetchInstagramProfile(token: string) {
-  const shared = parseAssignedAccounts(await igGet<unknown>(token, "/me/assigned_instagram_accounts", { fields: "id,username" }));
+  const info = env.META_APP_ID && env.META_APP_SECRET
+    ? await igRequest<unknown>(`${env.META_APP_ID}|${env.META_APP_SECRET}`, "/debug_token", { input_token: token }).then(parseTokenInfo).catch(() => null)
+    : null;
+  const assigned = await igGet<unknown>(token, "/me/assigned_instagram_accounts", { fields: "id,username" })
+    .then(parseAssignedAccounts)
+    .catch((err: Error) => {
+      console.warn("[instagram] assigned_instagram_accounts failed:", err.message);
+      return [];
+    });
+  const ids = [...new Set([...(info?.instagramIds ?? []), ...assigned.map((a) => a.id)])];
+  if (!ids.length) console.warn(`[instagram] no shared accounts found (token check ${info ? `ok, ${info.scopes.length} permissions` : "unavailable"})`);
   const out = [];
-  for (const a of shared) {
-    const p = parseProfile(await igGet<unknown>(token, `/${a.id}`, { fields: PROFILE_FIELDS }));
+  for (const id of ids) {
+    const p = parseProfile(await igGet<unknown>(token, `/${id}`, { fields: PROFILE_FIELDS }));
     out.push({ platformAccountId: p.userId, username: p.username, displayName: p.name ?? p.username, accountType: p.accountType, imageUrl: p.pictureUrl });
   }
   return out;

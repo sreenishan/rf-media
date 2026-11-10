@@ -37,12 +37,20 @@ export function parseCodeExchange(json: unknown, now = Date.now()): { accessToke
   return { accessToken: row.access_token, expiresAt: secs ? new Date(now + secs * 1000) : undefined };
 }
 
-/** debug_token: the permissions granted and when the token expires (0 means never). */
-export function parseTokenInfo(json: unknown): { scopes: string[]; expiresAt: Date | undefined } {
+/**
+ * debug_token: the permissions granted, when the token expires (0 means never), and the Instagram
+ * accounts the Instagram permissions were granted for (granular_scopes target_ids).
+ */
+export function parseTokenInfo(json: unknown): { scopes: string[]; expiresAt: Date | undefined; instagramIds: string[] } {
   const data = isObj(json) && isObj(json.data) ? json.data : {};
   const scopes = Array.isArray(data.scopes) ? data.scopes.filter((s): s is string => typeof s === "string") : [];
   const exp = num(data.expires_at);
-  return { scopes, expiresAt: exp ? new Date(exp * 1000) : undefined };
+  const ids = new Set<string>();
+  for (const g of Array.isArray(data.granular_scopes) ? data.granular_scopes : []) {
+    if (!isObj(g) || typeof g.scope !== "string" || !g.scope.startsWith("instagram_") || !Array.isArray(g.target_ids)) continue;
+    for (const t of g.target_ids) if (typeof t === "string" || typeof t === "number") ids.add(String(t));
+  }
+  return { scopes, expiresAt: exp ? new Date(exp * 1000) : undefined, instagramIds: [...ids] };
 }
 
 /** The Instagram accounts the person shared when connecting (one token covers them all). */
