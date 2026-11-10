@@ -42,7 +42,8 @@ function providerFor(platform: PlatformId): ProviderConfig | null {
         clientId: env.INSTAGRAM_CONFIG_ID ? env.META_APP_ID : undefined,
         clientSecret: env.META_APP_SECRET,
         scopeSeparator: ",",
-        extraAuthParams: { config_id: env.INSTAGRAM_CONFIG_ID ?? "" },
+        // Meta requires override_default_response_type for configurations that issue system-user tokens.
+        extraAuthParams: { config_id: env.INSTAGRAM_CONFIG_ID ?? "", override_default_response_type: "true" },
         configured: true,
       };
     case "linkedin":

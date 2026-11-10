@@ -100,6 +100,7 @@ describe("Connecting Instagram with Unified login", () => {
     expect(url.origin + url.pathname).toBe("https://www.facebook.com/v27.0/dialog/oauth");
     expect(url.searchParams.get("client_id")).toBe("meta-test-app");
     expect(url.searchParams.get("config_id")).toBe("987654321");
+    expect(url.searchParams.get("override_default_response_type")).toBe("true");
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("state")).toBe("state-1");
     expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:3000/api/oauth/instagram/callback");
