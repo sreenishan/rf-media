@@ -166,7 +166,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                   oauthConfigured={status.oauthConfigured}
                   publishingVerified={status.publishingVerified}
                   reason={status.reason}
-                  planned={p.oauthProvider === null}
+                  planned={p.oauthProvider === null || !!status.planned}
                   demoAllowed={demoAllowed}
                 />
               );

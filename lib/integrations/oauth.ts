@@ -86,12 +86,24 @@ export type IntegrationStatus = {
   oauthConfigured: boolean;
   publishingVerified: boolean;
   reason: string | null;
+  /** Not connectable yet in this product, whatever the credentials: shown as Planned, with no Connect button. */
+  planned?: boolean;
+};
+
+/**
+ * Platforms whose sign-in exists but that can't do anything useful yet (no publishing or analytics
+ * adapter), so Connect stays off. Facebook Pages would also share the Meta app, which is set up for
+ * Instagram only and lacks the Page permissions.
+ */
+const CONNECT_NOT_READY: Partial<Record<PlatformId, string>> = {
+  facebook: "Coming soon: Facebook Page publishing and insights aren't built yet.",
 };
 
 export function integrationStatus(platform: PlatformId): IntegrationStatus {
   const provider = providerFor(platform);
   const verified = env.FEATURE_PUBLISHING_PLATFORMS.split(",").map((s) => s.trim()).includes(platform);
   if (!provider) return { platform, oauthConfigured: false, publishingVerified: false, reason: "Integration planned — requires platform app review." };
+  if (CONNECT_NOT_READY[platform]) return { platform, oauthConfigured: false, publishingVerified: false, reason: CONNECT_NOT_READY[platform], planned: true };
   if (!provider.clientId || !provider.clientSecret) {
     return { platform, oauthConfigured: false, publishingVerified: false, reason: "OAuth app credentials are not configured in this environment." };
   }

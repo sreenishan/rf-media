@@ -10,7 +10,7 @@ export default function DataDisclosuresPage() {
   const integrated = platformList.filter((p) => p.oauthProvider);
   const others = platformList.filter((p) => !p.oauthProvider).map((p) => p.name);
   return (
-    <LegalPage title="Data disclosures" updated="3 November 2026">
+    <LegalPage title="Data disclosures" updated="10 November 2026">
       <p>
         This page explains, in plain language, what social media data {BRAND.name} accesses, how it's protected, and how you stay in control.
       </p>
@@ -62,11 +62,30 @@ export default function DataDisclosuresPage() {
         <li>Post and account metrics you've authorised us to read, labelled with their source and the time they were fetched.</li>
       </ul>
 
-      <h2>Disconnecting and deletion</h2>
+      <h2 id="data-deletion">Disconnecting and deleting your data</h2>
       <p>
-        You can disconnect any account from Social accounts in the app. Disconnecting deletes the stored tokens immediately; you can also revoke
-        access from the platform's own settings. Workspace owners can delete imported analytics and the whole workspace from Settings.
+        Disconnecting an account deletes its stored tokens immediately and asks the platform to withdraw {BRAND.name}'s access. To delete your
+        data:
       </p>
+      <ol>
+        <li>
+          <strong>One account:</strong> in the app, open Social accounts, open the account’s menu and choose <em>Remove and delete data</em>.
+          Its imported posts and analytics are deleted with it.
+        </li>
+        <li>
+          <strong>Everything:</strong> the workspace owner can delete the whole workspace from Settings, which deletes its accounts, content,
+          media and analytics.
+        </li>
+        <li>
+          <strong>On the platform:</strong> you can also remove {BRAND.name} there at any time. For Instagram and Facebook, use Facebook's
+          Settings → Business Integrations (or Instagram's Settings → Apps and websites).
+        </li>
+        <li>
+          <strong>Can't sign in?</strong> Email <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a> from the address on your
+          account, or use the <Link href="/contact">contact form</Link> with the topic “Privacy &amp; data requests”. We confirm and complete
+          deletion within 30 days.
+        </li>
+      </ol>
 
       <h2>AI and your content</h2>
       <p>

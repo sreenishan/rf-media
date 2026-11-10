@@ -95,7 +95,7 @@ Scheduled Instagram posts publish on their own, with the same scheduler, approva
 While the app is in Development mode, only people with a role on the app (and Instagram Testers, step 7 of section 1) can connect. For customers' accounts:
 
 1. Connect a **verified business portfolio** (Business Verification needs business documents and takes days, so start early).
-2. Add the **Deauthorize callback** and **Data deletion request** URLs in the app's settings. These endpoints aren't built yet; they come before App Review.
+2. In **App settings → Basic**, set the **Privacy Policy URL** to `${APP_URL}/privacy` and choose **Data deletion instructions URL** with `${APP_URL}/data-disclosures#data-deletion` (the page explains how people delete their data). The deauthorize callback is optional: when someone removes RF Media, the next call fails and the account is marked for reconnecting. Disconnecting in RF Media also withdraws access at Meta (`DELETE /me/permissions`), unless another account from the same sign-in still uses it.
 3. Become a **Tech Provider** (the dashboard offers it) and submit **App Review** for Advanced Access to `instagram_basic`, `instagram_manage_insights` and `instagram_content_publish`. Each needs a use case and a screen recording; for publishing, record scheduling a post in RF Media and it appearing on Instagram.
 4. Switch the app to **Live**.
 
