@@ -1,4 +1,5 @@
 import "server-only";
+import type { Job } from "@prisma/client";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 
@@ -21,8 +22,11 @@ export async function enqueue(
 ) {
   const existing = await db.job.findUnique({ where: { idempotencyKey } });
   if (existing) {
-    // Re-arm finished jobs (e.g. a post rescheduled back to the same time). Duplicate publishing is
-    // still impossible: the runner's state guard only publishes content that is "scheduled" for this exact time.
+    // Re-arm finished jobs (e.g. a post rescheduled back to the same time). A re-armed publish job
+    // doesn't start a second publish on its own: the runner only takes a post from "scheduled" to
+    // "publishing" when it's scheduled for this job's exact time, and a post that is publishing
+    // can't be rescheduled. A retry of a publish that was interrupted midway still relies on the
+    // platform adapter's own checks against posting twice.
     if (opts.rearm && ["succeeded", "failed", "dead"].includes(existing.status)) {
       return db.job.update({
         where: { id: existing.id },
@@ -48,14 +52,33 @@ const LOCK_TIMEOUT_MS = 10 * 60_000;
 /** Job row the scheduler endpoint updates on every call (see app/api/jobs/run). Never queued. */
 export const SCHEDULER_HEARTBEAT_KEY = "scheduler:heartbeat";
 
-/** Atomically claim due jobs. A job is only claimed if its row still matches the expected state. */
+/**
+ * Jobs still "running" long after they were locked were cut off: the request running them was
+ * stopped or timed out, so failJob never ran. Those with attempts left are queued again. The rest
+ * are locked to this worker and returned, for the runner to fail like any final failure; without
+ * that, a job that is always cut off would be retried forever.
+ */
+export async function releaseStrandedJobs(workerId: string, now = new Date()) {
+  const stranded = await db.job.findMany({ where: { status: "running", lockedAt: { lt: new Date(now.getTime() - LOCK_TIMEOUT_MS) } } });
+  const spent: Job[] = [];
+  for (const job of stranded) {
+    const outOfAttempts = job.attempts >= job.maxAttempts;
+    // Matching the lock that was read means only one worker acts on each job.
+    const res = await db.job.updateMany({
+      where: { id: job.id, status: "running", lockedAt: job.lockedAt },
+      data: outOfAttempts ? { lockedAt: now, lockedBy: workerId } : { status: "queued", lockedAt: null, lockedBy: null },
+    });
+    if (outOfAttempts && res.count === 1) spent.push({ ...job, lockedAt: now, lockedBy: workerId });
+  }
+  return spent;
+}
+
+/**
+ * Atomically claim due jobs. A job is only claimed if its row still matches the expected state.
+ * Call startJob before running each one, and releaseStrandedJobs first so cut-off jobs come back.
+ */
 export async function claimDueJobs(workerId: string, limit = 10, filter: { types?: JobType[]; excludeTypes?: JobType[] } = {}) {
   const now = new Date();
-  // Release jobs whose worker died mid-run.
-  await db.job.updateMany({
-    where: { status: "running", lockedAt: { lt: new Date(now.getTime() - LOCK_TIMEOUT_MS) } },
-    data: { status: "queued", lockedAt: null, lockedBy: null },
-  });
   const candidates = await db.job.findMany({
     where: {
       status: "queued",
@@ -65,15 +88,34 @@ export async function claimDueJobs(workerId: string, limit = 10, filter: { types
     orderBy: { runAt: "asc" },
     take: limit,
   });
-  const claimed = [];
+  const claimed: Job[] = [];
   for (const job of candidates) {
     const res = await db.job.updateMany({
       where: { id: job.id, status: "queued" },
-      data: { status: "running", lockedAt: now, lockedBy: workerId, attempts: { increment: 1 } },
+      data: { status: "running", lockedAt: now, lockedBy: workerId },
     });
-    if (res.count === 1) claimed.push({ ...job, attempts: job.attempts + 1 });
+    if (res.count === 1) claimed.push({ ...job, status: "running", lockedAt: now, lockedBy: workerId });
   }
   return claimed;
+}
+
+/**
+ * Marks a claimed job as started. Attempts are counted here, not when claiming, so a job that was
+ * claimed but never started (its request was cut off while running an earlier one) keeps all its
+ * attempts. The lock is renewed so it times out from now. False if the job is no longer this worker's.
+ */
+export async function startJob(id: string, workerId: string) {
+  const res = await db.job.updateMany({
+    where: { id, status: "running", lockedBy: workerId },
+    data: { attempts: { increment: 1 }, lockedAt: new Date() },
+  });
+  return res.count === 1;
+}
+
+/** Puts claimed jobs that weren't started back in the queue, unchanged, for the next run. */
+export async function releaseJobs(ids: string[], workerId: string) {
+  if (!ids.length) return;
+  await db.job.updateMany({ where: { id: { in: ids }, status: "running", lockedBy: workerId }, data: { status: "queued", lockedAt: null, lockedBy: null } });
 }
 
 export async function completeJob(id: string) {

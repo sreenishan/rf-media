@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/action";
-import { stringList } from "@/lib/json";
+import { parseJson, stringList, toJson } from "@/lib/json";
 import { validateForPlatform } from "@/lib/ai/review";
 import { assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { enqueue } from "@/lib/jobs/queue";
@@ -27,10 +27,24 @@ async function activity(contentItemId: string, actorUserId: string, action: stri
   await db.contentActivity.create({ data: { contentItemId, actorUserId, action, note } });
 }
 
+/** What the job runner stores in platformPayload when it sends a reminder (the studio reads them). */
+const REMINDER_KEYS = ["reminderSentAt", "reason"];
+
+/**
+ * The post's platformPayload without the reminder sent for an earlier time. Everything else stays,
+ * notably the publishing progress the Instagram and Facebook adapters save under their own keys.
+ */
+export function withoutReminder(platformPayload: string): Record<string, unknown> {
+  const payload = parseJson<unknown>(platformPayload, {});
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return {};
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => !REMINDER_KEYS.includes(key)));
+}
+
 export async function assertSchedulable(ctx: ScheduleActor, item: Awaited<ReturnType<typeof getItem>>) {
   if (!ctx.user.emailVerifiedAt) throw new UserError("Verify your email address before scheduling posts.");
   if (!item.socialAccount) throw new UserError("Choose a social account first.");
-  if (["published", "publishing"].includes(item.status)) throw new UserError("This post has already been published.");
+  if (item.status === "publishing") throw new UserError("This post is being published right now.");
+  if (item.status === "published") throw new UserError("This post has already been published.");
   if (ctx.workspace.requireApproval && !["approved", "scheduled", "failed"].includes(item.status)) {
     throw new UserError("This workspace requires approval before scheduling. Submit it for review first.");
   }
@@ -64,7 +78,14 @@ export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opt
   }
   const firstTime = item.status !== "scheduled";
   if (firstTime) await assertCan(ctx.workspace.id, { meter: "post_scheduled" });
-  await db.contentItem.update({ where: { id }, data: { status: "scheduled", scheduledAt: when, lastError: null } });
+  // A publish job may have started on the post since it was read above: never pull it back from
+  // "publishing" (its job would carry on and a second job would publish it again).
+  // A new time is a new publish: a reminder sent for the old time no longer applies.
+  const moved = await db.contentItem.updateMany({
+    where: { id, status: { notIn: ["publishing", "published"] } },
+    data: { status: "scheduled", scheduledAt: when, lastError: null, publishMode: "direct", platformPayload: toJson(withoutReminder(item.platformPayload)) },
+  });
+  if (moved.count === 0) throw new UserError("This post is being published right now.");
   // Idempotency key includes the exact time: rescheduling creates a new job and the old one becomes a no-op.
   await enqueue("publish_content", `publish:${id}:${when.toISOString()}`, { contentId: id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId: ctx.workspace.id, rearm: true });
   if (firstTime) await recordUsage(ctx.workspace.id, ctx.user.id, "post_scheduled", { contentId: id });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
-import { runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
+import { JOB_RUN_BUDGET_MS, runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { runAutoContinue } from "@/lib/automation";
@@ -16,6 +16,8 @@ export const maxDuration = 60;
  * or Vercel Cron (which sends GET with `Authorization: Bearer $CRON_SECRET`). Protected by CRON_SECRET.
  */
 async function run(req: Request) {
+  const started = Date.now();
+  const elapsed = () => Date.now() - started;
   const auth = req.headers.get("authorization") ?? "";
   if (!env.CRON_SECRET || !safeEqual(auth, `Bearer ${env.CRON_SECRET}`)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -28,14 +30,16 @@ async function run(req: Request) {
     update: { status: "succeeded", attempts: 0 },
   });
   const scheduled = await scheduleDailySyncs();
-  // Publishing first: it's time-critical. AI drafting for content plans gets the remaining time.
-  const results = await runDueJobs(25, { excludeTypes: ["generate_plan_post"] });
+  // Publishing first: it's time-critical. No new job starts after JOB_RUN_BUDGET_MS (maxDuration is 60 s).
+  const results = await runDueJobs(25, { excludeTypes: ["generate_plan_post"] }, { budgetMs: JOB_RUN_BUDGET_MS - elapsed() });
   // Auto-continue makes one AI call per plan, so at most one plan per run, and drafting gets less time when it ran.
   const continued = await runAutoContinue({ limit: 1 }).catch((err) => {
     console.error("[automation] auto-continue failed", err instanceof Error ? err.message : err);
     return { plansContinued: 0, error: true };
   });
-  const drafts = await runPlanDrafts({ budgetMs: continued.plansContinued ? 10_000 : 30_000 });
+  // AI drafting for content plans gets at most what's left of the first 40 seconds, so a long
+  // publishing run can't push the call past its limit. Drafts that don't fit wait for the next call.
+  const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued ? 10_000 : 30_000, 40_000 - elapsed())) });
   // Campaign alerts never repeat within a week, so running them on every call is safe.
   const alerts = await runCampaignAlerts().catch((err) => {
     console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);

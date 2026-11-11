@@ -2,7 +2,9 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
-import { claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS, retryDelayMs } from "@/lib/jobs/queue";
+import {
+  claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS, releaseJobs, releaseStrandedJobs, retryDelayMs, startJob,
+} from "@/lib/jobs/queue";
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
 import { generateDemoData } from "@/lib/demo";
 import { notify } from "@/lib/activity";
@@ -14,22 +16,85 @@ import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
 import { findPlaceholder } from "@/lib/ai/review";
 import { runMediaCleanup } from "@/lib/media-cleanup";
+import { withoutReminder } from "@/lib/content-schedule";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
-/** Processes due jobs. Safe to run concurrently from several workers. */
-/** AI drafting for content plans is left to runPlanDrafts by default, so inline callers never wait on AI. */
-export async function runDueJobs(limit = 20, filter: Parameters<typeof claimDueJobs>[2] = { excludeTypes: ["generate_plan_post"] }) {
+/**
+ * How long runDueJobs keeps starting jobs. /api/jobs/run may run for 60 seconds and has more to do
+ * afterwards, and a job started just before the limit still needs time to finish.
+ */
+export const JOB_RUN_BUDGET_MS = 35_000;
+
+/**
+ * Processes due jobs. Safe to run concurrently from several workers. Jobs are claimed a few at a
+ * time and none is started once `budgetMs` has passed, so a slow job can't leave a long list of
+ * claimed jobs locked when the request is stopped at its time limit.
+ * AI drafting for content plans is left to runPlanDrafts by default, so inline callers never wait on AI.
+ */
+export async function runDueJobs(
+  limit = 20,
+  filter: Parameters<typeof claimDueJobs>[2] = { excludeTypes: ["generate_plan_post"] },
+  opts: { budgetMs?: number; batchSize?: number } = {},
+) {
+  const started = Date.now();
+  const outOfTime = () => Date.now() - started >= (opts.budgetMs ?? JOB_RUN_BUDGET_MS);
   const workerId = `worker-${randomUUID().slice(0, 8)}`;
-  const jobs = await claimDueJobs(workerId, limit, filter);
+  await giveUpOnCutOffJobs(workerId);
   const results: JobResult[] = [];
-  for (const job of jobs) results.push(await processJob(job));
+  while (results.length < limit && !outOfTime()) {
+    const jobs = await claimDueJobs(workerId, Math.min(opts.batchSize ?? 5, limit - results.length), filter);
+    if (!jobs.length) break;
+    // First attempts go before retries: a job whose last run was cut off is the likeliest to be cut
+    // off again, and the jobs claimed with it would be stranded with it.
+    jobs.sort((a, b) => a.attempts - b.attempts);
+    for (const [i, job] of jobs.entries()) {
+      if (outOfTime()) {
+        // Hand back what wasn't started, so the next run takes it instead of waiting for the lock to expire.
+        await releaseJobs(jobs.slice(i).map((j) => j.id), workerId);
+        return results;
+      }
+      results.push(await processJob(job, workerId));
+    }
+  }
   return results;
 }
 
 type JobResult = { id: string; type: string; outcome: string };
 
-async function processJob(job: Job): Promise<JobResult> {
+/**
+ * A job whose run is cut off (its request stopped or timed out mid-job) never reaches failJob, so
+ * the queue gives back the ones that have used every attempt this way: fail them like any final
+ * failure, so the job stops and its post doesn't stay "publishing" with nobody told.
+ */
+async function giveUpOnCutOffJobs(workerId: string) {
+  for (const job of await releaseStrandedJobs(workerId)) {
+    try {
+      if (job.type === "publish_content") await failCutOffPublish(job);
+      if (job.type === "generate_plan_post") {
+        await onPlanDraftFailure(JSON.parse(job.payload).contentId, "Writing this draft kept getting cut off before it finished, so RF Media stopped trying.", false);
+      }
+      await failJob(job.id, job.attempts, job.maxAttempts, `Gave up after ${job.attempts} attempts: the run kept getting cut off before it finished (timed out or stopped).`, false);
+    } catch (err) {
+      // The job stays locked to this worker; once that lock expires, a later run tries again.
+      console.error("[jobs] couldn't stop a cut-off job", job.id, err instanceof Error ? err.message : err);
+    }
+  }
+}
+
+async function failCutOffPublish(job: Job) {
+  const { contentId, scheduledAt } = JSON.parse(job.payload) as { contentId: string; scheduledAt?: string };
+  const item = await db.contentItem.findUnique({ where: { id: contentId }, include: { socialAccount: true } });
+  // Only the post this job was publishing: one rescheduled or finished since then isn't this job's.
+  if (!item || !["scheduled", "publishing"].includes(item.status) || item.scheduledAt?.toISOString() !== scheduledAt) return;
+  const platform = item.socialAccount ? getPlatform(item.socialAccount.platform).name : "the platform";
+  await onPublishFailure(job, `Publishing kept getting cut off before it could finish, so RF Media stopped trying. Check ${platform} first: if the post isn't there, retry.`, null);
+}
+
+async function processJob(claimed: Job, workerId: string): Promise<JobResult> {
+  // False when another worker took the job over after this one's lock expired: it's theirs now.
+  if (!(await startJob(claimed.id, workerId))) return { id: claimed.id, type: claimed.type, outcome: "skipped: taken over by another worker" };
+  const job = { ...claimed, attempts: claimed.attempts + 1 };
   try {
     const outcome = await handle(job);
     await completeJob(job.id);
@@ -62,11 +127,12 @@ export async function runPlanDrafts(opts: { budgetMs?: number; concurrency?: num
   const concurrency = opts.concurrency ?? 2;
   const started = Date.now();
   const workerId = `plan-${randomUUID().slice(0, 8)}`;
+  await giveUpOnCutOffJobs(workerId);
   const results: JobResult[] = [];
   while (Date.now() - started < budget) {
     const jobs = await claimDueJobs(workerId, concurrency, { types: ["generate_plan_post"] });
     if (!jobs.length) break;
-    const batch = await Promise.all(jobs.map(processJob));
+    const batch = await Promise.all(jobs.map((job) => processJob(job, workerId)));
     results.push(...batch);
     // The AI provider is rate limiting: stop here and let the deferred drafts wait their turn.
     if (batch.some((r) => r.outcome === "deferred")) break;
@@ -101,9 +167,14 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
     throw new PublishError(`Not published: the post still contains the placeholder ${placeholder}. Replace it with real details, then schedule it again.`, false, "unfilled_placeholder");
   }
 
-  // State guard: only one runner can move scheduled -> publishing.
+  // State guard: only one runner can move scheduled -> publishing, and only for this job's time. The
+  // post read above may be stale: if it was rescheduled since (say "Publish now" was clicked), the
+  // job for the new time publishes it, not this one.
   if (item.status === "scheduled") {
-    const moved = await db.contentItem.updateMany({ where: { id: item.id, status: "scheduled" }, data: { status: "publishing" } });
+    const moved = await db.contentItem.updateMany({
+      where: { id: item.id, status: "scheduled", scheduledAt: new Date(scheduledAtIso) },
+      data: { status: "publishing" },
+    });
     if (moved.count !== 1) return "skipped: claimed elsewhere";
   }
 
@@ -115,7 +186,12 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
     await db.$transaction([
       db.contentItem.update({
         where: { id: item.id },
-        data: { status: "scheduled", publishMode: "reminder", platformPayload: toJson({ reminderSentAt: new Date().toISOString(), reason: outcome.reason }) },
+        data: {
+          status: "scheduled",
+          publishMode: "reminder",
+          // Any publishing progress saved by an earlier direct attempt stays, so a later direct publish can check it.
+          platformPayload: toJson({ ...withoutReminder(item.platformPayload), reminderSentAt: new Date().toISOString(), reason: outcome.reason }),
+        },
       }),
       db.publishAttempt.create({ data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "reminder_sent", scheduledFor: new Date(scheduledAtIso), response: toJson({ reason: outcome.reason }) } }),
       db.contentActivity.create({ data: { contentItemId: item.id, action: "comment", note: "Reminder sent: ready to post manually." } }),
@@ -132,7 +208,8 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
   await db.$transaction([
     db.contentItem.update({
       where: { id: item.id },
-      data: { status: "published", publishedAt: new Date(), platformPostId: outcome.platformPostId, publishedUrl: outcome.url, lastError: null },
+      // "direct" even if a reminder went out for an earlier time: the platform posted it, not a person.
+      data: { status: "published", publishMode: "direct", publishedAt: new Date(), platformPostId: outcome.platformPostId, publishedUrl: outcome.url, lastError: null },
     }),
     db.publishAttempt.create({
       data: {

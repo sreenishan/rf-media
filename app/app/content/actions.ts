@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import type { WorkspaceContext } from "@/lib/workspace";
@@ -36,6 +37,30 @@ const brandContext = loadBrandContext;
 
 async function activity(contentItemId: string, actorUserId: string, action: string, note = "") {
   await db.contentActivity.create({ data: { contentItemId, actorUserId, action, note } });
+}
+
+/**
+ * In a workspace that requires approval, an approval covers the content that was approved. Saving an
+ * edit or restoring a version sends an approved, scheduled or failed post back to draft: its queued
+ * publish job then skips it, and scheduling or retrying it needs a new approval.
+ */
+function approvalReset(ctx: WorkspaceContext, status: string) {
+  if (!ctx.workspace.requireApproval || !["approved", "scheduled", "failed"].includes(status)) return null;
+  return { status: "draft", approvedById: null, approvedAt: null };
+}
+const BACK_TO_DRAFT = "Because this workspace requires approval, the post went back to draft.";
+
+/**
+ * Updates a post only if it still has the status it was read with. In between, a publish job may
+ * have started publishing it or an approver may have acted on it, and this change must not land on
+ * top of that (an edit would skip the approval reset, or change a post that is going out).
+ */
+async function updateIfStatus(id: string, status: string, data: Prisma.ContentItemUncheckedUpdateManyInput) {
+  const res = await db.contentItem.updateMany({ where: { id, status }, data });
+  if (res.count === 1) return;
+  const now = await db.contentItem.findUnique({ where: { id }, select: { status: true } });
+  if (!now) throw new UserError("This post no longer exists.");
+  throw new UserError(now.status === "publishing" ? "This post is being published right now." : "Someone else changed this post just now. Please try again.");
 }
 
 // ---------------------------------------------------------------- AI generation
@@ -108,15 +133,15 @@ export const saveContent = workspaceAction("content.create", contentSchema, asyn
   if (id) {
     const existing = await getItem(ctx, id);
     if (["published", "publishing"].includes(existing.status)) throw new UserError("Published posts can't be edited. Duplicate it to make a new version.");
-    // Editing approved/scheduled content in an approval workspace sends it back for review.
     let statusPatch = {};
-    if (ctx.workspace.requireApproval && ["approved", "scheduled"].includes(existing.status)) {
-      statusPatch = { status: "draft", approvedById: null, approvedAt: null };
-      message = "Saved. Because this workspace requires approval, the post went back to draft.";
+    const reset = approvalReset(ctx, existing.status);
+    if (reset) {
+      statusPatch = reset;
+      message = `Saved. ${BACK_TO_DRAFT}`;
     } else if (input.status && ["idea", "draft"].includes(existing.status)) {
       statusPatch = { status: input.status };
     }
-    await db.contentItem.update({ where: { id }, data: { ...fields, ...statusPatch, aiAssisted: existing.aiAssisted || input.aiAssisted } });
+    await updateIfStatus(id, existing.status, { ...fields, ...statusPatch, aiAssisted: existing.aiAssisted || input.aiAssisted });
   } else {
     const created = await db.contentItem.create({
       data: { ...fields, workspaceId: ctx.workspace.id, createdById: ctx.user.id, status: input.status ?? "draft" },
@@ -141,21 +166,21 @@ export const restoreVersion = workspaceAction("content.create", z.object({ id: z
   const v = await db.contentVersion.findUnique({ where: { contentItemId_versionNumber: { contentItemId: id, versionNumber } } });
   if (!v) throw new UserError("Version not found.");
   const s = parseJson<Record<string, unknown>>(v.snapshot, {});
-  await db.contentItem.update({
-    where: { id },
-    data: {
-      title: String(s.title ?? ""),
-      hook: String(s.hook ?? ""),
-      caption: String(s.caption ?? ""),
-      script: String(s.script ?? ""),
-      cta: String(s.cta ?? ""),
-      hashtags: toJson(Array.isArray(s.hashtags) ? s.hashtags : []),
-      altText: String(s.altText ?? ""),
-    },
+  // Restoring is an edit like any other: it can bring back text the approver never approved.
+  const reset = approvalReset(ctx, item.status);
+  await updateIfStatus(id, item.status, {
+    title: String(s.title ?? ""),
+    hook: String(s.hook ?? ""),
+    caption: String(s.caption ?? ""),
+    script: String(s.script ?? ""),
+    cta: String(s.cta ?? ""),
+    hashtags: toJson(Array.isArray(s.hashtags) ? s.hashtags : []),
+    altText: String(s.altText ?? ""),
+    ...reset,
   });
   await activity(id, ctx.user.id, "edited", `Restored version ${versionNumber}.`);
   revalidateContent(id);
-  return { ok: true, message: `Restored version ${versionNumber}.` };
+  return { ok: true, message: reset ? `Restored version ${versionNumber}. ${BACK_TO_DRAFT}` : `Restored version ${versionNumber}.` };
 });
 
 // ---------------------------------------------------------------- Approval workflow
@@ -228,7 +253,7 @@ export const publishNow = workspaceAction("content.publish", idSchema, async ({ 
 export const unscheduleContent = workspaceAction("content.publish", idSchema, async ({ id }, ctx) => {
   const item = await getItem(ctx, id);
   if (item.status !== "scheduled") throw new UserError("This post isn't scheduled.");
-  await db.contentItem.update({ where: { id }, data: { status: item.approvedAt ? "approved" : "draft", publishMode: "direct" } });
+  await updateIfStatus(id, "scheduled", { status: item.approvedAt ? "approved" : "draft", publishMode: "direct" });
   await activity(id, ctx.user.id, "cancelled", "Removed from schedule.");
   revalidateContent(id);
   return { ok: true, message: "Removed from the schedule." };
@@ -236,7 +261,11 @@ export const unscheduleContent = workspaceAction("content.publish", idSchema, as
 
 export const retryPublish = workspaceAction("content.publish", idSchema, async ({ id }, ctx) => {
   const item = await getItem(ctx, id);
-  if (item.status !== "failed") throw new UserError("Only failed posts can be retried.");
+  if (item.status !== "failed") {
+    // Usually the studio's Retry right after saving an edit, which sent the post back to draft.
+    if (ctx.workspace.requireApproval && item.status === "draft") throw new UserError("This post was edited, so it needs approval again before it can go out. Submit it for review first.");
+    throw new UserError("Only failed posts can be retried.");
+  }
   if (item.platformPostId) throw new UserError("The platform already confirmed this post; it won't be sent again.");
   await scheduleAt(ctx, id, new Date());
   await runDueJobs(5);
@@ -252,7 +281,9 @@ export const markPublished = workspaceAction(
   async ({ id, url }, ctx) => {
     const item = await getItem(ctx, id);
     if (!["scheduled", "approved", "failed"].includes(item.status)) throw new UserError("This post can't be marked as published.");
-    await db.contentItem.update({ where: { id }, data: { status: "published", publishedAt: new Date(), publishedUrl: url || null, publishMode: "reminder", lastError: null } });
+    // A publish job may have picked the post up since it was read. Marking it now wouldn't stop that
+    // job, so the platform would get the post as well as the one posted by hand.
+    await updateIfStatus(id, item.status, { status: "published", publishedAt: new Date(), publishedUrl: url || null, publishMode: "reminder", lastError: null });
     await activity(id, ctx.user.id, "published", "Marked as published manually (reminder workflow).");
     revalidateContent(id);
     return { ok: true, message: "Marked as published." };
@@ -262,7 +293,7 @@ export const markPublished = workspaceAction(
 export const cancelContent = workspaceAction("content.create", idSchema, async ({ id }, ctx) => {
   const item = await getItem(ctx, id);
   if (["published", "publishing"].includes(item.status)) throw new UserError("Published posts can't be cancelled.");
-  await db.contentItem.update({ where: { id }, data: { status: "cancelled", scheduledAt: null } });
+  await updateIfStatus(id, item.status, { status: "cancelled", scheduledAt: null });
   await activity(id, ctx.user.id, "cancelled");
   revalidateContent(id);
   return { ok: true, message: "Post cancelled." };
