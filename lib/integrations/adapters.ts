@@ -143,6 +143,8 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
           state: parseFbPublishState(parseJson<Record<string, unknown>>(item.platformPayload, {}).facebook, item.id),
           saveState: (state) => savePublishState(item.id, "facebook", state),
         });
+        // A video upload Facebook didn't answer isn't on the Page yet: look again later, without using up a retry.
+        if (result.kind === "waiting") throw new JobDeferred("Looking for the video Facebook didn't confirm. It isn't on the Page yet.", result.retryInMs, result.since);
         return { kind: "published", platformPostId: result.postId, url: result.url, simulated: false };
       } catch (err) {
         if (!(err instanceof FacebookError)) throw err;

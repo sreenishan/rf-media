@@ -151,7 +151,11 @@ export type FbPublishInput = {
   saveState: (state: FbPublishState | null) => Promise<void>;
 };
 
-export type FbPublishResult = { postId: string; url: string | null; recovered: boolean };
+export type FbPublishResult =
+  | { kind: "published"; postId: string; url: string | null; recovered: boolean }
+  /** A video upload that went unanswered isn't on the Page yet: look again after retryInMs, without uploading it again. */
+  | { kind: "waiting"; since: Date; retryInMs: number };
+type FbPublished = Extract<FbPublishResult, { kind: "published" }>;
 
 /**
  * Time limits for one publish, in milliseconds. The scheduler's job run is stopped after 60 seconds
@@ -178,10 +182,15 @@ export const FB_TIME_LIMITS: Readonly<FbTimeLimits> = Object.freeze({ publishMs:
 const PHOTO_UPLOADS_AT_ONCE = 4;
 
 /**
- * A video upload Facebook didn't confirm may still be posted once Facebook has processed it, which
- * takes a few minutes. The retry waits this long, so its check for an earlier post can find it.
+ * A video upload Facebook didn't answer (no reply within videoMs, or a dropped connection) may still be
+ * posted once Facebook has processed it, which takes minutes, and longer for a large file. Retries then
+ * look for it every VIDEO_RECHECK_MS and never upload it again themselves. If it still isn't on the Page
+ * VIDEO_WAIT_MS after it was sent, the attempt fails, for the person to check the Page before retrying:
+ * uploading again then could post the video twice if Facebook is only slow, and the same file would
+ * most likely go unanswered again.
  */
 const VIDEO_RECHECK_MS = 5 * 60_000;
+const VIDEO_WAIT_MS = 30 * 60_000;
 
 /** Facebook downloads photos straight away and videos within minutes; links last longer to be safe. */
 const LINK_TTL_SECONDS = 2 * 3600;
@@ -287,26 +296,9 @@ async function createPost(input: FbPublishInput, page: string, type: FbPostType,
     if (res.id) return res.id;
   } else {
     // Facebook downloads the video from the link while the call waits, then processes it; the post
-    // appears once that's done.
+    // appears once that's done. An upload that goes unanswered is handled by publishToFacebook.
     const fileUrl = await clock.within(temporaryPublicUrl(input.media[0]!.storagePath, LINK_TTL_SECONDS));
-    let res: { id?: string };
-    try {
-      res = await post("/videos", { file_url: fileUrl, description: input.text }, limits.videoMs);
-    } catch (err) {
-      // Facebook may still have the video and post it within minutes. The retry waits long enough for
-      // its check for an earlier post (findEarlierPost) to find it, rather than posting it again.
-      if (err instanceof FacebookError && err.noReply) {
-        throw new FacebookError(
-          "Facebook didn't confirm the video upload. It may still appear on the Page, so RF Media will check for it before posting again.",
-          "server",
-          0,
-          null,
-          VIDEO_RECHECK_MS,
-          true,
-        );
-      }
-      throw err;
-    }
+    const res = await post("/videos", { file_url: fileUrl, description: input.text }, limits.videoMs);
     if (res.id) return res.id;
   }
   throw new FacebookError("Facebook didn't confirm the post ID. RF Media will check before trying again.", "server", 502);
@@ -316,7 +308,7 @@ async function createPost(input: FbPublishInput, page: string, type: FbPostType,
  * An earlier attempt may have posted although its reply never arrived (a timeout, or a crash). Looks
  * for it among the Page's latest posts (or videos) by its text, before posting again.
  */
-async function findEarlierPost(input: FbPublishInput, page: string, state: FbPublishState, clock: PublishClock, limits: FbTimeLimits): Promise<FbPublishResult | null> {
+async function findEarlierPost(input: FbPublishInput, page: string, state: FbPublishState, clock: PublishClock, limits: FbTimeLimits): Promise<FbPublished | null> {
   const pageId = input.account.platformAccountId;
   const since = Date.parse(state.startedAt) - 5 * 60_000;
   const latest = async (edge: string, textField: "message" | "description") =>
@@ -325,7 +317,24 @@ async function findEarlierPost(input: FbPublishInput, page: string, state: FbPub
   if (state.type === "video") lists.push(latest("videos", "description"));
   const recent = (await Promise.all(lists)).flat().filter((p) => p.createdAt >= since);
   const match = recent.find((p) => sameText(p.text, input.text));
-  return match ? { postId: match.id, url: match.url ?? `https://www.facebook.com/${match.id}`, recovered: true } : null;
+  return match ? { kind: "published", postId: match.id, url: match.url ?? `https://www.facebook.com/${match.id}`, recovered: true } : null;
+}
+
+/**
+ * An earlier attempt's video upload went unanswered, and the video isn't on the Page (yet). Until
+ * VIDEO_WAIT_MS after it was sent, the job runner is asked to look again later: nothing is uploaded and
+ * the saved attempt stays as it is. After that, the attempt fails (see VIDEO_WAIT_MS). The attempt is
+ * kept without the unanswered upload, so a retry looks for the video once more, then uploads it again.
+ */
+async function awaitUnansweredVideo(input: FbPublishInput, state: FbPublishState, unconfirmedAt: string): Promise<FbPublishResult> {
+  const since = new Date(unconfirmedAt);
+  if (Date.now() - since.getTime() < VIDEO_WAIT_MS) return { kind: "waiting", since, retryInMs: VIDEO_RECHECK_MS };
+  await input.saveState({ contentId: state.contentId, fingerprint: state.fingerprint, startedAt: state.startedAt, type: state.type });
+  throw new FacebookError(
+    `Facebook didn't confirm the video upload, and the video still wasn't on the Page ${VIDEO_WAIT_MS / 60_000} minutes later. Facebook may still post it, so check the Page before you retry. A smaller or shorter video uploads faster.`,
+    "client",
+    0,
+  );
 }
 
 /** The post's public link, or Facebook's generic link to it when the permalink can't be read (in time). */
@@ -340,7 +349,9 @@ async function permalink(page: string, postId: string, timeoutMs: () => number):
 
 /**
  * Publishes one post to a Facebook Page: text, one photo, several photos in one post, or one video.
- * Safe to call again after a failure: a post that went live without a reply is found, not posted twice.
+ * Safe to call again after a failure: it first looks for a post that went live although the reply was
+ * lost. A video upload that went unanswered is never sent again by a retry: while the video isn't on the
+ * Page, the result is "waiting" (the job runner calls again later), for up to VIDEO_WAIT_MS.
  * Ends within limits.publishMs, so a slow Facebook can't keep the job run going until it's stopped.
  */
 export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLimits = FB_TIME_LIMITS): Promise<FbPublishResult> {
@@ -349,25 +360,51 @@ export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLim
   if ("error" in plan) throw new FacebookError(plan.error, "client", 400);
   const page = await pageToken(input.token, input.account.platformAccountId, clock.timeoutFor(limits.readMs));
   const print = fingerprint(input);
+  // An earlier attempt at this same version of the post (an edit makes it a new one).
+  const earlier = input.state?.fingerprint === print ? input.state : null;
 
-  // 1. An earlier attempt of this same post began: check whether it went live after all.
-  if (input.state && input.state.fingerprint === print) {
-    const earlier = await findEarlierPost(input, page, input.state, clock, limits);
-    if (earlier) return earlier;
+  // 1. An earlier attempt began: check whether it went live after all.
+  if (earlier) {
+    const found = await findEarlierPost(input, page, earlier, clock, limits);
+    if (found) return found;
+    // Its video upload went unanswered: Facebook may still post that video, so it isn't sent again.
+    if (earlier.unconfirmedAt) return awaitUnansweredVideo(input, earlier, earlier.unconfirmedAt);
   }
 
-  // 2. Record the attempt before posting, so a lost reply can be recognised next time.
-  await input.saveState({ contentId: input.contentId, fingerprint: print, startedAt: new Date().toISOString(), type: plan.type });
+  // 2. Record the attempt before posting, so a lost reply can be recognised next time. It keeps the
+  // first attempt's start, so the check above also covers what earlier attempts may have posted. A video
+  // is also noted as sent, until Facebook answers with an error: while Facebook is still processing a
+  // video, the check above can't see it yet.
+  const now = new Date().toISOString();
+  const attempt: FbPublishState = { contentId: input.contentId, fingerprint: print, startedAt: earlier?.startedAt ?? now, type: plan.type };
+  await input.saveState(plan.type === "video" ? { ...attempt, unconfirmedAt: now } : attempt);
   let postId: string;
   try {
     postId = await createPost(input, page, plan.type, clock, limits);
   } catch (err) {
-    // Facebook refused the post: nothing went live, so the next attempt needn't look for it.
-    if (err instanceof FacebookError && err.status >= 400 && err.status < 500) await input.saveState(null);
+    if (err instanceof FacebookError && err.status >= 400 && err.status < 500) {
+      // Facebook refused the post: nothing went live, so the next attempt needn't look for it.
+      await input.saveState(null);
+    } else if (plan.type === "video") {
+      // No answer: Facebook may still post the video once it has processed it. It stays noted as sent,
+      // so retries look for it (step 1) instead of uploading it again.
+      if (err instanceof FacebookError && err.noReply) {
+        throw new FacebookError(
+          "Facebook didn't confirm the video upload. It may still appear on the Page once Facebook has processed it, so RF Media will look for it there instead of uploading it again.",
+          "server",
+          0,
+          null,
+          VIDEO_RECHECK_MS,
+          true,
+        );
+      }
+      // It wasn't sent, or Facebook answered with an error: the next attempt may upload it again.
+      await input.saveState(attempt);
+    }
     throw err;
   }
   // The saved attempt is kept, here and when an earlier post was found: until the job runner has stored
   // the post's ID, it's what lets a retry find this post instead of posting it again (if the run is
   // stopped, or the database write fails). After that, nothing reads it.
-  return { postId, url: await permalink(page, postId, () => clock.timeoutFor(limits.readMs)), recovered: false };
+  return { kind: "published", postId, url: await permalink(page, postId, () => clock.timeoutFor(limits.readMs)), recovered: false };
 }

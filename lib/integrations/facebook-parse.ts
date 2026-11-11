@@ -83,17 +83,32 @@ export function parsePageToken(json: unknown): string | null {
 }
 
 /**
- * Publishing progress saved on the post: when the attempt began and what was being posted. A retry
- * uses it to look for a post that went live although the reply was lost, so it isn't posted twice.
+ * Publishing progress saved on the post: when the first attempt at this version of the post began, and
+ * what was being posted. A retry uses it to look for a post that went live although the reply was lost,
+ * so it isn't posted twice.
  */
-export type FbPublishState = { contentId: string; fingerprint: string; startedAt: string; type: FbPostType };
+export type FbPublishState = {
+  contentId: string;
+  fingerprint: string;
+  startedAt: string;
+  type: FbPostType;
+  /**
+   * When a video upload was sent. While it's set, retries only look for that video and don't upload it
+   * again: Facebook may still post a video whose upload went unanswered (a timeout or a dropped
+   * connection) once it has processed it. Cleared when the upload didn't go out after all, when Facebook
+   * answers it with an error, and when retries have waited long enough for the video.
+   */
+  unconfirmedAt?: string;
+};
+
+const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 
 export function parseFbPublishState(json: unknown, contentId: string): FbPublishState | null {
   if (!isObj(json) || json.contentId !== contentId) return null;
-  const { fingerprint, startedAt, type } = json;
-  if (typeof fingerprint !== "string" || typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return null;
+  const { fingerprint, startedAt, type, unconfirmedAt } = json;
+  if (typeof fingerprint !== "string" || !isTime(startedAt)) return null;
   if (type !== "text" && type !== "photo" && type !== "album" && type !== "video") return null;
-  return { contentId, fingerprint, startedAt, type };
+  return { contentId, fingerprint, startedAt, type, ...(isTime(unconfirmedAt) ? { unconfirmedAt } : {}) };
 }
 
 /** A recent Page post or video, as /published_posts and /videos list them. */

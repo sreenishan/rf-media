@@ -75,6 +75,10 @@ describe("Facebook publishing rules", () => {
     expect(parseFbPublishState(saved, "c1")).toEqual(saved);
     expect(parseFbPublishState(saved, "c2")).toBeNull();
     expect(parseFbPublishState({ ...saved, type: "story" }, "c1")).toBeNull();
+    // When an unanswered video upload was sent is kept; a time that can't be read isn't.
+    const video = { ...saved, type: "video", unconfirmedAt: "2026-11-11T10:00:02.000Z" };
+    expect(parseFbPublishState(video, "c1")).toEqual(video);
+    expect(parseFbPublishState({ ...video, unconfirmedAt: "soon" }, "c1")).toStrictEqual({ ...saved, type: "video" });
     expect(safePostUrl("/1020/videos/9/")).toBe("https://www.facebook.com/1020/videos/9/");
     expect(safePostUrl("https://evil.example/facebook.com")).toBeNull();
     expect(safePostUrl("http://www.facebook.com/1")).toBeNull();
@@ -217,6 +221,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const actor = () => ({ user, workspace: { id: workspaceId, requireApproval: false } });
@@ -455,25 +460,6 @@ describe("publishing to a Facebook Page", () => {
     expect(second).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
   });
 
-  it("waits a few minutes after an unconfirmed video upload, then finds the video instead of posting it again", async () => {
-    const page = await fbPage();
-    const item = await scheduledPost(page.id, [await upload("mp4")], { format: "video" });
-    fake.dropNextReply = true;
-    const before = Date.now();
-    const first = await runFor(item.id);
-    expect(fake.posts).toHaveLength(1);
-    expect(first.status).toBe("publishing");
-    expect(first.lastError).toMatch(/didn't confirm the video upload.*Retrying automatically in about 5 minutes/);
-    // Not the usual 1 minute: Facebook may still be processing the video, and the check must see it.
-    const job = await db.job.findFirstOrThrow({ where: { idempotencyKey: { startsWith: `publish:${item.id}:` } } });
-    expect(job.status).toBe("queued");
-    expect(job.runAt.getTime() - before).toBeGreaterThanOrEqual(5 * 60_000);
-
-    const second = await runFor(item.id);
-    expect(fake.postsTo("/videos")).toHaveLength(1);
-    expect(second).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
-  });
-
   it("retries after Facebook is briefly unavailable, posting once", async () => {
     const page = await fbPage();
     fake.failNext("feed", graphError(500, 2, "Service temporarily unavailable", { is_transient: true }));
@@ -521,6 +507,157 @@ describe("publishing to a Facebook Page", () => {
       data: { workspaceId, createdById: user.id, socialAccountId: page.id, title: "mixed", caption: "Mixed", hashtags: toJson([]), format: "post", mediaAssetIds: toJson([(await upload("jpeg")).id, (await upload("mp4")).id]), status: "approved", approvedAt: new Date() },
     });
     await expect(scheduleAt(actor(), item.id, new Date(Date.now() + 3600_000))).rejects.toThrow(/video and other files/);
+  });
+});
+
+// ------------------------------------------------------------------ unanswered video uploads
+
+describe("a video upload Facebook didn't answer", () => {
+  beforeEach(async () => {
+    // These tests move the clock on by up to an hour. Publish jobs other tests left queued would come
+    // due with it and be run first; these tests only look at their own.
+    await db.job.deleteMany({ where: { type: "publish_content", status: { in: ["queued", "running"] } } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  /** `minutes` later: the clock moves on, and the publish jobs due by then run. */
+  async function later(minutes: number, contentId: string) {
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+    await runDueJobs(10, { types: ["publish_content"] });
+    return db.contentItem.findUniqueOrThrow({ where: { id: contentId }, include: { publishAttempts: { orderBy: { attemptNumber: "asc" } } } });
+  }
+  const jobFor = (contentId: string) => db.job.findFirstOrThrow({ where: { type: "publish_content", idempotencyKey: { startsWith: `publish:${contentId}:` } } });
+  const savedAttempt = async (contentId: string) =>
+    parseJson<{ facebook?: FbPublishState }>((await db.contentItem.findUniqueOrThrow({ where: { id: contentId } })).platformPayload, {}).facebook;
+
+  /** A video post whose upload Facebook keeps, and takes a while to process, although its reply is lost. */
+  async function unansweredVideo() {
+    const page = await fbPage();
+    const item = await scheduledPost(page.id, [await upload("mp4")], { format: "video" });
+    fake.holdVideos = true;
+    fake.dropNextReply = true;
+    const first = await runFor(item.id);
+    return { item, first, saved: (await savedAttempt(item.id))! };
+  }
+
+  it("looks for the video every 5 minutes until it appears, without uploading it again or using up retries", async () => {
+    const { item, first, saved } = await unansweredVideo();
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+    expect(fake.posts).toHaveLength(0);
+    expect(first.status).toBe("publishing");
+    expect(first.lastError).toMatch(/didn't confirm the video upload.*instead of uploading it again\. Retrying automatically in about 5 minutes/);
+    expect(saved).toMatchObject({ type: "video", unconfirmedAt: expect.any(String) });
+    expect((await jobFor(item.id)).runAt.getTime() - Date.now()).toBeGreaterThanOrEqual(5 * 60_000);
+
+    // Nothing runs for the first 5 minutes. Then, every 5 minutes, the Page is checked: the video isn't
+    // there yet, so nothing is uploaded or saved, and no retry is used up.
+    await later(4, item.id);
+    expect(fake.readsOf("/videos")).toBe(0);
+    for (const [check, minutes] of [[1, 1], [2, 5], [3, 5]] as const) {
+      const now = await later(minutes, item.id);
+      expect(fake.readsOf("/videos")).toBe(check);
+      expect(now.status).toBe("publishing");
+      expect(now.publishAttempts.map((a) => a.status)).toEqual(["failed"]);
+      expect(fake.postsTo("/videos")).toHaveLength(1);
+      expect(await savedAttempt(item.id)).toEqual(saved);
+      expect(await jobFor(item.id)).toMatchObject({ status: "queued", attempts: 1 });
+    }
+
+    // Facebook finishes processing the video: the next check finds it and records it.
+    fake.finishProcessing();
+    const done = await later(5, item.id);
+    expect(done).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id, publishedUrl: expect.stringContaining(`/videos/${fake.posts[0]!.id}/`), lastError: null });
+    expect(done.publishAttempts.map((a) => a.status)).toEqual(["failed", "succeeded"]);
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+    expect(fake.posts).toHaveLength(1);
+  });
+
+  /** unansweredVideo, then the checks for the next 30 minutes, none of which finds the video. */
+  async function stillMissingAfter30Minutes() {
+    const video = await unansweredVideo();
+    for (let minutes = 5; minutes < 30; minutes += 5) expect((await later(5, video.item.id)).status).toBe("publishing");
+    return { ...video, failed: await later(5, video.item.id) };
+  }
+
+  it("stops after 30 minutes without the video, for the person to check the Page before retrying", async () => {
+    const { item, saved, failed } = await stillMissingAfter30Minutes();
+    expect(failed).toMatchObject({
+      status: "failed",
+      lastError: expect.stringMatching(/still wasn't on the Page 30 minutes later\. Facebook may still post it, so check the Page before you retry/),
+    });
+    expect(failed.publishAttempts.map((a) => a.status)).toEqual(["failed", "failed"]);
+    expect(await jobFor(item.id)).toMatchObject({ status: "dead", attempts: 2 });
+    // Six checks of the Page, and still the one upload.
+    expect(fake.readsOf("/videos")).toBe(6);
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+    // The attempt stays, without the unanswered upload: a retry looks for the video once more, then uploads it.
+    expect(await savedAttempt(item.id)).toStrictEqual({ contentId: item.id, fingerprint: saved.fingerprint, startedAt: saved.startedAt, type: "video" });
+
+    // The person retries. The video still isn't on the Page, so it's uploaded again, once.
+    fake.holdVideos = false;
+    await scheduleAt(actor(), item.id, new Date());
+    const retried = await later(0, item.id);
+    expect(retried).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
+    expect(fake.readsOf("/videos")).toBe(7);
+    expect(fake.postsTo("/videos")).toHaveLength(2);
+    // That attempt keeps the first one's start, so its check covers the first upload too.
+    expect((await savedAttempt(item.id))!.startedAt).toBe(saved.startedAt);
+  });
+
+  it("after those 30 minutes, a retry records the video if it has appeared since, instead of uploading it again", async () => {
+    const { item, failed } = await stillMissingAfter30Minutes();
+    expect(failed.status).toBe("failed");
+    // Facebook posts the video 40 minutes after the upload, and the person retries after that.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    fake.finishProcessing();
+    await scheduleAt(actor(), item.id, new Date());
+    const retried = await later(0, item.id);
+    expect(retried).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+    expect(fake.posts).toHaveLength(1);
+  });
+
+  it("never uploads a video twice when Facebook confirmed it but the result couldn't be saved, while Facebook is still processing it", async () => {
+    const page = await fbPage();
+    const item = await scheduledPost(page.id, [await upload("mp4")], { format: "video" });
+    fake.holdVideos = true;
+    // Facebook confirms the upload, then the job runner's database write that records it fails.
+    const count = db.publishAttempt.count.bind(db.publishAttempt);
+    let failed = false;
+    const write = vi.spyOn(db.publishAttempt, "count").mockImplementation(((args?: { where?: { contentItemId?: string } }) => {
+      if (failed || args?.where?.contentItemId !== item.id) return count(args as never);
+      failed = true;
+      return Promise.reject(new Error("Can't reach database server"));
+    }) as never);
+    const first = await runFor(item.id).finally(() => write.mockRestore());
+    expect(failed).toBe(true);
+    expect(first).toMatchObject({ status: "publishing", platformPostId: null, lastError: expect.stringMatching(/Retrying automatically in about 1 minute/) });
+    const uploaded = fake.processing[0]!.id;
+
+    // The retry a minute later can't see the video yet: it waits for it instead of uploading it again.
+    expect((await later(1, item.id)).status).toBe("publishing");
+    expect(fake.readsOf("/videos")).toBe(1);
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+
+    fake.finishProcessing();
+    expect(await later(5, item.id)).toMatchObject({ status: "published", platformPostId: uploaded });
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+  });
+
+  it("uploads a video again after Facebook answers the upload with an error", async () => {
+    const page = await fbPage();
+    const item = await scheduledPost(page.id, [await upload("mp4")], { format: "video" });
+    fake.failNext("videos", graphError(500, 2, "Service temporarily unavailable", { is_transient: true }));
+    const first = await runFor(item.id);
+    expect(first).toMatchObject({ status: "publishing", lastError: expect.stringMatching(/temporarily unavailable.*Retrying automatically in about 1 minute/) });
+    // Facebook said the upload failed, so there's nothing to wait for.
+    expect(await savedAttempt(item.id)).toMatchObject({ type: "video" });
+    expect((await savedAttempt(item.id))!.unconfirmedAt).toBeUndefined();
+
+    const second = await later(1, item.id);
+    expect(second.status).toBe("published");
+    expect(fake.postsTo("/videos")).toHaveLength(2);
+    expect(fake.posts).toHaveLength(1);
   });
 });
 
@@ -578,19 +715,27 @@ describe("Facebook publishing within its time limits", () => {
     expect(pub.saved.state).toMatchObject({ type: "album" });
   });
 
-  it("waits a few minutes after a video upload times out, and the retry finds the video Facebook posted anyway", async () => {
+  it("after a video upload times out, waits for the video without uploading it again, and finds it once Facebook has processed it", async () => {
     const pub = publisher([await upload("mp4")], "video");
-    // Facebook takes the video after 300 ms; RF Media stops waiting after 100 ms.
+    // Facebook takes the video after 300 ms and processes it for a while; RF Media stops waiting after 100 ms.
+    fake.holdVideos = true;
     fake.slowNext("videos", 300);
     const err = await failure(pub.run(quick({ videoMs: 100 })));
     expect(err.message).toMatch(/didn't confirm the video upload/);
     expect(err).toMatchObject({ kind: "server", retryAfterMs: 5 * 60_000, noReply: true });
     expect(err.retryable).toBe(true);
-    expect(pub.saved.state).toMatchObject({ type: "video" });
+    const saved = pub.saved.state!;
+    expect(saved).toMatchObject({ type: "video", unconfirmedAt: expect.any(String) });
+    await vi.waitFor(() => expect(fake.processing).toHaveLength(1));
 
-    await vi.waitFor(() => expect(fake.posts).toHaveLength(1));
-    const result = await pub.run(quick());
-    expect(result).toMatchObject({ postId: fake.posts[0]!.id, recovered: true });
+    // Not on the Page yet: look again in 5 minutes, counted from the upload. Nothing is uploaded, and the
+    // saved attempt stays as it was.
+    expect(await pub.run(quick())).toEqual({ kind: "waiting", since: new Date(saved.unconfirmedAt!), retryInMs: 5 * 60_000 });
+    expect(pub.saved.state).toEqual(saved);
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+
+    fake.finishProcessing();
+    expect(await pub.run(quick())).toMatchObject({ kind: "published", postId: fake.posts[0]!.id, recovered: true });
     expect(fake.postsTo("/videos")).toHaveLength(1);
   });
 });

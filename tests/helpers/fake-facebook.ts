@@ -4,7 +4,8 @@ import { vi } from "vitest";
  * A small stand-in for Facebook Login and the Pages API on graph.facebook.com, installed as the global
  * fetch. It records every call and lets a test queue failures and slow replies. It insists on the
  * Page's own token for Page calls (the person's token only works for /me and for asking for the Page
- * token), checks multi-photo posts attach photos uploaded unpublished, and can post but lose the reply.
+ * token), checks multi-photo posts attach photos uploaded unpublished, can post but lose the reply, and
+ * can keep uploaded videos processing (not yet on the Page) for as long as a test needs.
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
 type Endpoint = "code" | "exchange" | "debug" | "accounts" | "page_token" | "feed" | "photos" | "videos" | "published_posts";
@@ -31,6 +32,13 @@ export class FakeFacebook {
   unpublishedPhotos = new Map<string, Record<string, string>>();
   /** Post the next post but lose the reply, as when the connection times out. */
   dropNextReply = false;
+  /**
+   * Keep uploaded videos processing, as Facebook does for a while with a large file: they aren't on the
+   * Page, or listed anywhere, until finishProcessing().
+   */
+  holdVideos = false;
+  /** Videos uploaded while holdVideos was on, still processing. */
+  processing: FakePost[] = [];
   /** Calls RF Media is waiting on right now, and the most there were at once, per endpoint. */
   inFlight: Partial<Record<Endpoint, number>> = {};
   maxInFlight: Partial<Record<Endpoint, number>> = {};
@@ -86,8 +94,21 @@ export class FakeFacebook {
     return String(900000 + ++this.seq);
   }
 
+  /** The videos still processing are done: they appear on the Page, dated when they were uploaded. */
+  finishProcessing() {
+    this.posts = [...this.processing, ...this.posts].sort((a, b) => b.created.localeCompare(a.created));
+    this.processing = [];
+  }
+
+  /** Reads of a path ending in `suffix` (a Page's latest posts or videos, say). */
+  readsOf(suffix: string) {
+    return this.calls.filter((c) => c.method === "GET" && c.url.pathname.endsWith(suffix)).length;
+  }
+
   private publish(kind: FakePost["kind"], params: Record<string, string>, id: string) {
-    this.posts.unshift({ id, kind, params, created: new Date().toISOString().replace(/\.\d{3}Z$/, "+0000") });
+    const post = { id, kind, params, created: new Date().toISOString().replace(/\.\d{3}Z$/, "+0000") };
+    if (kind === "video" && this.holdVideos) this.processing.unshift(post);
+    else this.posts.unshift(post);
     if (this.dropNextReply) {
       this.dropNextReply = false;
       throw new TypeError("fetch failed: socket hang up");
