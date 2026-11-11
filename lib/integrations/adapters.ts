@@ -76,7 +76,9 @@ async function savePublishState(contentId: string, key: "instagram" | "facebook"
 /**
  * Publishes one content item. Must only be called by the job runner. Its state guard lets only one job
  * start publishing a post at its scheduled time, but a retry after an error or a cut-off run calls this
- * again, so each platform adapter saves its progress and checks it first to avoid posting twice.
+ * again. The Instagram and Facebook adapters save their progress and check it first, so they don't post
+ * twice. The LinkedIn adapter has no such check: a retry after a cut-off run, or after the database
+ * write that follows a successful post, can post twice there.
  */
 export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string): Promise<PublishOutcome> {
   const route = publishRouteFor(account, item.format, await postMedia(item));

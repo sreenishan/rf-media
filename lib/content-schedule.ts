@@ -78,14 +78,20 @@ export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opt
   }
   const firstTime = item.status !== "scheduled";
   if (firstTime) await assertCan(ctx.workspace.id, { meter: "post_scheduled" });
-  // A publish job may have started on the post since it was read above: never pull it back from
-  // "publishing" (its job would carry on and a second job would publish it again).
+  // Write only while the post still has the status checked above. Since that read, a publish job may
+  // have started on it (pulling it back from "publishing" would make a second job publish it again),
+  // or someone may have sent it back to draft (an edit in an approval workspace) or cancelled it:
+  // scheduling it anyway would publish what nobody approved, or what was cancelled.
   // A new time is a new publish: a reminder sent for the old time no longer applies.
   const moved = await db.contentItem.updateMany({
-    where: { id, status: { notIn: ["publishing", "published"] } },
+    where: { id, status: item.status },
     data: { status: "scheduled", scheduledAt: when, lastError: null, publishMode: "direct", platformPayload: toJson(withoutReminder(item.platformPayload)) },
   });
-  if (moved.count === 0) throw new UserError("This post is being published right now.");
+  if (moved.count === 0) {
+    const now = await db.contentItem.findUnique({ where: { id }, select: { status: true } });
+    if (now?.status === "publishing" || now?.status === "published") throw new UserError("This post is being published right now.");
+    throw new UserError("Someone else changed this post just now. Please try again.");
+  }
   // Idempotency key includes the exact time: rescheduling creates a new job and the old one becomes a no-op.
   await enqueue("publish_content", `publish:${id}:${when.toISOString()}`, { contentId: id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId: ctx.workspace.id, rearm: true });
   if (firstTime) await recordUsage(ctx.workspace.id, ctx.user.id, "post_scheduled", { contentId: id });

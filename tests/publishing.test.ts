@@ -123,6 +123,24 @@ describe("publishing a post only once while it's being rescheduled", () => {
     await expect(scheduleAt(actor(), item.id, new Date())).rejects.toThrow("This post is being published right now.");
   });
 
+  it("doesn't schedule a post someone sent back to draft or cancelled after it was read", async () => {
+    for (const change of [
+      { status: "draft", approvedAt: null, approvedById: null }, // an edit in an approval workspace
+      { status: "cancelled" },
+    ]) {
+      const item = await db.contentItem.create({
+        data: { workspaceId, createdById: userId, socialAccountId: accountId, title: "Approved", caption: "Hello", format: "post", status: "approved", approvedAt: new Date(), approvedById: userId },
+      });
+      afterNextRead("findFirst", item.id, () => db.contentItem.update({ where: { id: item.id }, data: change }));
+      await expect(scheduleAt(actor(), item.id, new Date())).rejects.toThrow("Someone else changed this post just now. Please try again.");
+      const after = await db.contentItem.findUniqueOrThrow({ where: { id: item.id } });
+      expect(after.status).toBe(change.status);
+      expect(after.scheduledAt).toBeNull();
+      expect(await publishJobs(item.id)).toHaveLength(0);
+      vi.restoreAllMocks();
+    }
+  });
+
   it("a job leaves a post that was rescheduled after it read it to the job for the new time", async () => {
     const item = await scheduledPost();
     const first = await queueFor(item);
