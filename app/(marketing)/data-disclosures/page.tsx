@@ -10,7 +10,7 @@ export default function DataDisclosuresPage() {
   const integrated = platformList.filter((p) => p.oauthProvider);
   const others = platformList.filter((p) => !p.oauthProvider).map((p) => p.name);
   return (
-    <LegalPage title="Data disclosures" updated="10 November 2026">
+    <LegalPage title="Data disclosures" updated="11 November 2026">
       <p>
         This page explains, in plain language, what social media data {BRAND.name} accesses, how it's protected, and how you stay in control.
       </p>
@@ -64,8 +64,10 @@ export default function DataDisclosuresPage() {
 
       <h2 id="data-deletion">Disconnecting and deleting your data</h2>
       <p>
-        Disconnecting an account deletes its stored tokens immediately and asks the platform to withdraw {BRAND.name}'s access. To delete your
-        data:
+        Disconnecting an account deletes its stored tokens immediately, so {BRAND.name} can no longer use that connection. For LinkedIn, it also
+        asks LinkedIn to withdraw the sign-in's access once no other connected account (such as a Company Page) still uses it. Instagram,
+        Facebook and YouTube can only withdraw access for everything connected with the same login or business, in every workspace at once, so we
+        leave that step to you (see <em>On the platform</em> below). To delete your data:
       </p>
       <ol>
         <li>
@@ -77,8 +79,11 @@ export default function DataDisclosuresPage() {
           media and analytics.
         </li>
         <li>
-          <strong>On the platform:</strong> you can also remove {BRAND.name} there at any time. For Instagram and Facebook, use Facebook's
-          Settings → Business Integrations (or Instagram's Settings → Apps and websites).
+          <strong>On the platform:</strong> you can also remove {BRAND.name} there at any time. This ends its access for every account connected
+          with that login or business. For Instagram, open Settings → Integrations → Connected apps in your business portfolio on{" "}
+          <a href="https://business.facebook.com/">business.facebook.com</a> (or Facebook's Settings → Business integrations). For Facebook
+          Pages, use Facebook's Settings → Business integrations. For YouTube, use{" "}
+          <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
         </li>
         <li>
           <strong>Can't sign in?</strong> Email <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a> from the address on your

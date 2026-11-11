@@ -15,7 +15,7 @@ How the connection works:
 
 - Signing in gives RF Media the person's token, which is swapped for a **long-lived one (about 60 days)** straight away. That's what's stored, encrypted. Owners get a "reconnect soon" notice before it lapses, as for LinkedIn.
 - Every publish asks Facebook for the **Page's own token** with it. So the person must still manage the Page (with the *Create content* task) when the post goes out. If they don't, the post fails with that reason, without retrying.
-- Disconnecting a Page withdraws RF Media's access on Facebook too, unless another connected Page in the workspace still uses the same sign-in.
+- Disconnecting a Page deletes the stored token but doesn't withdraw RF Media's access on Facebook: `DELETE /me/permissions` would end it for every Page connected with the same Facebook login, in every workspace. The disconnect message points to Facebook's Settings → Business integrations instead.
 
 ## 1. Set up the Meta app (about 20 minutes)
 
