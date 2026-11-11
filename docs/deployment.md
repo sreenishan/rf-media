@@ -86,14 +86,19 @@ Any S3-compatible bucket works instead of Vercel Blob (Cloudflare R2, AWS S3, Ba
 [
   {
     "AllowedOrigins": ["https://rf-media-staging.vercel.app"],
-    "AllowedMethods": ["PUT"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
     "AllowedHeaders": ["Content-Type"],
     "MaxAgeSeconds": 3600
   }
 ]
 ```
 
-Files over 4 MB (most videos) are uploaded straight from the browser to the bucket, because Vercel refuses requests over 4.5 MB. Without this policy the browser blocks those uploads. Smaller files go through the app and work either way. The bucket stays private: each upload link is signed for one file and expires after 15 minutes.
+The browser uses the bucket directly in two ways, and the policy allows both:
+
+- **Uploads (`PUT`).** Files over 4 MB (most videos) are uploaded straight from the browser to the bucket, because Vercel refuses requests over 4.5 MB. Without `PUT` the browser blocks those uploads. Smaller files go through the app and work either way.
+- **Photos in the Photo and Video makers (`GET`, `HEAD`).** The app shows a file by sending the browser to a link signed for it. The makers draw library photos on a canvas, which the browser allows only when the bucket answers with CORS headers. Without `GET`, a "Photo + words" slide says the photo couldn't be loaded, and designs with a library photo can't be saved or downloaded. Thumbnails and previews elsewhere work either way.
+
+If your bucket has the older policy with only `PUT`, add `GET` and `HEAD` to it. A browser that already failed to load a photo may need up to an hour, or its cached files cleared, to pick up the change. The bucket stays private: each link is signed for one file and expires, after 15 minutes for uploads and 6 hours for viewing.
 
 ## First deploy checklist
 

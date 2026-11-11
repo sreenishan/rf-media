@@ -19,8 +19,8 @@ import { uploadMediaFile } from "@/lib/upload-client";
 import { ensureAllFonts } from "@/lib/design/fonts";
 import { loadImages } from "@/lib/design/images";
 import { frameFor, slideFiles, type Images } from "@/lib/design/render";
-import { KIND_LABELS, altTextFor, designProblems, designTitle, emptySlide, fileBase, starterSlides, withSamples } from "@/lib/design/slides";
-import { FPS, SCENE_SECONDS, VideoComposer, videoDuration } from "@/lib/design/video";
+import { KIND_LABELS, altTextFor, designFileCount, designProblems, designTitle, emptySlide, fileBase, noRoomOnPost, starterSlides, withSamples } from "@/lib/design/slides";
+import { FPS, VideoComposer, sceneSecondsChoices, videoDuration, videoProblems } from "@/lib/design/video";
 import { VIDEO_UNSUPPORTED, canMakeVideo, downloadFile, encodeVideo } from "@/lib/design/encode";
 import { MAX_SLIDES, type BrandMark, type Design, type DesignMode, type DesignSize, type Slide, type SlideKind, type StyleId } from "@/lib/design/types";
 import { cn } from "@/lib/utils";
@@ -364,11 +364,15 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
   };
 
   // --- Saving
-  const problems = designProblems(design);
+  // A video under 3 seconds can't be posted to Instagram or scheduled, so it isn't made at all.
+  const lengthProblems = isVideo ? videoProblems(design.slides.length, seconds) : [];
+  const problems = [...designProblems(design), ...lengthProblems];
   const base = fileBase(design);
   const frame = frameFor(design);
   const duration = videoDuration(design.slides.length, seconds);
   const format: Shape | "reel" = isVideo ? "reel" : shape;
+  // "Add after them" on a post that can't take this many more files: said before anything is uploaded.
+  const noRoom = options.post && options.post.mediaCount > 0 && replace === "add" ? noRoomOnPost(options.post.mediaCount, designFileCount(design), kind) : null;
 
   async function getVideo(signal: AbortSignal): Promise<Blob> {
     const key = JSON.stringify([design, seconds]);
@@ -428,6 +432,7 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
 
   const save = () =>
     run(async (signal) => {
+      if (noRoom) throw new Error(noRoom);
       const files = await makeFiles(signal);
       const ids: string[] = [];
       for (const [i, f] of files.entries()) {
@@ -735,12 +740,13 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
                         touch();
                         setSeconds(Number(v));
                       }}
-                      options={SCENE_SECONDS.map((s) => ({ value: String(s), label: `${s}s` }))}
+                      options={sceneSecondsChoices(shownSlides.length, seconds).map((s) => ({ value: String(s), label: `${s}s` }))}
                     />
                   </div>
                   <p className="mt-2 text-xs text-muted">
-                    {shownSlides.length} scenes · {duration} seconds · 1080 × 1920
+                    {shownSlides.length === 1 ? "1 scene" : `${shownSlides.length} scenes`} · {duration} seconds · 1080 × 1920
                   </p>
+                  {lengthProblems[0] && <p className="mt-1 text-xs text-warning">{lengthProblems[0]}</p>}
                 </>
               ) : (
                 <>
@@ -806,6 +812,7 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
                     ]}
                     className="w-full [&>button]:flex-1 [&>button]:justify-center"
                   />
+                  {noRoom && <p className="mt-1.5 text-xs text-warning">{noRoom}</p>}
                 </div>
               )}
               {busy ? (

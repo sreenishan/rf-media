@@ -24,6 +24,7 @@ import { useAction } from "@/components/use-action";
 import { FORMAT_LABELS, getPlatform, platformList, type Format } from "@/lib/platforms";
 import { GOALS, LANGUAGES, TONES, statusMeta } from "@/lib/content";
 import { composeCaption, validateForPlatform } from "@/lib/ai/review";
+import { addDesignToMedia, designNotAdded } from "@/lib/design/slides";
 import { scoreContent, type AccountPerformance } from "@/lib/ai/score";
 import { ContentScoreCard } from "@/components/content-score";
 import { RecurrenceCard, type RecurrenceInfo } from "@/components/recurrence-card";
@@ -157,17 +158,23 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
   React.useEffect(() => {
     if (!added || !item || addedOnce.current || readOnly) return;
     addedOnce.current = true;
+    // Drop the details from the address, so reloading doesn't add it again.
+    router.replace(`/app/studio/${item.id}`, { scroll: false });
+    // Files are never cut to make room: when the design doesn't fit, the post stays as it was.
+    const media = addDesignToMedia(c.mediaAssetIds, added.ids, added.replace);
+    if (!media.ok) {
+      toast.warning(designNotAdded(media.has, media.adds, added.made), { duration: 15_000 });
+      return;
+    }
     const format = formatForDesign(added.made, added.format, platform.formats);
     setC((s) => ({
       ...s,
-      mediaAssetIds: [...(added.replace ? [] : s.mediaAssetIds.filter((id) => !added.ids.includes(id))), ...added.ids].slice(0, 10),
+      mediaAssetIds: media.ids,
       format: format ?? s.format,
       altText: added.alt && (added.replace || !s.altText.trim()) ? added.alt : s.altText,
     }));
     setDirty(true);
     toast.success(added.made === "video" ? "Your video is on the post. Save to keep it." : "Your design is on the post. Save to keep it.");
-    // Drop the details from the address, so reloading doesn't add it again.
-    router.replace(`/app/studio/${item.id}`, { scroll: false });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Warn before leaving with unsaved changes.

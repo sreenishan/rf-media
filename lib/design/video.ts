@@ -1,3 +1,4 @@
+import { IG_LIMITS } from "@/lib/integrations/instagram-parse";
 import { frameFor, renderSlide, type Images } from "./render";
 import { WIDTH, PAGE_HEIGHT, type Design } from "./types";
 
@@ -5,8 +6,22 @@ export const FPS = 30;
 /** Seconds one scene takes to fade into the next. */
 export const FADE = 0.45;
 export const SCENE_SECONDS = [2, 3, 4, 5, 6] as const;
+/** Instagram refuses videos shorter than this, and the app won't schedule them. */
+export const MIN_VIDEO_SECONDS = IG_LIMITS.reelMinSeconds;
 
 export const videoDuration = (scenes: number, seconds: number) => scenes * seconds;
+
+/**
+ * Scene lengths to offer: none that would make the video too short (2 seconds with one scene).
+ * The chosen one always stays, so the control still shows it after scenes are removed.
+ */
+export const sceneSecondsChoices = (scenes: number, chosen: number) => SCENE_SECONDS.filter((s) => s === chosen || videoDuration(scenes, s) >= MIN_VIDEO_SECONDS);
+
+/** Problems that stop a video being made, in plain words (designProblems covers the scenes' words). */
+export function videoProblems(scenes: number, seconds: number): string[] {
+  if (videoDuration(scenes, seconds) >= MIN_VIDEO_SECONDS) return [];
+  return [`Videos need to be at least ${MIN_VIDEO_SECONDS} seconds long. Add a scene or make each scene longer.`];
+}
 
 export type VisibleScene = { index: number; local: number; alpha: number };
 

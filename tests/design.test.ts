@@ -1,10 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fit, markWords, squeeze, partsHeight, type Part, type TextCtx } from "@/lib/design/text";
-import { scenesAt, videoDuration, FADE } from "@/lib/design/video";
+import { MIN_VIDEO_SECONDS, SCENE_SECONDS, sceneSecondsChoices, scenesAt, videoDuration, videoProblems, FADE } from "@/lib/design/video";
 import { muxMp4, sampleDurations, timeToSample, type EncodedSample } from "@/lib/design/mp4";
-import { altTextFor, brandMarkFrom, designProblems, emptySlide, initialsFor, noLongDashes, siteFor, starterSlides, withSamples } from "@/lib/design/slides";
+import {
+  POST_MEDIA_LIMIT, addDesignToMedia, altTextFor, brandMarkFrom, designFileCount, designNotAdded, designProblems, emptySlide, initialsFor, noLongDashes, noRoomOnPost, siteFor,
+  starterSlides, withSamples,
+} from "@/lib/design/slides";
+import { canvasImageUrl, loadImages } from "@/lib/design/images";
 import { slideInfo } from "@/lib/design/render";
-import type { Design, Slide } from "@/lib/design/types";
+import { STYLE_LIST } from "@/lib/design/styles";
+import { MAX_SLIDES, type Design, type Slide } from "@/lib/design/types";
+import { IG_LIMITS } from "@/lib/integrations/instagram-parse";
+import { contentSchema } from "@/lib/validation";
 
 /** Text measures half its font size per character: enough to test wrapping without a canvas. */
 function fakeCtx(): TextCtx {
@@ -85,6 +92,110 @@ describe("video timing", () => {
     expect(scenesAt(3.2, 4, 3).map((s) => s.index)).toEqual([1]);
     expect(scenesAt(12, 4, 3).map((s) => s.index)).toEqual([3]);
     expect(scenesAt(99, 4, 3).map((s) => s.index)).toEqual([3]);
+  });
+
+  it("won't make a video shorter than Instagram's minimum", () => {
+    expect(MIN_VIDEO_SECONDS).toBe(IG_LIMITS.reelMinSeconds);
+    expect(MIN_VIDEO_SECONDS).toBe(3);
+    // One scene of 2 seconds: a reel the app would refuse to schedule.
+    expect(videoProblems(1, 2)).toEqual(["Videos need to be at least 3 seconds long. Add a scene or make each scene longer."]);
+    expect(videoProblems(1, 3)).toEqual([]);
+    expect(videoProblems(2, 2)).toEqual([]);
+  });
+
+  it("offers no scene length that makes the video too short, but keeps the chosen one showing", () => {
+    expect(sceneSecondsChoices(1, 3)).toEqual([3, 4, 5, 6]);
+    expect(sceneSecondsChoices(2, 3)).toEqual([...SCENE_SECONDS]);
+    // Scenes removed down to one while 2s was chosen: it stays visible, and saving explains the problem.
+    expect(sceneSecondsChoices(1, 2)).toEqual([2, 3, 4, 5, 6]);
+    for (let scenes = 1; scenes <= MAX_SLIDES; scenes++) {
+      for (const chosen of SCENE_SECONDS) {
+        for (const s of sceneSecondsChoices(scenes, chosen)) if (s !== chosen) expect(videoProblems(scenes, s)).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("putting a design on its post", () => {
+  const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+  const uuids = (n: number) => Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+
+  it("uses the app's own limit on files per post", () => {
+    expect(POST_MEDIA_LIMIT).toBe(IG_LIMITS.carouselItems);
+    expect(contentSchema.safeParse({ mediaAssetIds: uuids(POST_MEDIA_LIMIT) }).success).toBe(true);
+    expect(contentSchema.safeParse({ mediaAssetIds: uuids(POST_MEDIA_LIMIT + 1) }).success).toBe(false);
+  });
+
+  it("adds every slide after the post's files when they fit", () => {
+    // 4 photos + an 8-slide carousel used to lose its last 2 slides (usually the ending).
+    const r = addDesignToMedia(ids("old", 4), ids("new", 8), false);
+    expect(r).toEqual({ ok: true, ids: [...ids("old", 4), ...ids("new", 8)] });
+    expect(addDesignToMedia(ids("old", 12), ids("new", 8), false)).toMatchObject({ ok: true, ids: expect.arrayContaining(ids("new", 8)) });
+  });
+
+  it("replaces the post's files when asked, and never lists a file twice", () => {
+    expect(addDesignToMedia(ids("old", 18), ids("new", 8), true)).toEqual({ ok: true, ids: ids("new", 8) });
+    expect(addDesignToMedia(["a", "b", "c"], ["b", "d"], false)).toEqual({ ok: true, ids: ["a", "c", "b", "d"] });
+  });
+
+  it("leaves the post's files alone when the design doesn't fit, and says why", () => {
+    expect(addDesignToMedia(ids("old", 14), ids("new", 8), false)).toEqual({ ok: false, has: 14, adds: 8 });
+    expect(addDesignToMedia(ids("old", 20), ["video"], false)).toEqual({ ok: false, has: 20, adds: 1 });
+    expect(designNotAdded(14, 8, "photo")).toBe(
+      "A post can have up to 20 photos or videos. This one has 14 and your design adds 8, so it wasn't added. It's in your media library (Designs folder): remove some files here, then pick it with Add your own.",
+    );
+    expect(designNotAdded(20, 1, "video")).toMatch(/This one has 20 and your video adds 1, so it wasn't added\. It's in your media library \(Videos folder\)/);
+  });
+
+  it("warns in the maker, before saving, when Add after them won't fit", () => {
+    expect(designFileCount(design([slide("cover"), slide("list"), slide("cta")]))).toBe(3);
+    expect(designFileCount(design([slide("cover"), slide("list")], { mode: "video" }))).toBe(1);
+    expect(noRoomOnPost(12, 8, "photo")).toBeNull();
+    expect(noRoomOnPost(14, 8, "photo")).toBe("A post can have up to 20 photos or videos. This one has 14 and your design adds 8. Use up to 6 slides, or choose Replace them.");
+    expect(noRoomOnPost(19, 3, "photo")).toMatch(/Use 1 slide, or choose Replace them\.$/);
+    expect(noRoomOnPost(20, 1, "video")).toBe("A post can have up to 20 photos or videos. This one has 20 and your video adds 1. Choose Replace them, or remove some files from the post first.");
+  });
+});
+
+describe("library photos in the makers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("loads them with CORS, from an address the plain thumbnails never use", async () => {
+    // Thumbnails load /api/media/<id> without CORS; with S3/R2 the browser caches that redirect, and a
+    // CORS load reusing it fails. The route reads only the id, so the query just keeps the two apart.
+    const requests: { src: string; crossOrigin: string | null }[] = [];
+    class FakeImage {
+      crossOrigin: string | null = null;
+      decoding = "";
+      width = 10;
+      height = 10;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(url: string) {
+        requests.push({ src: url, crossOrigin: this.crossOrigin });
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    const id = "3f1c2b9e-0000-4000-8000-000000000001";
+    const images = await loadImages([id, id, ""]);
+    expect(canvasImageUrl(id)).toBe(`/api/media/${id}?canvas=1`);
+    expect(requests).toEqual([{ src: `/api/media/${id}?canvas=1`, crossOrigin: "anonymous" }]);
+    expect([...images.keys()]).toEqual([id]);
+  });
+
+  it("says what to check when a photo can't be loaded", async () => {
+    class BrokenImage {
+      crossOrigin: string | null = null;
+      decoding = "";
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_url: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    vi.stubGlobal("Image", BrokenImage);
+    await expect(loadImages(["3f1c2b9e-0000-4000-8000-000000000002"])).rejects.toThrow(/couldn't be loaded.*CORS settings/);
   });
 });
 
@@ -174,6 +285,12 @@ describe("design details", () => {
     const alt = altTextFor(d);
     expect(alt).toBe("2-slide carousel in the Notebook style. Slide 1: Fresh bread every morning. Slide 2: Why: Slow rise, Stone-baked.");
     expect(alt).not.toMatch(/[—–]/);
+  });
+
+  it("names each style in the alt text as the style picker does", () => {
+    for (const s of STYLE_LIST) {
+      expect(altTextFor(design([slide("cover", { title: "Hi" })], { style: s.id, mode: "single" }))).toBe(`Image in the ${s.name} style: Hi.`);
+    }
   });
 
   it("numbers points across list slides only when the first headline promises that many", () => {

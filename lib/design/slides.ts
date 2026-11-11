@@ -1,5 +1,19 @@
-import { STYLES } from "./styles";
-import { MAX_ITEMS, type BrandMark, type Design, type DesignMode, type Slide, type SlideKind } from "./types";
+import { IG_LIMITS } from "@/lib/integrations/instagram-parse";
+import { MAX_ITEMS, type BrandMark, type Design, type DesignMode, type Slide, type SlideKind, type StyleId } from "./types";
+
+/**
+ * Each style's name, for alt text. Kept here rather than read from STYLES, so this file doesn't load
+ * the drawing code: the post editor uses its helpers too. A test checks they match the style picker.
+ */
+const STYLE_NAMES: Record<StyleId, string> = {
+  notebook: "Notebook",
+  blueprint: "Blueprint",
+  poster: "Event poster",
+  chat: "Chat",
+  mint: "Fresh mint",
+  app: "Clean app",
+  neon: "Neon",
+};
 
 export const KIND_LABELS: Record<SlideKind, { label: string; hint: string }> = {
   cover: { label: "Title slide", hint: "A big headline to stop the scroll" },
@@ -59,6 +73,47 @@ export function designProblems(design: Design): string[] {
   return out;
 }
 
+/**
+ * The most photos or videos one post can have: Instagram's carousel limit, which the post form
+ * (contentSchema's mediaAssetIds) uses for every platform.
+ */
+export const POST_MEDIA_LIMIT = IG_LIMITS.carouselItems;
+
+/** How many files saving a design makes: one image per slide, or one video. */
+export const designFileCount = (design: Pick<Design, "mode" | "slides">) => (design.mode === "video" ? 1 : design.slides.length);
+
+const noRoom = (has: number, adds: number, made: "photo" | "video") =>
+  `A post can have up to ${POST_MEDIA_LIMIT} photos or videos. This one has ${has} and your ${made === "video" ? "video" : "design"} adds ${adds}`;
+
+/**
+ * For the maker, before saving: why a design can't go after the files a post already has, or null
+ * when it fits. Saving would upload it and then find no room on the post.
+ */
+export function noRoomOnPost(has: number, adds: number, made: "photo" | "video"): string | null {
+  if (has + adds <= POST_MEDIA_LIMIT) return null;
+  const room = POST_MEDIA_LIMIT - has;
+  const fix = room > 0 ? `Use ${room === 1 ? "1 slide" : `up to ${room} slides`}, or choose Replace them.` : "Choose Replace them, or remove some files from the post first.";
+  return `${noRoom(has, adds, made)}. ${fix}`;
+}
+
+export type DesignOnPost = { ok: true; ids: string[] } | { ok: false; has: number; adds: number };
+
+/**
+ * A post's files with a design's files put on it, in their place or after them. Nothing is ever
+ * left off: when the design doesn't fit after the files already there, the post keeps its own files
+ * and the counts say why (the design's files are already in the media library).
+ */
+export function addDesignToMedia(current: string[], design: string[], replace: boolean): DesignOnPost {
+  const ids = [...(replace ? [] : current.filter((id) => !design.includes(id))), ...design];
+  return ids.length <= POST_MEDIA_LIMIT ? { ok: true, ids } : { ok: false, has: current.length, adds: design.length };
+}
+
+/** For the post, when a design made for it didn't fit: what happened and what to do. */
+export function designNotAdded(has: number, adds: number, made: "photo" | "video"): string {
+  const folder = made === "video" ? "Videos" : "Designs";
+  return `${noRoom(has, adds, made)}, so it wasn't added. It's in your media library (${folder} folder): remove some files here, then pick it with Add your own.`;
+}
+
 /** Removes long dashes from AI-written words (house style), keeping the meaning with a comma. */
 export function noLongDashes(text: string): string {
   return text
@@ -95,7 +150,7 @@ export function brandMarkFrom(p: { businessName: string; workspaceName: string; 
 
 /** A plain description of the design for screen readers (the post's alt text). */
 export function altTextFor(design: Design): string {
-  const style = STYLES[design.style].name;
+  const style = STYLE_NAMES[design.style];
   const describe = (s: Slide) => {
     const title = s.title.replace(/\s*\n\s*/g, " ").trim();
     const points = s.items.filter((i) => has(i.text)).map((i) => i.text.trim());
