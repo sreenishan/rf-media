@@ -159,9 +159,28 @@ describe("disconnecting an account", () => {
 });
 
 describe("Facebook Page card", () => {
-  it("can connect once the Meta app is configured, now that Page publishing is built", () => {
-    expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true });
+  it("can connect once the Meta app has the Pages configuration (FACEBOOK_CONFIG_ID)", () => {
+    expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true, reason: null });
     expect(integrationStatus("facebook").planned).toBeUndefined();
     expect(integrationStatus("instagram").oauthConfigured).toBe(true);
+  });
+
+  it("shows Not configured, with the reason, when the Meta app is only set up for Instagram", async () => {
+    const { env } = await import("@/lib/env");
+    const { FACEBOOK_CONFIG_ID: configId, FACEBOOK_LOGIN: login } = env;
+    env.FACEBOOK_CONFIG_ID = undefined;
+    try {
+      const status = integrationStatus("facebook");
+      expect(status).toMatchObject({ oauthConfigured: false, publishingVerified: false, reason: expect.stringMatching(/FACEBOOK_CONFIG_ID.*docs\/facebook-setup\.md/) });
+      // Not "Planned": it can be set up in this environment.
+      expect(status.planned).toBeUndefined();
+      expect(integrationStatus("instagram").oauthConfigured).toBe(true);
+      // Apps with the classic Facebook Login product opt in instead.
+      env.FACEBOOK_LOGIN = "classic";
+      expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true, reason: null });
+    } finally {
+      env.FACEBOOK_CONFIG_ID = configId;
+      env.FACEBOOK_LOGIN = login;
+    }
   });
 });

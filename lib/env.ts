@@ -43,9 +43,16 @@ const schema = z.object({
   INSTAGRAM_FALLBACK_ACCOUNT_IDS: z.string().default(""),
   /**
    * Facebook Pages with Facebook Login for Business: the ID of a configuration that issues *user*
-   * access tokens with the Page permissions. Unset = plain Facebook Login with scopes.
+   * access tokens with the Page permissions. Unset = Facebook Pages can't be connected (unless
+   * FACEBOOK_LOGIN=classic).
    */
   FACEBOOK_CONFIG_ID: z.string().regex(/^\d+$/, "FACEBOOK_CONFIG_ID is the configuration's numeric ID").optional(),
+  /**
+   * Which Facebook Login product the Meta app uses for Pages: business (the default when unset: Facebook
+   * Login for Business, which needs FACEBOOK_CONFIG_ID) or classic (the classic Facebook Login product:
+   * the Page permissions are requested by scope, and FACEBOOK_CONFIG_ID isn't used).
+   */
+  FACEBOOK_LOGIN: z.enum(["business", "classic"]).optional(),
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   /** LinkedIn developer products approved for the app: share (self-serve), member_analytics, community. */

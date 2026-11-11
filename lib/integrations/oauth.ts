@@ -24,17 +24,23 @@ type ProviderConfig = {
 function providerFor(platform: PlatformId): ProviderConfig | null {
   const meta = getPlatform(platform);
   switch (meta.oauthProvider) {
-    case "meta":
-      // Facebook Pages. With Facebook Login for Business, a configuration (FACEBOOK_CONFIG_ID, issuing
-      // user access tokens) sets the permissions; plain Facebook Login sends the scopes instead.
+    case "meta": {
+      // Facebook Pages. With Facebook Login for Business (the default), a configuration that issues user
+      // access tokens (FACEBOOK_CONFIG_ID) sets the permissions. Such an app can't complete a sign-in that
+      // only lists scopes, so without the configuration Connect stays off, even though the Meta app ID
+      // and secret are there for Instagram. Apps with the classic Facebook Login product opt in to
+      // sending the scopes instead (FACEBOOK_LOGIN=classic).
+      const classic = env.FACEBOOK_LOGIN === "classic";
+      const configId = classic ? undefined : env.FACEBOOK_CONFIG_ID;
       return {
         authorizeUrl: `https://www.facebook.com/${env.INSTAGRAM_API_VERSION}/dialog/oauth`,
         tokenUrl: `https://graph.facebook.com/${env.INSTAGRAM_API_VERSION}/oauth/access_token`,
-        clientId: env.META_APP_ID,
+        clientId: classic || configId ? env.META_APP_ID : undefined,
         clientSecret: env.META_APP_SECRET,
         scopeSeparator: ",",
-        ...(env.FACEBOOK_CONFIG_ID && { extraAuthParams: { config_id: env.FACEBOOK_CONFIG_ID }, configured: true }),
+        ...(configId && { extraAuthParams: { config_id: configId }, configured: true }),
       };
+    }
     case "instagram":
       // Unified login: Facebook Login for Business with the app's Instagram configuration. The
       // configuration (config_id) sets the permissions, so no scope is sent. Meta app ID and secret.
@@ -104,6 +110,11 @@ export function integrationStatus(platform: PlatformId): IntegrationStatus {
   if (!provider) return { platform, oauthConfigured: false, publishingVerified: false, reason: "Integration planned — requires platform app review." };
   if (CONNECT_NOT_READY[platform]) return { platform, oauthConfigured: false, publishingVerified: false, reason: CONNECT_NOT_READY[platform], planned: true };
   if (!provider.clientId || !provider.clientSecret) {
+    // The Meta app ID and secret alone (set for Instagram) aren't enough for Pages: say what's missing.
+    if (platform === "facebook" && env.META_APP_ID && env.META_APP_SECRET) {
+      const reason = "Facebook Pages need their own Facebook Login for Business configuration (FACEBOOK_CONFIG_ID). See docs/facebook-setup.md.";
+      return { platform, oauthConfigured: false, publishingVerified: false, reason };
+    }
     return { platform, oauthConfigured: false, publishingVerified: false, reason: "OAuth app credentials are not configured in this environment." };
   }
   return { platform, oauthConfigured: true, publishingVerified: verified, reason: null };

@@ -1,17 +1,21 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import type { MediaAsset } from "@prisma/client";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
 import { encryptSecret } from "@/lib/crypto";
 import { parseJson, toJson } from "@/lib/json";
-import { putObject } from "@/lib/media";
+import { putObject, putObjectAt, variantPath } from "@/lib/media";
+import { mapLimit } from "@/lib/concurrency";
 import { runDueJobs } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
 import { validateForPlatform } from "@/lib/ai/review";
 import { publishRouteFor } from "@/lib/integrations/adapters";
 import { buildAuthorizeUrl, exchangeCode, fetchProfile, integrationStatus } from "@/lib/integrations/oauth";
 import { accountCapabilities } from "@/lib/account-capabilities";
-import { facebookMediaIssues, fbPostType, parseFbPublishState, parsePages, parseRecent, safePostUrl } from "@/lib/integrations/facebook-parse";
+import { FB_TIME_LIMITS, FacebookError, publishToFacebook, type FbTimeLimits } from "@/lib/integrations/facebook";
+import { facebookMediaIssues, fbPostType, parseFbPublishState, parsePages, parseRecent, safePostUrl, type FbPublishState } from "@/lib/integrations/facebook-parse";
 import { GET as mediaLink } from "@/app/api/media-link/route";
 import { FakeFacebook, graphError } from "./helpers/fake-facebook";
 
@@ -23,6 +27,22 @@ import { FakeFacebook, graphError } from "./helpers/fake-facebook";
 const ALL_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "publish_video"];
 const photo = (mimeType = "image/jpeg") => ({ mimeType });
 const video = () => ({ mimeType: "video/mp4" });
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs `fn` with some settings changed, as if the deployment had them, then puts them back. */
+function withEnv(patch: Record<string, string | undefined>, fn: () => void) {
+  const e = env as Record<string, unknown>;
+  const before = Object.keys(patch).map((k) => ({ k, had: k in e, value: e[k] }));
+  Object.assign(e, patch);
+  try {
+    fn();
+  } finally {
+    for (const { k, had, value } of before) {
+      if (had) e[k] = value;
+      else delete e[k];
+    }
+  }
+}
 
 describe("Facebook publishing rules", () => {
   it("makes no media a text post, one photo a photo post, several photos one post, and one video a video post", () => {
@@ -61,12 +81,80 @@ describe("Facebook publishing rules", () => {
     expect(parseRecent({ data: [{ id: "1_2", message: "Hi", created_time: "2026-11-11T10:00:00+0000" }] }, "message")[0]).toMatchObject({ id: "1_2", text: "Hi", createdAt: Date.parse("2026-11-11T10:00:00Z") });
   });
 
-  it("lets Pages connect now that publishing is built", () => {
-    expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true, publishingVerified: true });
+  it("connects Pages through their Facebook Login for Business configuration, not a list of scopes", () => {
+    expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true, publishingVerified: true, reason: null });
     expect(integrationStatus("facebook").planned).toBeUndefined();
     const url = new URL(buildAuthorizeUrl("facebook", "state-1"));
     expect(url.origin + url.pathname).toBe("https://www.facebook.com/v27.0/dialog/oauth");
-    expect(url.searchParams.get("scope")).toBe("pages_show_list,pages_read_engagement,pages_manage_posts,publish_video");
+    expect(url.searchParams.get("client_id")).toBe("meta-test-app");
+    expect(url.searchParams.get("config_id")).toBe("555000111");
+    expect(url.searchParams.has("scope")).toBe(false);
+    expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:3000/api/oauth/facebook/callback");
+  });
+
+  it("keeps Connect off, and says what's missing, when the Meta app is only set up for Instagram", () => {
+    const page = { platform: "facebook", isDemo: false, connectionStatus: "connected", grantedScopes: toJson(ALL_SCOPES), accountType: "page" };
+    withEnv({ FACEBOOK_CONFIG_ID: undefined }, () => {
+      expect(integrationStatus("facebook")).toEqual({
+        platform: "facebook",
+        oauthConfigured: false,
+        publishingVerified: false,
+        reason: "Facebook Pages need their own Facebook Login for Business configuration (FACEBOOK_CONFIG_ID). See docs/facebook-setup.md.",
+      });
+      expect(() => buildAuthorizeUrl("facebook", "state-1")).toThrow(/not configured/);
+      expect(integrationStatus("instagram").oauthConfigured).toBe(true);
+      // A Page connected earlier gets reminders rather than publishing through a login that isn't set up.
+      expect(publishRouteFor(page, "post", []).mode).toBe("reminder");
+    });
+    // Without the Meta app at all, the usual message.
+    withEnv({ META_APP_ID: undefined }, () => {
+      expect(integrationStatus("facebook").reason).toBe("OAuth app credentials are not configured in this environment.");
+    });
+  });
+
+  it("sends the Page permissions as scopes only when the app uses classic Facebook Login", () => {
+    withEnv({ FACEBOOK_CONFIG_ID: undefined, FACEBOOK_LOGIN: "classic" }, () => {
+      expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true, publishingVerified: true, reason: null });
+      const url = new URL(buildAuthorizeUrl("facebook", "state-1"));
+      expect(url.searchParams.get("scope")).toBe("pages_show_list,pages_read_engagement,pages_manage_posts,publish_video");
+      expect(url.searchParams.has("config_id")).toBe(false);
+    });
+  });
+
+  it("keeps a whole publish well inside the scheduler's 60-second run", () => {
+    const { publishMs, readMs, postMs, photoMs, videoMs } = FB_TIME_LIMITS;
+    expect(publishMs).toBeLessThanOrEqual(45_000);
+    expect(photoMs).toBeLessThanOrEqual(20_000);
+    expect(videoMs).toBeLessThanOrEqual(40_000);
+    expect(Math.max(readMs, postMs, photoMs, videoMs)).toBeLessThan(publishMs);
+  });
+
+  it("does a few things at a time, keeping results in order, and starts nothing new after a failure", async () => {
+    let running = 0;
+    let most = 0;
+    const out = await mapLimit([40, 5, 30, 1, 10, 20], 4, async (ms, i) => {
+      running++;
+      most = Math.max(most, running);
+      await sleep(ms);
+      running--;
+      return i * 10;
+    });
+    expect(out).toEqual([0, 10, 20, 30, 40, 50]);
+    expect(most).toBe(4);
+
+    const started: number[] = [];
+    let slowDone = false;
+    const failing = mapLimit([0, 1, 2, 3, 4], 2, async (n) => {
+      started.push(n);
+      if (n === 0) throw new Error("refused");
+      await sleep(20);
+      slowDone = true;
+    });
+    await expect(failing).rejects.toThrow("refused");
+    // The call already running was waited for; the rest never started.
+    expect(slowDone).toBe(true);
+    expect(started).toEqual([0, 1]);
+    expect(await mapLimit([], 4, async () => 1)).toEqual([]);
   });
 
   it("describes what a connected Page can do", () => {
@@ -200,6 +288,13 @@ async function runFor(contentId: string) {
 
 const caption = (i = posts) => `Fresh sourdough, batch ${i}\n\n#sourdough`;
 
+/** The stored files a post with several photos attached, in the post's order. */
+const attachedPaths = (feed: Record<string, string>, count: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const fbid = (JSON.parse(feed[`attached_media[${i}]`]!) as { media_fbid: string }).media_fbid;
+    return new URL(fake.unpublishedPhotos.get(fbid)!.url!).searchParams.get("p");
+  });
+
 describe("publishing to a Facebook Page", () => {
   it("publishes a text post with the Page's own token and records the post's ID and link", async () => {
     const page = await fbPage();
@@ -210,7 +305,8 @@ describe("publishing to a Facebook Page", () => {
     expect(fake.tokensFor("/feed")).toEqual([fake.pageToken]);
     expect(after).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id, publishedUrl: `https://www.facebook.com/${fake.pageId}/posts/${fake.posts[0]!.id.split("_")[1]}` });
     expect(after.publishAttempts.map((a) => a.status)).toEqual(["succeeded"]);
-    expect(parseJson<Record<string, unknown>>(after.platformPayload, {}).facebook).toBeUndefined();
+    // The attempt stays saved: a retry needs it until the post's ID is stored, and nothing reads it after.
+    expect(parseJson<Record<string, unknown>>(after.platformPayload, {}).facebook).toMatchObject({ contentId: after.id, type: "text" });
   });
 
   it("publishes a photo with its caption and alt text, from a link that serves the file", async () => {
@@ -235,14 +331,29 @@ describe("publishing to a Facebook Page", () => {
     const uploads = fake.postsTo("/photos");
     expect(uploads).toHaveLength(3);
     expect(uploads.every((u) => u.published === "false" && !u.caption)).toBe(true);
-    expect(uploads.map((u) => new URL(u.url!).searchParams.get("p"))).toEqual(assets.map((a) => a.storagePath));
-    expect(uploads.map((u) => u.alt_text_custom)).toEqual(["Three loaves", undefined, undefined]);
+    // The alt text goes with the first photo.
+    expect(uploads.filter((u) => u.alt_text_custom).map((u) => [new URL(u.url!).searchParams.get("p"), u.alt_text_custom])).toEqual([[assets[0]!.storagePath, "Three loaves"]]);
 
     const [feed] = fake.postsTo("/feed");
     expect(feed!.message).toBe(caption());
-    expect([0, 1, 2].map((i) => JSON.parse(feed![`attached_media[${i}]`]!).media_fbid)).toEqual([...fake.unpublishedPhotos.keys()]);
+    expect(attachedPaths(feed!, 3)).toEqual(assets.map((a) => a.storagePath));
     expect(fake.posts).toHaveLength(1);
     expect(after.status).toBe("published");
+  });
+
+  it("uploads several photos 4 at a time, and attaches them in the order chosen whatever order they finish in", async () => {
+    const page = await fbPage();
+    const assets: MediaAsset[] = [];
+    for (let i = 0; i < 6; i++) assets.push(await upload("jpeg"));
+    // The first photos take longest, so the uploads finish out of order.
+    fake.slowNext("photos", 120, 100, 80, 60, 40, 20);
+    const after = await runFor((await scheduledPost(page.id, assets)).id);
+
+    expect(after.status).toBe("published");
+    expect(fake.maxInFlight.photos).toBe(4);
+    const finished = [...fake.unpublishedPhotos.values()].map((p) => new URL(p.url!).searchParams.get("p"));
+    expect(finished).not.toEqual(assets.map((a) => a.storagePath));
+    expect(attachedPaths(fake.postsTo("/feed")[0]!, 6)).toEqual(assets.map((a) => a.storagePath));
   });
 
   it("converts a WebP photo to a JPEG first, since Facebook doesn't take WebP", async () => {
@@ -255,6 +366,21 @@ describe("publishing to a Facebook Page", () => {
     const file = await mediaLink(new Request(link));
     expect(file.headers.get("content-type")).toBe("image/jpeg");
     expect((await sharp(Buffer.from(await file.arrayBuffer())).metadata()).format).toBe("jpeg");
+  });
+
+  it("uses the JPEG copy an earlier attempt made instead of converting the photo again", async () => {
+    const page = await fbPage();
+    const asset = await upload("webp");
+    // A copy left by an earlier attempt, made recognisable here (64×48, not the photo's 1200×900).
+    const earlier = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#204060" } }).jpeg().toBuffer();
+    await putObjectAt(variantPath(asset.storagePath, "fb", "jpg"), earlier, "image/jpeg");
+    const after = await runFor((await scheduledPost(page.id, [asset])).id);
+
+    expect(after.status).toBe("published");
+    const link = new URL(fake.postsTo("/photos")[0]!.url!);
+    expect(link.searchParams.get("p")).toBe(variantPath(asset.storagePath, "fb", "jpg"));
+    const sent = Buffer.from(await (await mediaLink(new Request(link))).arrayBuffer());
+    expect(sent.equals(earlier)).toBe(true);
   });
 
   it("publishes a video from a link, with the caption as its description", async () => {
@@ -300,7 +426,52 @@ describe("publishing to a Facebook Page", () => {
     expect(fake.postsTo("/feed")).toHaveLength(1);
     expect(second).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
     expect(second.publishAttempts.map((a) => a.status)).toEqual(["failed", "succeeded"]);
-    expect(parseJson<Record<string, unknown>>(second.platformPayload, {}).facebook).toBeUndefined();
+    expect(parseJson<Record<string, unknown>>(second.platformPayload, {}).facebook).toMatchObject({ contentId: item.id });
+  });
+
+  it("never posts twice when the run stops after Facebook posted, before the result was saved", async () => {
+    const page = await fbPage();
+    const item = await scheduledPost(page.id, []);
+    // Facebook confirms the post, then the job runner's database write that records it fails (as when
+    // the database drops the connection, or the run is stopped at its time limit).
+    const count = db.publishAttempt.count.bind(db.publishAttempt);
+    let failed = false;
+    const write = vi.spyOn(db.publishAttempt, "count").mockImplementation(((args?: { where?: { contentItemId?: string } }) => {
+      if (failed || args?.where?.contentItemId !== item.id) return count(args as never);
+      failed = true;
+      return Promise.reject(new Error("Can't reach database server"));
+    }) as never);
+    const first = await runFor(item.id).finally(() => write.mockRestore());
+    expect(failed).toBe(true);
+    expect(fake.posts).toHaveLength(1);
+    expect(first).toMatchObject({ status: "publishing", platformPostId: null });
+    expect(first.lastError).toMatch(/Retrying automatically/);
+    expect(parseJson<{ facebook?: { startedAt?: string } }>(first.platformPayload, {}).facebook?.startedAt).toBeTruthy();
+
+    // The retry finds the post that went live instead of posting it again.
+    const second = await runFor(item.id);
+    expect(fake.posts).toHaveLength(1);
+    expect(fake.postsTo("/feed")).toHaveLength(1);
+    expect(second).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
+  });
+
+  it("waits a few minutes after an unconfirmed video upload, then finds the video instead of posting it again", async () => {
+    const page = await fbPage();
+    const item = await scheduledPost(page.id, [await upload("mp4")], { format: "video" });
+    fake.dropNextReply = true;
+    const before = Date.now();
+    const first = await runFor(item.id);
+    expect(fake.posts).toHaveLength(1);
+    expect(first.status).toBe("publishing");
+    expect(first.lastError).toMatch(/didn't confirm the video upload.*Retrying automatically in about 5 minutes/);
+    // Not the usual 1 minute: Facebook may still be processing the video, and the check must see it.
+    const job = await db.job.findFirstOrThrow({ where: { idempotencyKey: { startsWith: `publish:${item.id}:` } } });
+    expect(job.status).toBe("queued");
+    expect(job.runAt.getTime() - before).toBeGreaterThanOrEqual(5 * 60_000);
+
+    const second = await runFor(item.id);
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+    expect(second).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id });
   });
 
   it("retries after Facebook is briefly unavailable, posting once", async () => {
@@ -350,5 +521,76 @@ describe("publishing to a Facebook Page", () => {
       data: { workspaceId, createdById: user.id, socialAccountId: page.id, title: "mixed", caption: "Mixed", hashtags: toJson([]), format: "post", mediaAssetIds: toJson([(await upload("jpeg")).id, (await upload("mp4")).id]), status: "approved", approvedAt: new Date() },
     });
     await expect(scheduleAt(actor(), item.id, new Date(Date.now() + 3600_000))).rejects.toThrow(/video and other files/);
+  });
+});
+
+// ------------------------------------------------------------------ time limits
+
+describe("Facebook publishing within its time limits", () => {
+  /** Limits in the same proportions as the real ones (FB_TIME_LIMITS), short enough for tests. */
+  const quick = (over: Partial<FbTimeLimits> = {}): FbTimeLimits => ({ publishMs: 1500, readMs: 300, postMs: 600, photoMs: 600, videoMs: 1200, ...over });
+
+  /** Calls the adapter the way the job runner does, keeping the saved attempt between calls. */
+  function publisher(media: MediaAsset[], format = "post") {
+    const saved: { state: FbPublishState | null } = { state: null };
+    const run = (limits: FbTimeLimits) =>
+      publishToFacebook(
+        {
+          account: { id: "direct-account", platformAccountId: fake.pageId },
+          token: fake.userToken,
+          contentId: "direct-content",
+          format,
+          text: "Fresh sourdough, straight from the oven",
+          media: media.map((m) => ({ id: m.id, storagePath: m.storagePath, mimeType: m.mimeType, sizeBytes: m.sizeBytes, fileName: m.fileName })),
+          state: saved.state,
+          saveState: async (state) => {
+            saved.state = state;
+          },
+        },
+        limits,
+      );
+    return { saved, run };
+  }
+  const failure = (p: Promise<unknown>) => p.then(() => expect.unreachable("published"), (err: unknown) => err as FacebookError);
+
+  it("gives up on a call Facebook doesn't answer in time, keeping the attempt for the retry", async () => {
+    const pub = publisher([await upload("jpeg")]);
+    fake.slowNext("photos", Infinity);
+    const err = await failure(pub.run(quick({ photoMs: 200 })));
+    expect(err).toBeInstanceOf(FacebookError);
+    expect(err.message).toBe("Facebook didn't reply in time.");
+    expect(err.retryable).toBe(true);
+    expect(pub.saved.state).toMatchObject({ contentId: "direct-content", type: "photo" });
+    expect(fake.postsTo("/photos")).toHaveLength(1);
+  });
+
+  it("stops before posting when the whole publish runs out of time, although each call was quick enough", async () => {
+    const assets: MediaAsset[] = [];
+    for (let i = 0; i < 12; i++) assets.push(await upload("jpeg"));
+    const pub = publisher(assets);
+    // Each upload takes 150 ms, well under its 300 ms limit, but three rounds of four need 450 ms.
+    fake.slowNext("photos", ...Array<number>(12).fill(150));
+    const err = await failure(pub.run(quick({ publishMs: 400, readMs: 200, postMs: 300, photoMs: 300 })));
+    expect(err).toBeInstanceOf(FacebookError);
+    expect(err.retryable).toBe(true);
+    expect(fake.postsTo("/feed")).toEqual([]);
+    expect(fake.posts).toEqual([]);
+    expect(pub.saved.state).toMatchObject({ type: "album" });
+  });
+
+  it("waits a few minutes after a video upload times out, and the retry finds the video Facebook posted anyway", async () => {
+    const pub = publisher([await upload("mp4")], "video");
+    // Facebook takes the video after 300 ms; RF Media stops waiting after 100 ms.
+    fake.slowNext("videos", 300);
+    const err = await failure(pub.run(quick({ videoMs: 100 })));
+    expect(err.message).toMatch(/didn't confirm the video upload/);
+    expect(err).toMatchObject({ kind: "server", retryAfterMs: 5 * 60_000, noReply: true });
+    expect(err.retryable).toBe(true);
+    expect(pub.saved.state).toMatchObject({ type: "video" });
+
+    await vi.waitFor(() => expect(fake.posts).toHaveLength(1));
+    const result = await pub.run(quick());
+    expect(result).toMatchObject({ postId: fake.posts[0]!.id, recovered: true });
+    expect(fake.postsTo("/videos")).toHaveLength(1);
   });
 });

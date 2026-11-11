@@ -2,7 +2,8 @@ import "server-only";
 import type { SocialAccount } from "@prisma/client";
 import { env } from "@/lib/env";
 import { sha256 } from "@/lib/crypto";
-import { getObject, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
+import { mapLimit } from "@/lib/concurrency";
+import { getObject, objectSize, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { classifyGraphError, parseCodeExchange, parseTokenInfo, regainAccessMs, type IgErrorKind } from "@/lib/integrations/instagram-parse";
 import {
   FB_LIMITS, fbPostType, parsePages, parsePageToken, parseRecent, safePostUrl, sameText,
@@ -28,6 +29,8 @@ export class FacebookError extends Error {
     public status: number,
     public code: number | null = null,
     public retryAfterMs: number | null = null,
+    /** The request went out but no reply came back (a timeout or a dropped connection), so Facebook may have acted on it. */
+    public noReply = false,
   ) {
     super(message);
   }
@@ -62,8 +65,9 @@ async function fbRequest<T>(
   let res: Response;
   try {
     res = await fetch(url, { method, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000) });
-  } catch {
-    throw new FacebookError("Couldn't reach Facebook. We'll retry.", "server", 0);
+  } catch (err) {
+    const timedOut = (err as { name?: string } | null)?.name === "TimeoutError";
+    throw new FacebookError(timedOut ? "Facebook didn't reply in time." : "Couldn't reach Facebook. We'll retry.", "server", 0, null, null, true);
   }
   const text = await res.text();
   let json: unknown = null;
@@ -118,8 +122,8 @@ export async function fetchFacebookPages(token: string) {
 }
 
 /** The Page's own token, which every Page call needs. Fails when the person no longer manages the Page. */
-async function pageToken(userToken: string, pageId: string): Promise<string> {
-  const t = parsePageToken(await fbRequest<unknown>(userToken, `/${pageId}`, { fields: "access_token" }));
+async function pageToken(userToken: string, pageId: string, timeoutMs: number): Promise<string> {
+  const t = parsePageToken(await fbRequest<unknown>(userToken, `/${pageId}`, { fields: "access_token" }, { timeoutMs }));
   if (!t) {
     throw new FacebookError(
       "Facebook didn't give access to this Page. Check you still manage it and that it was selected when connecting, then reconnect.",
@@ -149,16 +153,84 @@ export type FbPublishInput = {
 
 export type FbPublishResult = { postId: string; url: string | null; recovered: boolean };
 
+/**
+ * Time limits for one publish, in milliseconds. The scheduler's job run is stopped after 60 seconds
+ * (app/api/jobs/run), so a publish gets `publishMs` in all, and each Facebook call gets at most its
+ * own limit within what's left. A slow step then ends as an ordinary error that's retried later, with
+ * the saved attempt kept, instead of the run being stopped halfway through.
+ */
+export type FbTimeLimits = {
+  publishMs: number;
+  /** Reading: the Page's token, its latest posts, a post's link. */
+  readMs: number;
+  /** A text post, or the post that several photos are attached to. */
+  postMs: number;
+  /** Each photo: Facebook downloads it while the call waits. */
+  photoMs: number;
+  /** A video: Facebook downloads all of it while the call waits. */
+  videoMs: number;
+};
+
+/** The limits every scheduled publish uses (tests pass shorter ones). */
+export const FB_TIME_LIMITS: Readonly<FbTimeLimits> = Object.freeze({ publishMs: 45_000, readMs: 10_000, postMs: 20_000, photoMs: 20_000, videoMs: 40_000 });
+
+/** Photos uploaded at the same time for a post with several photos. */
+const PHOTO_UPLOADS_AT_ONCE = 4;
+
+/**
+ * A video upload Facebook didn't confirm may still be posted once Facebook has processed it, which
+ * takes a few minutes. The retry waits this long, so its check for an earlier post can find it.
+ */
+const VIDEO_RECHECK_MS = 5 * 60_000;
+
 /** Facebook downloads photos straight away and videos within minutes; links last longer to be safe. */
 const LINK_TTL_SECONDS = 2 * 3600;
+
+const outOfTime = () => new FacebookError("Facebook was slow to respond, so RF Media stopped this attempt.", "server", 0);
+
+/** The time left for one publish, shared out between its steps. */
+function publishClock(totalMs: number) {
+  const end = Date.now() + totalMs;
+  const left = () => end - Date.now();
+  return {
+    /**
+     * How long the next call may take: its own limit, or what's left if that's less. A call that would
+     * get under a quarter of its limit isn't started, since it would most likely time out.
+     */
+    timeoutFor(limitMs: number) {
+      const ms = Math.min(limitMs, left());
+      if (ms < limitMs / 4) throw outOfTime();
+      return ms;
+    },
+    /** Waits for a step that can't be stopped midway (reading and converting a photo), until the time is up. */
+    async within<T>(step: Promise<T>): Promise<T> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(outOfTime()), Math.max(0, left()));
+      });
+      try {
+        return await Promise.race([step, late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+type PublishClock = ReturnType<typeof publishClock>;
 
 function fingerprint(input: FbPublishInput) {
   return sha256(JSON.stringify([input.account.id, input.format, input.text, input.altText ?? "", input.media.map((m) => [m.id, m.storagePath, m.sizeBytes])])).slice(0, 32);
 }
 
-/** A photo Facebook accepts: JPEG, PNG, GIF, BMP or TIFF, at most 10 MB. Others become a JPEG kept next to the original. */
+/**
+ * A photo Facebook accepts: JPEG, PNG, GIF, BMP or TIFF, at most 10 MB. Others become a JPEG kept next
+ * to the original. The original never changes, so a copy made by an earlier attempt is used again.
+ */
 async function facebookPhotoPath(m: FbPublishMedia): Promise<string> {
   if (FB_LIMITS.imageTypes.includes(m.mimeType) && m.sizeBytes <= FB_LIMITS.imageBytes) return m.storagePath;
+  const copy = variantPath(m.storagePath, "fb", "jpg");
+  const made = await objectSize(copy).catch(() => null);
+  if (made && made <= FB_LIMITS.imageBytes) return copy;
   const fail = () => new FacebookError(`Couldn't convert “${m.fileName}” to a JPEG for Facebook. Upload it as a JPEG or PNG under 10 MB instead.`, "client", 0);
   let sharp: (typeof import("sharp"))["default"];
   try {
@@ -182,38 +254,59 @@ async function facebookPhotoPath(m: FbPublishMedia): Promise<string> {
     throw fail();
   }
   if (!out || out.length > FB_LIMITS.imageBytes) throw fail();
-  return putObjectAt(variantPath(m.storagePath, "fb", "jpg"), out, "image/jpeg");
+  return putObjectAt(copy, out, "image/jpeg");
 }
 
-const photoUrl = async (m: FbPublishMedia) => temporaryPublicUrl(await facebookPhotoPath(m), LINK_TTL_SECONDS);
 const altText = (input: FbPublishInput): Record<string, string> => (input.altText?.trim() ? { alt_text_custom: input.altText.trim().slice(0, 1000) } : {});
 
 /** Creates the post on the Page. Returns the Page post ID (or the video ID for a video). */
-async function createPost(input: FbPublishInput, page: string, type: FbPostType): Promise<string> {
+async function createPost(input: FbPublishInput, page: string, type: FbPostType, clock: PublishClock, limits: FbTimeLimits): Promise<string> {
   const pageId = input.account.platformAccountId;
-  const post = (path: string, params: Record<string, string>, timeoutMs = 45_000) => fbRequest<{ id?: string; post_id?: string }>(page, `/${pageId}${path}`, params, { method: "POST", timeoutMs });
+  // Each call's time is worked out when it starts, from what's left of the publish.
+  const post = async (path: string, params: Record<string, string>, limitMs: number) =>
+    fbRequest<{ id?: string; post_id?: string }>(page, `/${pageId}${path}`, params, { method: "POST", timeoutMs: clock.timeoutFor(limitMs) });
+  const photoUrl = (m: FbPublishMedia) => clock.within(facebookPhotoPath(m).then((path) => temporaryPublicUrl(path, LINK_TTL_SECONDS)));
 
   if (type === "text") {
-    const res = await post("/feed", { message: input.text });
+    const res = await post("/feed", { message: input.text }, limits.postMs);
     if (res.id) return res.id;
   } else if (type === "photo") {
-    const res = await post("/photos", { url: await photoUrl(input.media[0]!), caption: input.text, ...altText(input) });
+    const res = await post("/photos", { url: await photoUrl(input.media[0]!), caption: input.text, ...altText(input) }, limits.photoMs);
     // post_id is the Page post; id is the photo itself.
     if (res.post_id ?? res.id) return (res.post_id ?? res.id)!;
   } else if (type === "album") {
-    // Photos are uploaded without being posted, then attached to one post, in the order chosen.
-    const ids: string[] = [];
-    for (const [i, m] of input.media.entries()) {
-      const res = await post("/photos", { url: await photoUrl(m), published: "false", ...(i === 0 ? altText(input) : {}) });
+    // Photos are uploaded without being posted, a few at a time, then attached to one post in the
+    // order chosen (whatever order the uploads finish in).
+    const ids = await mapLimit(input.media, PHOTO_UPLOADS_AT_ONCE, async (m, i) => {
+      const res = await post("/photos", { url: await photoUrl(m), published: "false", ...(i === 0 ? altText(input) : {}) }, limits.photoMs);
       if (!res.id) throw new FacebookError("Facebook didn't return a photo ID.", "server", 502);
-      ids.push(res.id);
-    }
+      return res.id;
+    });
     const attached = Object.fromEntries(ids.map((id, i) => [`attached_media[${i}]`, JSON.stringify({ media_fbid: id })]));
-    const res = await post("/feed", { message: input.text, ...attached });
+    const res = await post("/feed", { message: input.text, ...attached }, limits.postMs);
     if (res.id) return res.id;
   } else {
-    // Facebook downloads the video from the link and processes it; the post appears once that's done.
-    const res = await post("/videos", { file_url: await temporaryPublicUrl(input.media[0]!.storagePath, LINK_TTL_SECONDS), description: input.text }, 90_000);
+    // Facebook downloads the video from the link while the call waits, then processes it; the post
+    // appears once that's done.
+    const fileUrl = await clock.within(temporaryPublicUrl(input.media[0]!.storagePath, LINK_TTL_SECONDS));
+    let res: { id?: string };
+    try {
+      res = await post("/videos", { file_url: fileUrl, description: input.text }, limits.videoMs);
+    } catch (err) {
+      // Facebook may still have the video and post it within minutes. The retry waits long enough for
+      // its check for an earlier post (findEarlierPost) to find it, rather than posting it again.
+      if (err instanceof FacebookError && err.noReply) {
+        throw new FacebookError(
+          "Facebook didn't confirm the video upload. It may still appear on the Page, so RF Media will check for it before posting again.",
+          "server",
+          0,
+          null,
+          VIDEO_RECHECK_MS,
+          true,
+        );
+      }
+      throw err;
+    }
     if (res.id) return res.id;
   }
   throw new FacebookError("Facebook didn't confirm the post ID. RF Media will check before trying again.", "server", 502);
@@ -223,55 +316,58 @@ async function createPost(input: FbPublishInput, page: string, type: FbPostType)
  * An earlier attempt may have posted although its reply never arrived (a timeout, or a crash). Looks
  * for it among the Page's latest posts (or videos) by its text, before posting again.
  */
-async function findEarlierPost(input: FbPublishInput, page: string, state: FbPublishState): Promise<FbPublishResult | null> {
+async function findEarlierPost(input: FbPublishInput, page: string, state: FbPublishState, clock: PublishClock, limits: FbTimeLimits): Promise<FbPublishResult | null> {
   const pageId = input.account.platformAccountId;
   const since = Date.parse(state.startedAt) - 5 * 60_000;
-  const lists = [
-    fbRequest<unknown>(page, `/${pageId}/published_posts`, { fields: "id,message,permalink_url,created_time", limit: 10 }).then((j) => parseRecent(j, "message")),
-  ];
-  if (state.type === "video") lists.push(fbRequest<unknown>(page, `/${pageId}/videos`, { fields: "id,description,permalink_url,created_time", limit: 10 }).then((j) => parseRecent(j, "description")));
+  const latest = async (edge: string, textField: "message" | "description") =>
+    parseRecent(await fbRequest<unknown>(page, `/${pageId}/${edge}`, { fields: `id,${textField},permalink_url,created_time`, limit: 10 }, { timeoutMs: clock.timeoutFor(limits.readMs) }), textField);
+  const lists = [latest("published_posts", "message")];
+  if (state.type === "video") lists.push(latest("videos", "description"));
   const recent = (await Promise.all(lists)).flat().filter((p) => p.createdAt >= since);
   const match = recent.find((p) => sameText(p.text, input.text));
   return match ? { postId: match.id, url: match.url ?? `https://www.facebook.com/${match.id}`, recovered: true } : null;
 }
 
-/** The post's public link, or Facebook's generic link to it when the permalink can't be read. */
-async function permalink(page: string, postId: string): Promise<string> {
-  const url = await fbRequest<{ permalink_url?: string }>(page, `/${postId}`, { fields: "permalink_url" })
-    .then((r) => safePostUrl(r.permalink_url))
-    .catch(() => null);
-  return url ?? `https://www.facebook.com/${postId}`;
+/** The post's public link, or Facebook's generic link to it when the permalink can't be read (in time). */
+async function permalink(page: string, postId: string, timeoutMs: () => number): Promise<string> {
+  try {
+    const r = await fbRequest<{ permalink_url?: string }>(page, `/${postId}`, { fields: "permalink_url" }, { timeoutMs: timeoutMs() });
+    return safePostUrl(r.permalink_url) ?? `https://www.facebook.com/${postId}`;
+  } catch {
+    return `https://www.facebook.com/${postId}`;
+  }
 }
 
 /**
  * Publishes one post to a Facebook Page: text, one photo, several photos in one post, or one video.
  * Safe to call again after a failure: a post that went live without a reply is found, not posted twice.
+ * Ends within limits.publishMs, so a slow Facebook can't keep the job run going until it's stopped.
  */
-export async function publishToFacebook(input: FbPublishInput): Promise<FbPublishResult> {
+export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLimits = FB_TIME_LIMITS): Promise<FbPublishResult> {
+  const clock = publishClock(limits.publishMs);
   const plan = fbPostType(input.format, input.media);
   if ("error" in plan) throw new FacebookError(plan.error, "client", 400);
-  const page = await pageToken(input.token, input.account.platformAccountId);
+  const page = await pageToken(input.token, input.account.platformAccountId, clock.timeoutFor(limits.readMs));
   const print = fingerprint(input);
 
   // 1. An earlier attempt of this same post began: check whether it went live after all.
   if (input.state && input.state.fingerprint === print) {
-    const earlier = await findEarlierPost(input, page, input.state);
-    if (earlier) {
-      await input.saveState(null);
-      return earlier;
-    }
+    const earlier = await findEarlierPost(input, page, input.state, clock, limits);
+    if (earlier) return earlier;
   }
 
   // 2. Record the attempt before posting, so a lost reply can be recognised next time.
   await input.saveState({ contentId: input.contentId, fingerprint: print, startedAt: new Date().toISOString(), type: plan.type });
   let postId: string;
   try {
-    postId = await createPost(input, page, plan.type);
+    postId = await createPost(input, page, plan.type, clock, limits);
   } catch (err) {
     // Facebook refused the post: nothing went live, so the next attempt needn't look for it.
     if (err instanceof FacebookError && err.status >= 400 && err.status < 500) await input.saveState(null);
     throw err;
   }
-  await input.saveState(null);
-  return { postId, url: await permalink(page, postId), recovered: false };
+  // The saved attempt is kept, here and when an earlier post was found: until the job runner has stored
+  // the post's ID, it's what lets a retry find this post instead of posting it again (if the run is
+  // stopped, or the database write fails). After that, nothing reads it.
+  return { postId, url: await permalink(page, postId, () => clock.timeoutFor(limits.readMs)), recovered: false };
 }

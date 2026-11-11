@@ -2,9 +2,9 @@ import { vi } from "vitest";
 
 /**
  * A small stand-in for Facebook Login and the Pages API on graph.facebook.com, installed as the global
- * fetch. It records every call and lets a test queue failures. It insists on the Page's own token for
- * Page calls (the person's token only works for /me and for asking for the Page token), checks
- * multi-photo posts attach photos uploaded unpublished, and can post but lose the reply.
+ * fetch. It records every call and lets a test queue failures and slow replies. It insists on the
+ * Page's own token for Page calls (the person's token only works for /me and for asking for the Page
+ * token), checks multi-photo posts attach photos uploaded unpublished, and can post but lose the reply.
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
 type Endpoint = "code" | "exchange" | "debug" | "accounts" | "page_token" | "feed" | "photos" | "videos" | "published_posts";
@@ -31,7 +31,11 @@ export class FakeFacebook {
   unpublishedPhotos = new Map<string, Record<string, string>>();
   /** Post the next post but lose the reply, as when the connection times out. */
   dropNextReply = false;
+  /** Calls RF Media is waiting on right now, and the most there were at once, per endpoint. */
+  inFlight: Partial<Record<Endpoint, number>> = {};
+  maxInFlight: Partial<Record<Endpoint, number>> = {};
   private failures: Partial<Record<Endpoint, FakeReply[]>> = {};
+  private delays: Partial<Record<Endpoint, number[]>> = {};
   private seq = 0;
 
   get pageToken() {
@@ -40,6 +44,15 @@ export class FakeFacebook {
 
   failNext(endpoint: Endpoint, ...replies: FakeReply[]) {
     (this.failures[endpoint] ??= []).push(...replies);
+  }
+
+  /**
+   * Answer the next calls to an endpoint only after these delays (ms), one per call in the order they
+   * arrive; Infinity never answers. Like Facebook, a request is still carried out when the caller stops
+   * waiting for it (a timeout), so a post can go live although RF Media never heard back.
+   */
+  slowNext(endpoint: Endpoint, ...delaysMs: number[]) {
+    (this.delays[endpoint] ??= []).push(...delaysMs);
   }
 
   install() {
@@ -81,10 +94,45 @@ export class FakeFacebook {
     }
   }
 
-  private async handle(url: URL, init?: RequestInit): Promise<Response> {
+  /** The endpoint a call is for, where a test can slow it down. */
+  private endpointOf(method: string, path: string, q: URLSearchParams): Endpoint | null {
+    if (method === "POST") return (path.match(/^\/\w+\/(feed|photos|videos)$/)?.[1] as Endpoint | undefined) ?? null;
+    if (path === `/${this.pageId}` && q.get("fields") === "access_token") return "page_token";
+    if (path === `/${this.pageId}/published_posts`) return "published_posts";
+    return null;
+  }
+
+  private count(endpoint: Endpoint, by: number) {
+    const now = (this.inFlight[endpoint] ?? 0) + by;
+    this.inFlight[endpoint] = now;
+    this.maxInFlight[endpoint] = Math.max(this.maxInFlight[endpoint] ?? 0, now);
+  }
+
+  private handle(url: URL, init?: RequestInit): Promise<Response> {
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : null;
     this.calls.push({ method, url, body });
+    const endpoint = this.endpointOf(method, url.pathname.replace(/^\/v\d+\.\d+/, ""), url.searchParams);
+    const delay = (endpoint && this.delays[endpoint]?.shift()) || 0;
+    // Facebook's side: carried out after the delay whether or not the caller is still waiting.
+    const work = (async () => {
+      if (delay === Infinity) await new Promise(() => {});
+      else if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      return this.respond(method, url, body);
+    })();
+    // The caller's side: the reply, unless its time limit (abort signal) ends the wait first.
+    const signal = init?.signal;
+    const reply = new Promise<Response>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason);
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      work.then(resolve, reject);
+    });
+    if (!endpoint) return reply;
+    this.count(endpoint, 1);
+    return reply.finally(() => this.count(endpoint, -1));
+  }
+
+  private async respond(method: string, url: URL, body: string | null): Promise<Response> {
     const q = url.searchParams;
     const form = new URLSearchParams(body ?? "");
     const path = url.pathname.replace(/^\/v\d+\.\d+/, "");

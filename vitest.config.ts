@@ -19,6 +19,8 @@ export default defineConfig({
       META_APP_ID: "meta-test-app",
       META_APP_SECRET: "meta-test-secret",
       INSTAGRAM_CONFIG_ID: "987654321",
+      // Facebook Pages connect through their own Facebook Login for Business configuration.
+      FACEBOOK_CONFIG_ID: "555000111",
     },
   },
   resolve: {

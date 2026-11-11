@@ -44,7 +44,9 @@ META_APP_SECRET=...
 FACEBOOK_CONFIG_ID=...
 ```
 
-If `FACEBOOK_CONFIG_ID` isn't set, RF Media uses plain Facebook Login and sends the permissions itself. That works for apps with the classic **Facebook Login** product, not Facebook Login for Business.
+Until `FACEBOOK_CONFIG_ID` is set, the **Facebook Page** card on Social accounts says **Not configured** and has no Connect button, even though the Meta app ID and secret are already there for Instagram. A Facebook Login for Business app can't complete a sign-in that only lists permissions, so RF Media doesn't offer one.
+
+If your Meta app uses the classic **Facebook Login** product instead of Facebook Login for Business, set `FACEBOOK_LOGIN=classic` (and skip the configuration): RF Media then asks for the four permissions itself, and `FACEBOOK_CONFIG_ID` isn't used.
 
 Redeploy so the new settings take effect.
 
@@ -60,7 +62,7 @@ Scheduled Page posts publish on their own, with the same scheduler, approvals, r
 |---|---|
 | No photo or video | Text post (`/{page}/feed`) |
 | One photo | Photo post with the caption and alt text (`/{page}/photos`) |
-| Several photos | One post with all of them, in the order chosen: each photo is uploaded unpublished, then attached to the post |
+| Several photos | One post with all of them, in the order chosen: the photos are uploaded unpublished, 4 at a time, then attached to the post |
 | One video, or format **Video** | Video post with the caption as its description (`/{page}/videos`). Facebook processes it, and it appears on the Page when that's done |
 | A video with other files, or several videos | Refused before scheduling: Facebook can't post them together |
 | Reel | Reminder workflow |
@@ -73,10 +75,12 @@ Scheduled Page posts publish on their own, with the same scheduler, approvals, r
 
 **Facebook's rules, handled automatically**
 
-- Photos: JPEG, PNG, GIF, BMP or TIFF, up to 10 MB. WebP photos and anything larger are converted to JPEG and stored next to the original (`<file>.fb.jpg`).
+- Photos: JPEG, PNG, GIF, BMP or TIFF, up to 10 MB. WebP photos and anything larger are converted to JPEG and stored next to the original (`<file>.fb.jpg`). Later attempts use that copy again instead of converting the photo each time.
 - Captions up to 63,206 characters.
 
-**Never posted twice.** Before posting, RF Media notes on the post when the attempt began. If Facebook posts but the reply is lost (a timeout), the retry first looks for the post among the Page's latest posts (and videos) by its text. If it's there, RF Media links to it instead of posting again. Errors Facebook returns (a refused post) clear the note, so the next attempt posts normally.
+**Never posted twice.** Before posting, RF Media notes on the post when the attempt began, and keeps the note until the post's ID is safely stored. If Facebook posts but the reply is lost (a timeout), or the scheduler's run stops before the result is saved, the retry first looks for the post among the Page's latest posts (and videos) by its text. If it's there, RF Media links to it instead of posting again. Errors Facebook returns (a refused post) clear the note, so the next attempt posts normally.
+
+**Time limits.** The scheduler's run is stopped after 60 seconds, so each publish gets 45 seconds in all. Within that, each photo upload gets up to 20 seconds (4 photos upload at a time), the post itself 20 seconds, and a video upload 40 seconds. A step that's too slow ends the attempt as an ordinary failure: it's retried as usual (after 1 minute, then longer), with the note kept. When a video upload isn't confirmed in time, Facebook may still post the video once it has processed it, so the retry waits 5 minutes and looks for it among the Page's latest videos first. A video Facebook can't take within 40 seconds (a very large file) fails after its retries, with that reason; a shorter or smaller file avoids it.
 
 **Live check (once storage exists):** on staging, schedule a text post, a photo, three photos and a short MP4 to a test Page a few minutes ahead. Each should show **Published** with a working link, and the publishing log should list one attempt each. Then set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram,facebook`.
 
