@@ -12,3 +12,7 @@ storage/
 prisma/test.db*
 
 .vercel
+
+# Local-only files
+docs/RF-Media-User-Guide.pdf
+.claude/worktrees/
