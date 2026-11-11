@@ -55,6 +55,8 @@ export class FakeInstagram {
   clientBusinessId: string | null = null;
   businessInstagramIds: string[] = [];
   pageInstagramIds: string[] = [];
+  /** Businesses the signed-in person manages (/me/businesses), with the Instagram accounts each owns. */
+  managedBusinesses: { id: string; instagramIds: string[] }[] = [];
   /** The login configuration issues user tokens (short-lived, swapped for long-lived) instead of system-user tokens. */
   userTokens = false;
   media: FakeMedia[] = [];
@@ -196,6 +198,11 @@ export class FakeInstagram {
     if (path.endsWith("/me") && q.get("fields")?.includes("client_business_id")) return this.ok({ id: "system-user-1", ...(this.clientBusinessId && { client_business_id: this.clientBusinessId }) });
     if (this.clientBusinessId && path.endsWith(`/${this.clientBusinessId}/owned_instagram_accounts`)) return this.ok({ data: this.businessInstagramIds.map((id) => ({ id })) });
     if (path.endsWith("/me/accounts")) return this.ok({ data: this.pageInstagramIds.map((id, i) => ({ id: `page-${i}`, instagram_business_account: { id } })) });
+    // Businesses the person manages (user tokens with business_management), and their Instagram accounts.
+    if (path.endsWith("/me/businesses")) return this.ok({ data: this.managedBusinesses.map((b) => ({ id: b.id })) });
+    const bizIg = path.match(/\/(\w+)\/owned_instagram_accounts$/);
+    const managed = bizIg && this.managedBusinesses.find((b) => b.id === bizIg[1]);
+    if (managed) return this.ok({ data: managed.instagramIds.map((id) => ({ id })) });
 
     const mediaList = path.match(/^\/v\d+\.\d+\/(\d+)\/media$/);
     if (mediaList) {

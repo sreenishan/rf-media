@@ -140,7 +140,8 @@ export async function fetchInstagramProfile(token: string) {
  * Where Meta lists the Instagram accounts a Unified login token covers depends on the token type and
  * on how the business shared them, so each documented place is tried in turn until one has accounts:
  * the token check's granular permissions, the system user's assigned accounts, the business that
- * granted access (client_business_id), then Pages with a linked Instagram account. Each step's outcome
+ * granted access (client_business_id), the businesses a person manages (user tokens with
+ * business_management), then Pages with a linked Instagram account. Each step's outcome
  * (counts and error messages only, never tokens) is logged when nothing is found.
  */
 async function sharedAccountIds(token: string): Promise<string[]> {
@@ -174,6 +175,17 @@ async function sharedAccountIds(token: string): Promise<string[]> {
     const owned = await igGet<unknown>(token, `/${me.client_business_id}/owned_instagram_accounts`, { fields: "id,username" }).then(rows).catch(() => [] as string[]);
     if (owned.length) return owned;
     return rows(await igGet<unknown>(token, `/${me.client_business_id}/instagram_accounts`, { fields: "id,username" }));
+  });
+  // User tokens with business_management: the Instagram accounts of the businesses the person manages.
+  await step("my_businesses", async () => {
+    const biz = await igGet<{ data?: { id?: string }[] }>(token, "/me/businesses", { fields: "id", limit: 25 });
+    const found: string[] = [];
+    for (const b of biz.data ?? []) {
+      if (!b.id) continue;
+      const owned = await igGet<unknown>(token, `/${b.id}/owned_instagram_accounts`, { fields: "id,username" }).then(rows).catch(() => [] as string[]);
+      found.push(...(owned.length ? owned : await igGet<unknown>(token, `/${b.id}/instagram_accounts`, { fields: "id,username" }).then(rows).catch(() => [] as string[])));
+    }
+    return [...new Set(found)];
   });
   await step("pages", async () => {
     const pages = await igGet<{ data?: { instagram_business_account?: { id?: string } }[] }>(token, "/me/accounts", { fields: "instagram_business_account" });

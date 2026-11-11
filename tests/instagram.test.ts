@@ -181,7 +181,7 @@ describe("Connecting Instagram with Unified login", () => {
     fake.failNext("debug", noTargets);
     fake.failNext("accounts", { status: 200, body: { data: [] } });
     expect(await fetchProfile("instagram", "system-user-token")).toEqual([]);
-    expect(String(warn.mock.calls.at(-1)?.[0])).toMatch(/no shared accounts found: .*type=SYSTEM_USER granular=instagram_basic:all .*assigned=0 me_instagram=error.*business=0 pages=0/);
+    expect(String(warn.mock.calls.at(-1)?.[0])).toMatch(/no shared accounts found: .*type=SYSTEM_USER granular=instagram_basic:all .*assigned=0 me_instagram=error.*business=0 my_businesses=0 pages=0/);
 
     // The business that granted access lists it.
     fake.clientBusinessId = "842728215552013";
@@ -190,7 +190,16 @@ describe("Connecting Instagram with Unified login", () => {
     fake.failNext("accounts", { status: 200, body: { data: [] } });
     expect((await fetchProfile("instagram", "system-user-token")).map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
 
+    // A person's token (user tokens with business_management): the businesses they manage list it.
+    fake.clientBusinessId = null;
+    fake.businessInstagramIds = [];
+    fake.managedBusinesses = [{ id: "842728215552013", instagramIds: [fake.profile.id as string] }];
+    fake.failNext("debug", { status: 200, body: { data: { type: "USER", scopes: ["business_management", "instagram_basic"], granular_scopes: [{ scope: "business_management" }, { scope: "instagram_basic" }] } } });
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    expect((await fetchProfile("instagram", "long-user-token")).map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
+
     // A Page with the Instagram account linked lists it.
+    fake.managedBusinesses = [];
     fake.businessInstagramIds = [];
     fake.pageInstagramIds = [fake.profile.id as string];
     fake.failNext("debug", noTargets);
