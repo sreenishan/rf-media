@@ -5,7 +5,7 @@ import { stringList } from "@/lib/json";
 import { validateForPlatform } from "@/lib/ai/review";
 import { assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { enqueue } from "@/lib/jobs/queue";
-import { publishRoute } from "@/lib/integrations/adapters";
+import { publishRouteFor } from "@/lib/integrations/adapters";
 
 /**
  * Who is scheduling: a signed-in member (a WorkspaceContext fits), or the automation acting for the
@@ -35,10 +35,10 @@ export async function assertSchedulable(ctx: ScheduleActor, item: Awaited<Return
     throw new UserError("This workspace requires approval before scheduling. Submit it for review first.");
   }
   if (item.status === "failed" && ctx.workspace.requireApproval && !item.approvedAt) throw new UserError("This post needs approval first.");
-  const route = publishRoute(item.socialAccount, item.format);
-  if (route.mode === "blocked") throw new UserError(route.reason);
   const ids = stringList(item.mediaAssetIds);
   const media = ids.length ? await db.mediaAsset.findMany({ where: { id: { in: ids }, workspaceId: item.workspaceId } }) : [];
+  const route = publishRouteFor(item.socialAccount, item.format, media);
+  if (route.mode === "blocked") throw new UserError(route.reason);
   const errors = validateForPlatform({
     platform: item.socialAccount.platform,
     format: item.format,

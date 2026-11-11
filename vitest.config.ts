@@ -13,7 +13,7 @@ export default defineConfig({
       ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
       APP_ENV: "local",
       APP_URL: "http://localhost:3000",
-      FEATURE_PUBLISHING_PLATFORMS: "linkedin,instagram",
+      FEATURE_PUBLISHING_PLATFORMS: "linkedin,instagram,facebook",
       LINKEDIN_CLIENT_ID: "test-client",
       LINKEDIN_CLIENT_SECRET: "test-secret",
       META_APP_ID: "meta-test-app",

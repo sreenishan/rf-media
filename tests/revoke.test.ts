@@ -78,8 +78,9 @@ describe("withdrawing access on disconnect", () => {
 });
 
 describe("Facebook Page card", () => {
-  it("stays off until Page publishing exists, even with the Meta app configured", () => {
-    expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: false, planned: true });
+  it("can connect once the Meta app is configured, now that Page publishing is built", () => {
+    expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true });
+    expect(integrationStatus("facebook").planned).toBeUndefined();
     expect(integrationStatus("instagram").oauthConfigured).toBe(true);
   });
 });

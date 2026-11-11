@@ -126,8 +126,10 @@ describe("Connecting Instagram with Unified login", () => {
     fake.grantedScopes = ["instagram_basic", "instagram_content_publish"];
     const t = await exchangeCode("instagram", "the-code");
     expect(t).toEqual({ accessToken: "system-user-token", expiresAt: undefined, scopes: ["instagram_basic", "instagram_content_publish"] });
-    const [code, debug] = fake.calls;
+    const [code, swap, debug] = fake.calls;
     expect(code!.url.pathname).toBe("/v27.0/oauth/access_token");
+    // A system-user token can't be swapped for a long-lived one; the refusal is ignored.
+    expect(swap!.url.searchParams.get("grant_type")).toBe("fb_exchange_token");
     expect(Object.fromEntries(code!.url.searchParams)).toEqual({
       client_id: "meta-test-app",
       client_secret: "meta-test-secret",
@@ -137,6 +139,16 @@ describe("Connecting Instagram with Unified login", () => {
     expect(debug!.url.pathname).toBe("/v27.0/debug_token");
     expect(debug!.url.searchParams.get("input_token")).toBe("system-user-token");
     expect(debug!.url.searchParams.get("access_token")).toBe("meta-test-app|meta-test-secret");
+  });
+
+  it("swaps a short-lived user token for a long-lived one (configurations that issue user tokens)", async () => {
+    fake.userTokens = true;
+    const t = await exchangeCode("instagram", "the-code");
+    expect(t.accessToken).toBe("long-user-token");
+    expect(t.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 50 * 86400_000);
+    const swap = fake.calls.find((c) => c.url.searchParams.get("grant_type") === "fb_exchange_token")!;
+    expect(swap.url.searchParams.get("fb_exchange_token")).toBe("short-user-token");
+    expect(fake.calls.find((c) => c.url.pathname.endsWith("/debug_token"))!.url.searchParams.get("input_token")).toBe("long-user-token");
   });
 
   it("assumes the configuration's permissions when debug_token is unavailable, and fails on a bad code", async () => {

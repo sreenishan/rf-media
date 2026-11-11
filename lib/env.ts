@@ -35,6 +35,11 @@ const schema = z.object({
    */
   INSTAGRAM_CONFIG_ID: z.string().regex(/^\d+$/, "INSTAGRAM_CONFIG_ID is the configuration's numeric ID").optional(),
   INSTAGRAM_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v27.0"),
+  /**
+   * Facebook Pages with Facebook Login for Business: the ID of a configuration that issues *user*
+   * access tokens with the Page permissions. Unset = plain Facebook Login with scopes.
+   */
+  FACEBOOK_CONFIG_ID: z.string().regex(/^\d+$/, "FACEBOOK_CONFIG_ID is the configuration's numeric ID").optional(),
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   /** LinkedIn developer products approved for the app: share (self-serve), member_analytics, community. */

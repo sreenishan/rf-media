@@ -1,5 +1,6 @@
 import { getPlatform } from "@/lib/platforms";
 import { countHashtags, countMentions, IG_LIMITS, instagramMediaIssues, type IgMediaFacts } from "@/lib/integrations/instagram-parse";
+import { facebookMediaIssues } from "@/lib/integrations/facebook-parse";
 
 /**
  * Deterministic safety/quality checks applied to every draft (AI-generated or not).
@@ -49,7 +50,7 @@ export function findPlaceholder(input: { hook?: string | null; caption: string; 
 
 /**
  * Platform format validation shown live in the editor and enforced before scheduling. `media`, when
- * given, adds the platform's media rules (Instagram); `direct` says the post will be published through
+ * given, adds the platform's media rules (Instagram, Facebook); `direct` says the post will be published through
  * the API, where those rules are enforced, rather than posted by hand from a reminder.
  */
 export function validateForPlatform(input: ReviewInput & { mediaCount: number; media?: IgMediaFacts[]; direct?: boolean }): Validation[] {
@@ -67,6 +68,7 @@ export function validateForPlatform(input: ReviewInput & { mediaCount: number; m
     if (mentions > IG_LIMITS.mentions) out.push({ level: "error", message: `Instagram allows up to ${IG_LIMITS.mentions} @mentions in a post; this one has ${mentions}.` });
     if (input.media) out.push(...instagramMediaIssues(input.format ?? "post", input.media, !!input.direct));
   }
+  if (p.id === "facebook" && input.media) out.push(...facebookMediaIssues(input.format ?? "post", input.media, !!input.direct));
   if (input.format && !p.formats.includes(input.format as never)) out.push({ level: "error", message: `${p.name} doesn't support the “${input.format}” format.` });
   const needsMedia = ["instagram", "youtube", "tiktok", "pinterest"].includes(p.id) || ["carousel", "reel", "short", "video", "story", "pin"].includes(input.format ?? "");
   if (needsMedia && input.mediaCount === 0) out.push({ level: "error", message: `Add at least one image or video — ${p.name} requires media for this format.` });

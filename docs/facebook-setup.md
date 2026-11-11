@@ -1,0 +1,91 @@
+# Facebook Pages integration — setup guide
+
+RF Media publishes to **Facebook Pages** through Meta's Pages API on `graph.facebook.com`. It uses the same Graph API version as Instagram (`INSTAGRAM_API_VERSION`, default `v27.0`) and the **same Meta app** (`META_APP_ID` / `META_APP_SECRET`). Personal Facebook profiles can't be posted to by apps; only Pages you manage.
+
+| What | Status | Permission |
+|---|---|---|
+| Connect (sign in with Facebook, choose Pages) | ✅ | `pages_show_list` |
+| Publishing text posts | ✅ built, to verify live (section 4) | `pages_manage_posts`, `pages_read_engagement` |
+| Publishing one photo, or several photos in one post | ✅ built, to verify live | `pages_manage_posts`, `pages_read_engagement` |
+| Publishing a video | ✅ built, to verify live | adds `publish_video` |
+| Reels | Reminder workflow | — |
+| Page and post insights import | Not built yet | `read_insights` (later) |
+
+How the connection works:
+
+- Signing in gives RF Media the person's token, which is swapped for a **long-lived one (about 60 days)** straight away. That's what's stored, encrypted. Owners get a "reconnect soon" notice before it lapses, as for LinkedIn.
+- Every publish asks Facebook for the **Page's own token** with it. So the person must still manage the Page (with the *Create content* task) when the post goes out. If they don't, the post fails with that reason, without retrying.
+- Disconnecting a Page withdraws RF Media's access on Facebook too, unless another connected Page in the workspace still uses the same sign-in.
+
+## 1. Set up the Meta app (about 20 minutes)
+
+Use the Meta app you created for Instagram ([instagram-setup.md](instagram-setup.md)).
+
+1. **Add the Pages use case:** in the app, **Use cases → Add use case → Manage everything on your Page** (the name can vary slightly). Under **Customise → Permissions**, add `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video`.
+2. **Login.** The app uses **Facebook Login for Business**, so create a second **configuration** next to the Instagram one: **Facebook Login for Business → Configurations → Create**:
+   - Access token type: **User access token** (not system user; RF Media needs to list the Pages the person manages).
+   - Assets: **Pages**.
+   - Permissions: the four above.
+   Note its **configuration ID**.
+3. **Redirect URL:** under Facebook Login for Business → **Settings → Valid OAuth Redirect URIs**, add:
+   - `https://rf-media-staging.vercel.app/api/oauth/facebook/callback`
+   - `https://<your-domain>/api/oauth/facebook/callback` (once production exists)
+4. While the app is in **Development mode**, only people with a role on the app (**App roles**) can connect, and only Pages they manage.
+
+## 2. Configure RF Media
+
+In Vercel (never paste secrets into chat or commit them):
+
+```bash
+# Already set for Instagram:
+META_APP_ID=...
+META_APP_SECRET=...
+# New: the Pages configuration's ID (numbers only).
+FACEBOOK_CONFIG_ID=...
+```
+
+If `FACEBOOK_CONFIG_ID` isn't set, RF Media uses plain Facebook Login and sends the permissions itself. That works for apps with the classic **Facebook Login** product, not Facebook Login for Business.
+
+Redeploy so the new settings take effect.
+
+## 3. Connect and check
+
+**Social accounts → Facebook Page → Connect**, sign in with Facebook, choose the Page(s) to share, and allow access. Each Page you chose is added with its name and picture. Its **What works** list shows whether posts will publish directly and why.
+
+## 4. Publishing
+
+Scheduled Page posts publish on their own, with the same scheduler, approvals, retries, pause/stop and publishing log as LinkedIn and Instagram.
+
+| Post | How it's published |
+|---|---|
+| No photo or video | Text post (`/{page}/feed`) |
+| One photo | Photo post with the caption and alt text (`/{page}/photos`) |
+| Several photos | One post with all of them, in the order chosen: each photo is uploaded unpublished, then attached to the post |
+| One video, or format **Video** | Video post with the caption as its description (`/{page}/videos`). Facebook processes it, and it appears on the Page when that's done |
+| A video with other files, or several videos | Refused before scheduling: Facebook can't post them together |
+| Reel | Reminder workflow |
+
+**What it needs**
+
+1. **File storage (Cloudflare R2, LAUNCH_PLAN step 2)** for photos and videos. Facebook downloads each file from a presigned link valid for 2 hours, so the bucket stays private. Text posts work without storage.
+2. **Publishing switched on:** add `facebook` to `FEATURE_PUBLISHING_PLATFORMS` (e.g. `linkedin,instagram,facebook`) once the live check below passes. Until then, Page posts get the reminder workflow.
+3. **The posting permission:** Pages connected without `pages_manage_posts` get reminders for every post, and without `publish_video` for videos. The account page says which.
+
+**Facebook's rules, handled automatically**
+
+- Photos: JPEG, PNG, GIF, BMP or TIFF, up to 10 MB. WebP photos and anything larger are converted to JPEG and stored next to the original (`<file>.fb.jpg`).
+- Captions up to 63,206 characters.
+
+**Never posted twice.** Before posting, RF Media notes on the post when the attempt began. If Facebook posts but the reply is lost (a timeout), the retry first looks for the post among the Page's latest posts (and videos) by its text. If it's there, RF Media links to it instead of posting again. Errors Facebook returns (a refused post) clear the note, so the next attempt posts normally.
+
+**Live check (once storage exists):** on staging, schedule a text post, a photo, three photos and a short MP4 to a test Page a few minutes ahead. Each should show **Published** with a working link, and the publishing log should list one attempt each. Then set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram,facebook`.
+
+## 5. App Review (before customers can connect)
+
+Submit `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video` for **Advanced access**, with Business verification done (LAUNCH_PLAN step 4). Each permission needs a short use case and a screencast. For example: connect a Page, schedule a post, then show it published on the Page.
+
+## Code
+
+- `lib/integrations/facebook.ts`: sign-in, Pages, the Page token, publishing and lost-reply recovery
+- `lib/integrations/facebook-parse.ts`: post types, media rules and response parsing (no network)
+- `tests/facebook-publish.test.ts`, run against a stand-in for Facebook (`tests/helpers/fake-facebook.ts`)

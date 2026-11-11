@@ -76,14 +76,17 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     apiPublishFormats: ["post", "video"],
     media: { maxImageMB: 10, maxVideoMB: 1024, aspectRatios: ["1:1", "4:5", "16:9", "9:16"], videoMaxSeconds: 14400 },
     oauthProvider: "meta",
+    // When FACEBOOK_CONFIG_ID is set (Facebook Login for Business), the configuration sets the
+    // permissions instead; these are what it must include.
     scopes: [
       { scope: "pages_show_list", reason: "List Pages you manage" },
-      { scope: "pages_read_engagement", reason: "Read post engagement" },
-      { scope: "read_insights", reason: "Read Page and post insights" },
+      { scope: "pages_read_engagement", reason: "Read your Page and its posts" },
       { scope: "pages_manage_posts", reason: "Publish posts you schedule and approve" },
+      { scope: "publish_video", reason: "Publish videos you schedule and approve" },
     ],
     analyticsNotes: "Page insights only; personal profiles are not supported by the API.",
-    publishingNotes: "Publishing to Pages only.",
+    publishingNotes:
+      "Text posts, photos, several photos in one post, and videos publish directly to Pages you manage (not personal profiles). Photos that Facebook doesn't accept, such as WebP, are converted to JPEG. Reels use the reminder workflow.",
     docsUrl: "https://developers.facebook.com/docs/pages-api",
   },
   linkedin: {

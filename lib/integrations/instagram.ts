@@ -95,13 +95,20 @@ const igGet = <T>(token: string, path: string, params: Record<string, string | n
 // ------------------------------------------------------------------ tokens and profile
 
 /**
- * Exchanges the login code for the connection's token: a business integration system user token,
- * which by default never expires. The permissions actually granted come from debug_token (the
+ * Exchanges the login code for the connection's token. A configuration issuing system-user tokens gives
+ * one that by default never expires; one issuing user tokens gives a short-lived token, which is swapped
+ * for a long-lived one (about 60 days). The permissions actually granted come from debug_token (the
  * exchange doesn't list them); if that check fails, the configuration's permissions are assumed.
  */
 export async function exchangeInstagramCode(input: { code: string; redirectUri: string; clientId: string; clientSecret: string; fallbackScopes: string[] }) {
   const app = { client_id: input.clientId, client_secret: input.clientSecret };
-  const token = parseCodeExchange(await igRequest<unknown>("", "/oauth/access_token", { ...app, redirect_uri: input.redirectUri, code: input.code }, { noToken: true }));
+  const short = parseCodeExchange(await igRequest<unknown>("", "/oauth/access_token", { ...app, redirect_uri: input.redirectUri, code: input.code }, { noToken: true }));
+  // A configuration that issues *user* tokens gives a short-lived one (hours): swap it for a long-lived
+  // one (about 60 days). System-user tokens can't be swapped; they're kept as they are.
+  const long = await igRequest<unknown>("", "/oauth/access_token", { ...app, grant_type: "fb_exchange_token", fb_exchange_token: short.accessToken }, { noToken: true })
+    .then((j) => parseCodeExchange(j))
+    .catch(() => null);
+  const token = long ?? short;
   const info = await igRequest<unknown>(`${input.clientId}|${input.clientSecret}`, "/debug_token", { input_token: token.accessToken })
     .then(parseTokenInfo)
     .catch(() => null);

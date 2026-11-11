@@ -59,10 +59,10 @@ In local development, emails (verification, password reset, invitations) are wri
 | `ANTHROPIC_API_KEY`, `XAI_API_KEY` or `GROQ_API_KEY` | AI content generation | Anthropic (`AI_MODEL`, default `claude-opus-5-5`), xAI Grok (`XAI_MODEL`, default `grok-4.7`) or Groq (`GROQ_MODEL`, default `openai/gpt-oss-120b`). Used in that order when several are set; `AI_PROVIDER` overrides. Without either, the studio uses a clearly labelled offline template generator |
 | `RESEND_API_KEY`, `EMAIL_FROM` | real email delivery | otherwise dev outbox |
 | `META_APP_ID/SECRET`, `INSTAGRAM_CONFIG_ID`, `INSTAGRAM_API_VERSION` | Instagram | Unified login (Facebook Login for Business with an Instagram configuration): any professional account, no Facebook Page needed. See [docs/instagram-setup.md](docs/instagram-setup.md). Meta App Review is needed before customers' accounts can connect |
-| `META_APP_ID/SECRET` | Facebook Pages | Meta app review required for `pages_manage_posts` and insights scopes |
+| `META_APP_ID/SECRET`, `FACEBOOK_CONFIG_ID` | Facebook Pages | Same Meta app as Instagram, with a second Facebook Login for Business configuration (user access tokens, Pages). See [docs/facebook-setup.md](docs/facebook-setup.md). Meta App Review is needed for `pages_manage_posts` and `publish_video` |
 | `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |
 | `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
-| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin,instagram`. Others use the reminder workflow. Instagram also needs `STORAGE_DRIVER=s3`: it downloads media from presigned links |
+| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin,instagram,facebook`. Others use the reminder workflow. Instagram and Facebook photo/video posts also need `STORAGE_DRIVER=s3`: they download media from presigned links |
 | `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_<PLAN>_<INTERVAL>` | billing | otherwise simulated checkout in non-production |
 
 OAuth redirect URI to register with each provider: `${APP_URL}/api/oauth/<platform>/callback`.
@@ -115,8 +115,8 @@ Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<s
 | Area | Status |
 |---|---|
 | OAuth connect (Meta, LinkedIn, Google/YouTube) | Implemented; requires your OAuth app credentials and platform review |
-| Profile identification after connect | Implemented (LinkedIn userinfo, YouTube channels, Meta pages/IG business) |
-| Direct publishing | **LinkedIn**: text, single-image and multi-image posts for profiles and Company Pages. **Instagram**: photos, carousels (2–20) and reels, with JPEG conversion and Instagram's checks before scheduling ([setup guide](docs/instagram-setup.md)). Both behind `FEATURE_PUBLISHING_PLATFORMS`. Other platforms use the reminder workflow until their adapters are verified |
+| Profile identification after connect | Implemented (LinkedIn userinfo, YouTube channels, Facebook Pages, Instagram professional accounts) |
+| Direct publishing | **LinkedIn**: text, single-image and multi-image posts for profiles and Company Pages. **Instagram**: photos, carousels (2–20) and reels, with JPEG conversion and Instagram's checks before scheduling ([setup guide](docs/instagram-setup.md)). **Facebook Pages**: text posts, one photo, several photos in one post, and videos ([setup guide](docs/facebook-setup.md)). All behind `FEATURE_PUBLISHING_PLATFORMS`. Other platforms use the reminder workflow until their adapters are verified |
 | Analytics import | **LinkedIn**: daily metrics, per-post stats, Company Page posts and follower history (see the setup guide for which LinkedIn approvals each needs). **Instagram**: posts and reels from the last 180 days with their insights, daily reach, views and followers. Other platforms: not yet — sync verifies the connection and says so. Demo accounts provide sample data outside production |
 | Token refresh | Automatic when the provider issues refresh tokens; otherwise owners are warned a week before expiry |
 | TikTok, Pinterest, X | Planned (app review required) |
@@ -131,4 +131,4 @@ Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<s
 npm test
 ```
 
-Covers metric formulas, best-time estimation, audit scoring, permissions, token encryption, UTM building, billing webhook transitions and signature verification, content safety checks, platform validation, timezone/DST conversion, weekly planning, input validation, and publishing idempotency against a real database. LinkedIn and Instagram publishing run end to end against stand-ins for their APIs (`tests/helpers/fake-linkedin.ts`, `tests/helpers/fake-instagram.ts`).
+Covers metric formulas, best-time estimation, audit scoring, permissions, token encryption, UTM building, billing webhook transitions and signature verification, content safety checks, platform validation, timezone/DST conversion, weekly planning, input validation, and publishing idempotency against a real database. LinkedIn, Instagram and Facebook Page publishing run end to end against stand-ins for their APIs (`tests/helpers/fake-linkedin.ts`, `tests/helpers/fake-instagram.ts`, `tests/helpers/fake-facebook.ts`).

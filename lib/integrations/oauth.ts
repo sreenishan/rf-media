@@ -4,6 +4,7 @@ import { getPlatform, type PlatformId } from "@/lib/platforms";
 import { parseProducts, scopesForProducts } from "@/lib/integrations/linkedin-parse";
 import { discoverAccounts } from "@/lib/integrations/linkedin";
 import { exchangeInstagramCode, fetchInstagramProfile } from "@/lib/integrations/instagram";
+import { exchangeFacebookCode, fetchFacebookPages } from "@/lib/integrations/facebook";
 
 /**
  * Official OAuth 2.0 integrations. Each provider stays disabled until its client credentials
@@ -20,18 +21,19 @@ type ProviderConfig = {
   configured?: boolean;
 };
 
-const META_VERSION = "v21.0";
-
 function providerFor(platform: PlatformId): ProviderConfig | null {
   const meta = getPlatform(platform);
   switch (meta.oauthProvider) {
     case "meta":
+      // Facebook Pages. With Facebook Login for Business, a configuration (FACEBOOK_CONFIG_ID, issuing
+      // user access tokens) sets the permissions; plain Facebook Login sends the scopes instead.
       return {
-        authorizeUrl: `https://www.facebook.com/${META_VERSION}/dialog/oauth`,
-        tokenUrl: `https://graph.facebook.com/${META_VERSION}/oauth/access_token`,
+        authorizeUrl: `https://www.facebook.com/${env.INSTAGRAM_API_VERSION}/dialog/oauth`,
+        tokenUrl: `https://graph.facebook.com/${env.INSTAGRAM_API_VERSION}/oauth/access_token`,
         clientId: env.META_APP_ID,
         clientSecret: env.META_APP_SECRET,
         scopeSeparator: ",",
+        ...(env.FACEBOOK_CONFIG_ID && { extraAuthParams: { config_id: env.FACEBOOK_CONFIG_ID }, configured: true }),
       };
     case "instagram":
       // Unified login: Facebook Login for Business with the app's Instagram configuration. The
@@ -92,12 +94,9 @@ export type IntegrationStatus = {
 
 /**
  * Platforms whose sign-in exists but that can't do anything useful yet (no publishing or analytics
- * adapter), so Connect stays off. Facebook Pages would also share the Meta app, which is set up for
- * Instagram only and lacks the Page permissions.
+ * adapter), so Connect stays off. None at the moment.
  */
-const CONNECT_NOT_READY: Partial<Record<PlatformId, string>> = {
-  facebook: "Coming soon: Facebook Page publishing and insights aren't built yet.",
-};
+const CONNECT_NOT_READY: Partial<Record<PlatformId, string>> = {};
 
 export function integrationStatus(platform: PlatformId): IntegrationStatus {
   const provider = providerFor(platform);
@@ -131,6 +130,7 @@ export async function exchangeCode(platform: PlatformId, code: string): Promise<
   const p = providerFor(platform);
   if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
   if (platform === "instagram") return exchangeInstagramCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret, fallbackScopes: scopesFor(platform) });
+  if (platform === "facebook") return exchangeFacebookCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret, fallbackScopes: scopesFor(platform) });
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
@@ -178,11 +178,6 @@ export async function fetchProfile(platform: PlatformId, accessToken: string, gr
     return (j.items ?? []).map((c) => ({ platformAccountId: c.id, username: c.snippet.customUrl ?? c.id, displayName: c.snippet.title, accountType: "channel", imageUrl: c.snippet.thumbnails?.default?.url ?? null }));
   }
   if (platform === "instagram") return fetchInstagramProfile(accessToken);
-  if (platform === "facebook") {
-    const res = await fetch(`https://graph.facebook.com/${META_VERSION}/me/accounts?fields=name,id,picture{url}`, { headers: auth });
-    if (!res.ok) throw new Error(`Meta pages request failed (${res.status})`);
-    const j = (await res.json()) as { data?: { id: string; name: string; picture?: { data?: { url?: string } } }[] };
-    return (j.data ?? []).map((pg) => ({ platformAccountId: pg.id, username: pg.name, displayName: pg.name, accountType: "page", imageUrl: pg.picture?.data?.url ?? null }));
-  }
+  if (platform === "facebook") return fetchFacebookPages(accessToken);
   throw new Error("Unsupported platform");
 }

@@ -1,0 +1,175 @@
+import { vi } from "vitest";
+
+/**
+ * A small stand-in for Facebook Login and the Pages API on graph.facebook.com, installed as the global
+ * fetch. It records every call and lets a test queue failures. It insists on the Page's own token for
+ * Page calls (the person's token only works for /me and for asking for the Page token), checks
+ * multi-photo posts attach photos uploaded unpublished, and can post but lose the reply.
+ */
+export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
+type Endpoint = "code" | "exchange" | "debug" | "accounts" | "page_token" | "feed" | "photos" | "videos" | "published_posts";
+
+export const graphError = (status: number, code: number, message = "fake Facebook error", extra: Record<string, unknown> = {}): FakeReply => ({
+  status,
+  body: { error: { message, type: "OAuthException", code, fbtrace_id: "fake", ...extra } },
+});
+
+export type FakePost = { id: string; kind: "text" | "photo" | "album" | "video"; params: Record<string, string>; created: string };
+
+export class FakeFacebook {
+  calls: { method: string; url: URL; body: string | null }[] = [];
+  pageId = "1020304050";
+  pageName = "Crumb & Co. Bakery";
+  userToken = "long-user-token";
+  /** Permissions the sign-in granted, as debug_token reports them. */
+  grantedScopes = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "publish_video"];
+  /** Whether the person can still get the Page's token (they manage the Page and shared it). */
+  pageAccess = true;
+  /** Everything posted to the Page, newest first. */
+  posts: FakePost[] = [];
+  /** Photos uploaded with published=false, waiting to be attached. */
+  unpublishedPhotos = new Map<string, Record<string, string>>();
+  /** Post the next post but lose the reply, as when the connection times out. */
+  dropNextReply = false;
+  private failures: Partial<Record<Endpoint, FakeReply[]>> = {};
+  private seq = 0;
+
+  get pageToken() {
+    return `page-token-${this.pageId}`;
+  }
+
+  failNext(endpoint: Endpoint, ...replies: FakeReply[]) {
+    (this.failures[endpoint] ??= []).push(...replies);
+  }
+
+  install() {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL, init?: RequestInit) => this.handle(new URL(String(input)), init)));
+    return this;
+  }
+
+  /** Parameters POSTed to a path ending in `suffix` (without the access token), in order. */
+  postsTo(suffix: string): Record<string, string>[] {
+    return this.calls
+      .filter((c) => c.method === "POST" && c.url.pathname.endsWith(suffix))
+      .map((c) => Object.fromEntries([...new URLSearchParams(c.body ?? "")].filter(([k]) => k !== "access_token")));
+  }
+
+  /** Tokens used for calls to a path ending in `suffix`. */
+  tokensFor(suffix: string) {
+    return this.calls.filter((c) => c.url.pathname.endsWith(suffix)).map((c) => (c.method === "POST" ? new URLSearchParams(c.body ?? "").get("access_token") : c.url.searchParams.get("access_token")));
+  }
+
+  private reply({ status, body, headers }: FakeReply) {
+    return new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
+  }
+  private ok(body: unknown) {
+    return this.reply({ status: 200, body });
+  }
+  private queued(endpoint: Endpoint) {
+    const r = this.failures[endpoint]?.shift();
+    return r ? this.reply(r) : null;
+  }
+  private newId() {
+    return String(900000 + ++this.seq);
+  }
+
+  private publish(kind: FakePost["kind"], params: Record<string, string>, id: string) {
+    this.posts.unshift({ id, kind, params, created: new Date().toISOString().replace(/\.\d{3}Z$/, "+0000") });
+    if (this.dropNextReply) {
+      this.dropNextReply = false;
+      throw new TypeError("fetch failed: socket hang up");
+    }
+  }
+
+  private async handle(url: URL, init?: RequestInit): Promise<Response> {
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : null;
+    this.calls.push({ method, url, body });
+    const q = url.searchParams;
+    const form = new URLSearchParams(body ?? "");
+    const path = url.pathname.replace(/^\/v\d+\.\d+/, "");
+    if (url.host !== "graph.facebook.com" || path === url.pathname) return this.reply({ status: 404, body: { error: { message: `fake Facebook: no route for ${url}` } } });
+
+    if (path === "/oauth/access_token" && method === "GET") {
+      if (!q.get("client_secret") || !q.get("client_id")) return this.reply(graphError(400, 101, "Missing client_id or client_secret"));
+      if (q.get("grant_type") === "fb_exchange_token") {
+        if (q.get("fb_exchange_token") !== "short-user-token") return this.reply(graphError(400, 190, "Invalid OAuth access token"));
+        return this.queued("exchange") ?? this.ok({ access_token: this.userToken, token_type: "bearer", expires_in: 5_184_000 });
+      }
+      if (!q.get("code")) return this.reply(graphError(400, 100, "Missing code"));
+      return this.queued("code") ?? this.ok({ access_token: "short-user-token", token_type: "bearer", expires_in: 5400 });
+    }
+
+    const token = method === "POST" ? form.get("access_token") : q.get("access_token");
+    if (!token) return this.reply(graphError(400, 104, "An access token is required"));
+
+    if (path === "/debug_token") {
+      return this.queued("debug") ?? this.ok({ data: { app_id: token.split("|")[0], type: "USER", is_valid: true, expires_at: Math.floor(Date.now() / 1000) + 5_184_000, scopes: this.grantedScopes } });
+    }
+
+    // Calls made with the person's token: their Pages, and each Page's own token.
+    if (token === this.userToken) {
+      if (path === "/me/accounts") {
+        return this.queued("accounts") ?? this.ok({ data: [{ id: this.pageId, name: this.pageName, tasks: ["ADVERTISE", "ANALYZE", "CREATE_CONTENT", "MESSAGING", "MODERATE", "MANAGE"], picture: { data: { url: "https://scontent.xx.fbcdn.net/p.jpg" } } }] });
+      }
+      if (path === `/${this.pageId}` && q.get("fields") === "access_token") {
+        const failed = this.queued("page_token");
+        if (failed) return failed;
+        return this.ok(this.pageAccess ? { access_token: this.pageToken, id: this.pageId } : { id: this.pageId });
+      }
+      return this.reply(graphError(400, 210, "A page access token is required to request this resource."));
+    }
+    if (token !== this.pageToken) return this.reply(graphError(401, 190, "Invalid OAuth access token"));
+
+    const params = Object.fromEntries([...form].filter(([k]) => k !== "access_token"));
+    if (method === "POST") {
+      const m = path.match(/^\/(\w+)\/(feed|photos|videos)$/);
+      if (!m) return this.reply(graphError(400, 100, `fake Facebook: no route for POST ${path}`));
+      if (m[1] !== this.pageId) return this.reply(graphError(400, 100, "Unsupported post request. Object does not exist"));
+      const failed = this.queued(m[2] as Endpoint);
+      if (failed) return failed;
+
+      if (m[2] === "photos") {
+        if (!params.url) return this.reply(graphError(400, 324, "Requires upload file"));
+        const id = this.newId();
+        if (params.published === "false") {
+          this.unpublishedPhotos.set(id, params);
+          return this.ok({ id });
+        }
+        const postId = `${this.pageId}_${id}`;
+        this.publish("photo", params, postId);
+        return this.ok({ id, post_id: postId });
+      }
+      if (m[2] === "videos") {
+        if (!params.file_url) return this.reply(graphError(400, 100, "file_url or source is required"));
+        const id = this.newId();
+        this.publish("video", params, id);
+        return this.ok({ id });
+      }
+      // feed: text, or photos uploaded unpublished and attached here.
+      const attached = Object.entries(params).filter(([k]) => k.startsWith("attached_media"));
+      for (const [, v] of attached) {
+        const fbid = (JSON.parse(v) as { media_fbid?: string }).media_fbid ?? "";
+        if (!this.unpublishedPhotos.has(fbid)) return this.reply(graphError(400, 100, `Invalid media_fbid ${fbid}`));
+      }
+      if (!params.message && !attached.length) return this.reply(graphError(400, 100, "Missing message or attachment"));
+      const postId = `${this.pageId}_${this.newId()}`;
+      this.publish(attached.length ? "album" : "text", params, postId);
+      return this.ok({ id: postId });
+    }
+
+    if (path === `/${this.pageId}/published_posts`) {
+      const failed = this.queued("published_posts");
+      if (failed) return failed;
+      return this.ok({ data: this.posts.filter((p) => p.kind !== "video").map((p) => ({ id: p.id, message: p.params.message ?? p.params.caption, created_time: p.created, permalink_url: `https://www.facebook.com/${p.id.replace("_", "/posts/")}` })) });
+    }
+    if (path === `/${this.pageId}/videos`) {
+      return this.ok({ data: this.posts.filter((p) => p.kind === "video").map((p) => ({ id: p.id, description: p.params.description, created_time: p.created, permalink_url: `/${this.pageId}/videos/${p.id}/` })) });
+    }
+    const one = this.posts.find((p) => path === `/${p.id}`);
+    if (one && q.get("fields") === "permalink_url") {
+      return this.ok({ id: one.id, permalink_url: one.kind === "video" ? `/${this.pageId}/videos/${one.id}/` : `https://www.facebook.com/${one.id.replace("_", "/posts/")}` });
+    }
+    return this.reply(graphError(400, 100, `fake Facebook: no route for GET ${path}`));
+  }
+}

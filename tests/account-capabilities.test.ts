@@ -35,11 +35,13 @@ describe("account capabilities", () => {
   });
 
   it("never claims publishing or analytics for platforms without an adapter", () => {
-    for (const platform of ["facebook", "youtube"]) {
-      const c = cap({ platform, accountType: "business", grantedScopes: [] }, true);
-      expect(c.publishing!.summary).toBe("Reminder only");
-      expect(c.analytics!.summary).toBe("Not yet");
-    }
+    const yt = cap({ platform: "youtube", accountType: "channel", grantedScopes: [] }, true);
+    expect(yt.publishing!.summary).toBe("Reminder only");
+    expect(yt.analytics!.summary).toBe("Not yet");
+    // Facebook Pages publish directly, but their analytics import isn't built yet.
+    const fb = cap({ platform: "facebook", accountType: "page", grantedScopes: ["pages_manage_posts", "publish_video"] }, true);
+    expect(fb.publishing!.summary).toBe("Direct");
+    expect(fb.analytics!.summary).toBe("Not yet");
   });
 
   it("reports Instagram imports from the granted permissions", () => {

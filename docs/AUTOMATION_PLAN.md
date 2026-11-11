@@ -6,6 +6,8 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 >
 > **Update, 7 November 2026:** Instagram (part of B2) is built ahead of the Meta app: connecting, post and daily insights import, and publishing photos, carousels and reels. It's tested against a stand-in for Instagram's API and waits for the Meta app and R2 storage to be verified live ([docs/instagram-setup.md](instagram-setup.md)). Files over 4 MB, such as reel videos, now upload straight from the browser to R2, since Vercel refuses larger requests through the app.
 
+> **Update, 11 November 2026:** Facebook Pages (the rest of B2's publishing) is built ahead of the Meta app: connecting Pages, and publishing text posts, photos, several photos in one post, and videos, with lost-reply recovery so a post is never sent twice. It's tested against a stand-in for Facebook's API and waits for the Meta app's Pages configuration to be verified live ([docs/facebook-setup.md](facebook-setup.md)). Page insights import and YouTube remain.
+
 ## 1. What the repository already has
 
 **Stack:** Next.js 15 (App Router, server actions), Prisma (SQLite locally, Postgres on Neon for staging/production), custom session auth with workspaces and 6 roles, Vercel hosting, AI through Anthropic / xAI / Groq (staging: Groq). PRD: `AI_Social_Media_Growth_App_PRD.md`; earlier roadmap: `docs/IMPROVEMENT_ROADMAP.md`; launch steps: `docs/LAUNCH_PLAN.md`.
@@ -71,7 +73,8 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Never publish unfilled AI placeholders | ✅ | Blocked at scheduling and again at publish time (A1, A5) |
 | Direct publishing: **LinkedIn** | ✅⛔ | Built (text, single and multi-image, profiles and pages); needs your LinkedIn app to enable live |
 | Direct publishing: **Instagram** | ✅⛔ | Built (photos, carousels of 2–20, reels; stories use reminders): JPEG conversion, Instagram's shape and length checks before scheduling, video processing waits, never a second post after a lost reply. Needs the Meta app and R2 (with its CORS policy, for uploading videos straight to the bucket) to enable live |
-| Direct publishing: Facebook, YouTube, X | ❌⛔ | Not built; reminder workflow until then |
+| Direct publishing: **Facebook Pages** | ✅⛔ | Built (text, one photo, several photos in one post, video; reels use reminders): WebP/oversized photos converted to JPEG, mixed video+photo posts refused before scheduling, never a second post after a lost reply. Needs the Meta app's Pages configuration and R2 (for photos and videos) to enable live |
+| Direct publishing: YouTube, X | ❌⛔ | Not built; reminder workflow until then |
 
 ### Dashboard, analytics, data (brief §9–10, §12)
 
@@ -120,7 +123,7 @@ Original acceptance criteria:
 | # | Item | Needs |
 |---|---|---|
 | B1 | Verify LinkedIn live publishing and turn it on | LinkedIn app |
-| B2 | Instagram + Facebook: profile, post history and insights import, direct publishing (images, carousels, reels), then App Review. **Instagram part built** (7 November); live check and Facebook remain | Meta app + tester accounts; R2 for images |
+| B2 | Instagram + Facebook: profile, post history and insights import, direct publishing (images, carousels, reels), then App Review. **Instagram built** (7 November); **Facebook Page publishing built** (11 November); live checks and Facebook insights import remain | Meta app + tester accounts; R2 for images |
 | B3 | YouTube: channel and video import, analytics, uploads | Google OAuth client + test channel; R2 |
 | B4 | X: only if you choose the paid API tier | X developer account, paid plan |
 

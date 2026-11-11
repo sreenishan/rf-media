@@ -55,6 +55,8 @@ export class FakeInstagram {
   clientBusinessId: string | null = null;
   businessInstagramIds: string[] = [];
   pageInstagramIds: string[] = [];
+  /** The login configuration issues user tokens (short-lived, swapped for long-lived) instead of system-user tokens. */
+  userTokens = false;
   media: FakeMedia[] = [];
   /** Media whose full metric set is rejected (as for posts from before the account went professional). */
   noViews = new Set<string>();
@@ -174,8 +176,13 @@ export class FakeInstagram {
     if (url.host !== "graph.facebook.com") return this.reply({ status: 404, body: { error: { message: `fake Instagram: no host ${url.host}` } } });
     // Unified login's code exchange: app ID and secret, no access token.
     if (/^\/v\d+\.\d+\/oauth\/access_token$/.test(path) && method === "GET") {
+      // Swapping a short-lived user token for a long-lived one (configurations issuing user tokens).
+      if (q.get("grant_type") === "fb_exchange_token") {
+        if (!this.userTokens || q.get("fb_exchange_token") !== "short-user-token") return this.reply(graphError(400, 190, undefined, "Invalid OAuth access token"));
+        return this.ok({ access_token: "long-user-token", token_type: "bearer", expires_in: 5_184_000 });
+      }
       if (!q.get("client_secret") || !q.get("code")) return this.reply(graphError(400, 101, undefined, "Missing client_secret or code"));
-      return this.queued("code") ?? this.ok({ access_token: "system-user-token", token_type: "bearer" });
+      return this.queued("code") ?? this.ok(this.userTokens ? { access_token: "short-user-token", token_type: "bearer", expires_in: 5400 } : { access_token: "system-user-token", token_type: "bearer" });
     }
     if (!(method === "POST" ? form.get("access_token") : q.get("access_token"))) return this.reply({ status: 400, body: { error: { message: "An access token is required", code: 104 } } });
 

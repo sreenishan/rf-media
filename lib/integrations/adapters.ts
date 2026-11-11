@@ -11,6 +11,8 @@ import { ensureAccessToken, markExpired } from "@/lib/integrations/tokens";
 import { LinkedInError, publishToLinkedIn } from "@/lib/integrations/linkedin";
 import { InstagramError, publishToInstagram } from "@/lib/integrations/instagram";
 import { parsePublishState, type IgPublishState } from "@/lib/integrations/instagram-parse";
+import { FacebookError, publishToFacebook } from "@/lib/integrations/facebook";
+import { FB_VIDEO_SCOPE, fbPostType, parseFbPublishState, type FbPublishState } from "@/lib/integrations/facebook-parse";
 
 export class PublishError extends Error {
   constructor(message: string, public retryable: boolean, public code = "publish_failed", public retryAfterMs: number | null = null) {
@@ -37,6 +39,24 @@ export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" 
   return { mode: "direct" as const, reason: `Published to ${meta.name} through the official API.` };
 }
 
+/**
+ * publishRoute, plus checks that depend on the post's media: a Facebook video needs Meta's video
+ * permission, so without it a video post gets a reminder rather than a refused API call.
+ */
+export function publishRouteFor(
+  account: Parameters<typeof publishRoute>[0],
+  format: string,
+  media: { mimeType: string }[],
+) {
+  const route = publishRoute(account, format);
+  if (route.mode !== "direct" || account.platform !== "facebook") return route;
+  const plan = fbPostType(format, media);
+  if ("type" in plan && plan.type === "video" && !stringList(account.grantedScopes).includes(FB_VIDEO_SCOPE)) {
+    return { mode: "reminder" as const, reason: `Posting videos to a Facebook Page needs the ${FB_VIDEO_SCOPE} permission, which wasn't granted. Reconnect and allow it to publish videos directly. You'll get a reminder instead.` };
+  }
+  return route;
+}
+
 /** The post's media, in the order chosen (files deleted since are skipped). */
 async function postMedia(item: ContentItem) {
   const ids = stringList(item.mediaAssetIds);
@@ -44,12 +64,12 @@ async function postMedia(item: ContentItem) {
   return ids.map((id) => assets.find((a) => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a);
 }
 
-/** Instagram publishing progress lives in the post's platformPayload, next to anything else stored there. */
-async function saveInstagramState(contentId: string, state: IgPublishState | null) {
+/** Publishing progress lives in the post's platformPayload under the platform's key, next to anything else stored there. */
+async function savePublishState(contentId: string, key: "instagram" | "facebook", state: IgPublishState | FbPublishState | null) {
   const row = await db.contentItem.findUnique({ where: { id: contentId }, select: { platformPayload: true } });
   const payload = parseJson<Record<string, unknown>>(row?.platformPayload ?? "{}", {});
-  if (state) payload.instagram = state;
-  else delete payload.instagram;
+  if (state) payload[key] = state;
+  else delete payload[key];
   await db.contentItem.update({ where: { id: contentId }, data: { platformPayload: toJson(payload) } });
 }
 
@@ -58,7 +78,7 @@ async function saveInstagramState(contentId: string, state: IgPublishState | nul
  * at-most-once invocation per (content, scheduledAt) via its state guard.
  */
 export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string): Promise<PublishOutcome> {
-  const route = publishRoute(account, item.format);
+  const route = publishRouteFor(account, item.format, await postMedia(item));
   if (route.mode === "blocked") throw new PublishError(route.reason, false, "account_disconnected");
   if (route.mode === "reminder") return { kind: "reminder", reason: route.reason };
   if (route.mode === "simulated") {
@@ -95,7 +115,7 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
           altText: item.altText || undefined,
           media,
           state: parsePublishState(parseJson<Record<string, unknown>>(item.platformPayload, {}).instagram, item.id),
-          saveState: (state) => saveInstagramState(item.id, state),
+          saveState: (state) => savePublishState(item.id, "instagram", state),
         });
         // Instagram is still processing a video: check again shortly, without using up a retry.
         if (result.kind === "processing") throw new JobDeferred("Instagram is processing the video.", result.retryInMs, result.since);
@@ -104,6 +124,27 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
         if (!(err instanceof InstagramError)) throw err;
         if (err.kind === "auth") await markExpired(account, "Instagram no longer accepts this connection. Reconnect the account to keep publishing and syncing.");
         throw new PublishError(err.message, err.retryable, `instagram_${err.kind}`, err.retryAfterMs);
+      }
+    }
+    case "facebook": {
+      const media = (await postMedia(item)).map((a) => ({ id: a.id, storagePath: a.storagePath, mimeType: a.mimeType, sizeBytes: a.sizeBytes, fileName: a.fileName }));
+      try {
+        const result = await publishToFacebook({
+          account,
+          token,
+          contentId: item.id,
+          format: item.format,
+          text,
+          altText: item.altText || undefined,
+          media,
+          state: parseFbPublishState(parseJson<Record<string, unknown>>(item.platformPayload, {}).facebook, item.id),
+          saveState: (state) => savePublishState(item.id, "facebook", state),
+        });
+        return { kind: "published", platformPostId: result.postId, url: result.url, simulated: false };
+      } catch (err) {
+        if (!(err instanceof FacebookError)) throw err;
+        if (err.kind === "auth") await markExpired(account, "Facebook no longer accepts this connection. Reconnect the Page to keep publishing.");
+        throw new PublishError(err.message, err.retryable, `facebook_${err.kind}`, err.retryAfterMs);
       }
     }
     default:
