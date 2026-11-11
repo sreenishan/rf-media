@@ -8,7 +8,7 @@ import { PageHeader, Kbd, Progress } from "@/components/ui/misc";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
 
-export const metadata = { title: "Help & support" };
+export const metadata = { title: "Help" };
 
 const GUIDES = [
   {
@@ -16,7 +16,7 @@ const GUIDES = [
     title: "Connecting accounts & permissions",
     body: [
       "We connect through each platform's official sign-in (OAuth). You approve the exact permissions on the platform's own screen — we never see your password.",
-      "Each permission is listed with the reason we need it on the Social accounts page. Read-only analytics and publishing are separate where the platform allows.",
+      "Each permission is listed with the reason we need it on the Connected accounts page. Read-only analytics and publishing are separate where the platform allows.",
       "If a connection expires or is revoked, the account shows “Reconnect” and you'll get a notification. Disconnecting deletes the stored tokens.",
     ],
   },
@@ -62,8 +62,8 @@ export default async function HelpPage() {
   const steps = [
     { done: !!brand?.audienceDescription, label: "Complete your brand profile", href: "/app/brand" },
     { done: accounts > 0, label: "Connect a social account", href: "/app/accounts" },
-    { done: audits > 0, label: "Run your first account audit", href: "/app/audit" },
-    { done: drafts > 0, label: "Create your first post", href: "/app/studio" },
+    { done: audits > 0, label: "Run your first account check-up", href: "/app/audit" },
+    { done: drafts > 0, label: "Create your first post", href: "/app/create" },
     { done: scheduled > 0, label: "Schedule or publish a post", href: "/app/calendar" },
   ];
   const completed = steps.filter((s) => s.done).length;
@@ -90,7 +90,7 @@ export default async function HelpPage() {
 
   return (
     <>
-      <PageHeader title="Help & support" description="Get set up, understand how the numbers work, or reach our team." />
+      <PageHeader title="Help" description="Get set up, understand how the numbers work, or reach our team." />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader

@@ -2,7 +2,7 @@ import { requireWorkspace } from "@/lib/workspace";
 import { Studio } from "./studio";
 import { loadStudioOptions } from "./load";
 
-export const metadata = { title: "AI studio" };
+export const metadata = { title: "Write a post" };
 
 export default async function NewPostPage({
   searchParams,

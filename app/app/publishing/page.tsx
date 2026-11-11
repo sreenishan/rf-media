@@ -15,7 +15,7 @@ import { RetryButton } from "./retry";
 import { PublishingLog } from "./log";
 import { parseLogFilter } from "@/lib/publish-log";
 
-export const metadata = { title: "Publishing" };
+export const metadata = { title: "Post status" };
 
 export default async function PublishingPage({ searchParams }: { searchParams: Promise<{ status?: string; log?: string }> }) {
   const ctx = await requireWorkspace();
@@ -74,7 +74,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   return (
     <>
       <PageHeader
-        title="Publishing"
+        title="Post status"
         description={`Your queue and publishing history. Posts are only marked published when the platform confirms it. Times in ${timeZoneLabel(tz)}.`}
       />
 
@@ -91,7 +91,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
 
       {failed.length > 0 && (
         <Card className="mb-6 border-danger/25">
-          <CardHeader title="Failed" description="These posts didn't publish. Fix the cause, then retry — retries never create duplicates." />
+          <CardHeader title="Failed" description="These posts didn't go out. Fix the cause, then retry. Retrying never posts twice." />
           <ul className="divide-y divide-border border-t border-border">
             {failed.map((f) => (
               <li key={f.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
@@ -118,7 +118,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
           <EmptyState
             icon={Clock}
             title="Nothing scheduled"
-            description="Schedule posts from the AI studio or calendar."
+            description="Create a post, then schedule it from the post or the calendar."
             className="border-t border-border py-8"
             action={
               <>

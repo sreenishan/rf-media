@@ -17,7 +17,7 @@ import { accountCapabilities, tokenWarning, type CapabilityLevel } from "@/lib/a
 import { uploadsEnabled } from "@/lib/media";
 import type { PlatformId } from "@/lib/platforms";
 
-export const metadata = { title: "Social accounts" };
+export const metadata = { title: "Connected accounts" };
 
 const ERRORS: Record<string, string> = {
   state: "The connection request expired or didn't match. Please try again.",
@@ -52,7 +52,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader
-        title="Social accounts"
+        title="Connected accounts"
         description="Connect accounts through each platform's official sign-in. We store access tokens encrypted, never passwords, and you can disconnect at any time."
         eyebrow={
           <Badge tone="neutral">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle, ArrowLeft, CalendarClock, Check, CheckCircle2, ChevronDown, Copy, ExternalLink, History, ImagePlus, MoreHorizontal,
-  RefreshCw, Repeat2, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2, CalendarRange } from "lucide-react";
+  RefreshCw, Repeat2, Send, Sparkles, Trash2, Undo2, WandSparkles, X, XCircle, CopyPlus, Ban, ShieldAlert, Info, Clock, Loader2, CalendarRange, Palette, Clapperboard } from "lucide-react";
 import { toast } from "sonner";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -83,9 +83,17 @@ export type StudioItem = {
   activities: { id: string; action: string; note: string; by: string; createdAt: string }[];
 };
 export type StudioPrefill = { topic?: string; pillarId?: string; format?: string; goal?: string; accountId?: string; date?: string; title?: string };
+/** A design made for this post in the Photo or Video maker ("Add to my post"), to put on it. */
+export type StudioAdded = { ids: string[]; made: "photo" | "video"; format: string; replace: boolean; alt: string };
 
 type Field = "hook" | "caption" | "script" | "cta" | "hashtags" | "altText";
 const VIDEO_FORMATS = ["reel", "short", "video", "story"];
+
+/** The platform's format that fits a design: a Reel or Short for a video, a carousel for slides. */
+function formatForDesign(made: "photo" | "video", format: string, formats: readonly string[]): string | null {
+  const order = made === "video" ? [format, "reel", "short", "video"] : [format, "post", "pin"];
+  return order.find((f) => formats.includes(f)) ?? null;
+}
 
 function routeFor(account: StudioAccount | undefined, format: string) {
   if (!account) return { mode: "none" as const, text: "Choose an account to schedule this post." };
@@ -109,7 +117,7 @@ function nextOccurrence(day: number, hour: number, timeZone: string) {
   return "";
 }
 
-export function Studio({ options, item, prefill = {} }: { options: StudioOptions; item: StudioItem | null; prefill?: StudioPrefill }) {
+export function Studio({ options, item, prefill = {}, added }: { options: StudioOptions; item: StudioItem | null; prefill?: StudioPrefill; added?: StudioAdded }) {
   const router = useRouter();
   const firstAccount = options.accounts.find((a) => a.id === (item?.socialAccountId ?? prefill.accountId)) ?? (item ? undefined : options.accounts.find((a) => a.status === "connected"));
   const readOnly = !options.can.create || (item ? ["published", "publishing"].includes(item.status) : false);
@@ -144,6 +152,24 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     if (!platform.formats.includes(c.format as Format)) setC((s) => ({ ...s, format: platform.formats[0]! }));
   }, [platform.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A design made for this post in the Photo or Video maker: put it on the post as an unsaved change.
+  const addedOnce = React.useRef(false);
+  React.useEffect(() => {
+    if (!added || !item || addedOnce.current || readOnly) return;
+    addedOnce.current = true;
+    const format = formatForDesign(added.made, added.format, platform.formats);
+    setC((s) => ({
+      ...s,
+      mediaAssetIds: [...(added.replace ? [] : s.mediaAssetIds.filter((id) => !added.ids.includes(id))), ...added.ids].slice(0, 10),
+      format: format ?? s.format,
+      altText: added.alt && (added.replace || !s.altText.trim()) ? added.alt : s.altText,
+    }));
+    setDirty(true);
+    toast.success(added.made === "video" ? "Your video is on the post. Save to keep it." : "Your design is on the post. Save to keep it.");
+    // Drop the details from the address, so reloading doesn't add it again.
+    router.replace(`/app/studio/${item.id}`, { scroll: false });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Warn before leaving with unsaved changes.
   React.useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
@@ -165,6 +191,8 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     exclude: "",
   });
   const [advanced, setAdvanced] = React.useState(false);
+  // Less-used post fields stay folded away unless they already have something in them.
+  const [moreFields, setMoreFields] = React.useState(() => !!(item?.script || (item?.altText && !item.mediaAssetIds.length)));
   // Existing posts with text and an account open on the post itself; the brief stays one click away.
   const [briefOpen, setBriefOpen] = React.useState(!item || !(item.hook || item.caption) || !firstAccount);
   const [rationale, setRationale] = React.useState<{ rationale: string; platformNotes: string } | null>(null);
@@ -257,7 +285,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     setRationale({ rationale: g.rationale, platformNotes: g.platformNotes });
     if (d.usage.limit) setAiUsage({ used: d.usage.used, limit: d.usage.limit });
     setDirty(true);
-    toast.success(fields ? "Updated." : "Draft generated — review and edit before publishing.");
+    toast.success(fields ? "Updated." : "Done. Read it through and change anything you like before posting.");
     // Below xl the content sits under the brief; bring the new draft into view if it's off screen.
     if (!fields) {
       const el = document.getElementById("content-card");
@@ -297,6 +325,18 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
     return data.id;
   };
 
+  // Designs are made on their own page; save the post first so nothing typed here is lost.
+  const [opening, setOpening] = React.useState<"photo" | "video" | null>(null);
+  const openMaker = async (kind: "photo" | "video") => {
+    setOpening(kind);
+    const id = await persist();
+    if (!id) {
+      setOpening(null);
+      return;
+    }
+    router.push(`/app/create/${kind}?post=${id}`);
+  };
+
   return (
     <div>
       {/* Header */}
@@ -326,12 +366,12 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
           <>
             {!item && !hasDraft && options.can.create && (
               <Link href="/app/studio/repurpose" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary-soft">
-                <Repeat2 className="size-4" /> Repurpose content
+                <Repeat2 className="size-4" /> Turn something into posts
               </Link>
             )}
             {!item && !hasDraft && options.can.create && (
               <Link href="/app/studio/plan" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary-soft">
-                <CalendarRange className="size-4" /> Plan many days
+                <CalendarRange className="size-4" /> Plan many posts
               </Link>
             )}
             {undo && !readOnly && (
@@ -373,10 +413,10 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
             <Card>
               <CardHeader
                 className={briefOpen ? undefined : "pb-4"}
-                title={<span className="flex items-center gap-2"><Step n={1} /> Brief</span>}
+                title={<span className="flex items-center gap-2"><Step n={1} /> What&apos;s it about?</span>}
                 description={
                   briefOpen
-                    ? "Tell the AI what this post is for. It uses your brand profile as context."
+                    ? "Tell the AI what this post is about and it writes the caption. It also uses your brand profile."
                     : `${account ? `${platform.name} · ${account.name}${account.status !== "connected" ? " (reconnect needed)" : ""}` : platform.name} · ${FORMAT_LABELS[c.format as Format] ?? c.format} · ${GOALS.find((g) => g.value === c.goal)?.label ?? c.goal}`
                 }
                 action={
@@ -389,12 +429,12 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                       )}
                       {!briefOpen ? (
                         <Button variant="secondary" size="sm" aria-expanded={false} aria-controls="brief-body" onClick={() => setBriefOpen(true)}>
-                          <WandSparkles /> Edit brief
+                          <WandSparkles /> Change
                         </Button>
                       ) : (
                         item && accountId && (
                           <Button variant="ghost" size="sm" aria-expanded aria-controls="brief-body" onClick={() => setBriefOpen(false)}>
-                            Hide brief
+                            Hide
                           </Button>
                         )
                       )}
@@ -405,13 +445,13 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
               {!briefOpen && options.ai.provider === "offline-template" && (
                 <CardBody className="-mt-1 pt-0">
                   <p className="flex items-center gap-1 text-xs text-warning">
-                    <Info className="size-3" /> Offline template mode — no AI provider configured in this environment.
+                    <Info className="size-3" /> AI isn&apos;t set up here yet, so drafts come from a simple template.
                   </p>
                 </CardBody>
               )}
               {briefOpen && (
               <CardBody id="brief-body" className="space-y-4">
-                <Field label="Topic" htmlFor="topic" hint="One or two sentences. Include any facts you want used — the AI won't invent them.">
+                <Field label="What's the post about?" htmlFor="topic" hint="One or two sentences. Add any facts you want in it, like dates or prices. The AI won't make them up.">
                   <Textarea
                     id="topic"
                     className="min-h-20"
@@ -423,7 +463,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Account" htmlFor="account">
                     <Select id="account" value={accountId} onChange={(e) => { setAccountId(e.target.value); setDirty(true); }}>
-                      <option value="">No account yet — pick a platform</option>
+                      <option value="">No account yet: pick a platform</option>
                       {options.accounts.map((a) => (
                         <option key={a.id} value={a.id}>
                           {getPlatform(a.platform).name} · {a.name}
@@ -464,16 +504,23 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                       </Select>
                     </Field>
                   )}
+                </div>
+                <button type="button" onClick={() => setAdvanced((a) => !a)} className="flex items-center gap-1 text-[13px] font-medium text-muted hover:text-fg" aria-expanded={advanced} aria-controls="brief-more">
+                  <ChevronDown className={cn("size-4 transition-transform", advanced && "rotate-180")} /> More options: goal, theme, tone, language, length
+                </button>
+                {advanced && (
+                <div id="brief-more" className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Goal" htmlFor="goal">
                     <Select id="goal" value={c.goal} onChange={(e) => set("goal", e.target.value)}>
                       {GOALS.map((g) => (
                         <option key={g.value} value={g.value}>
-                          {g.label} — {g.description}
+                          {g.label}: {g.description}
                         </option>
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Content pillar" htmlFor="pillar" tip="Pillars are recurring themes. Tagging posts lets analytics compare topics.">
+                  <Field label="Theme" htmlFor="pillar" tip="Your content themes (pillars). Tagging posts lets Results compare topics.">
                     <Select id="pillar" value={c.pillarId} onChange={(e) => set("pillarId", e.target.value)}>
                       <option value="">None</option>
                       {options.pillars.map((p) => (
@@ -511,12 +558,8 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                     />
                   </Field>
                 </div>
-                <button type="button" onClick={() => setAdvanced((a) => !a)} className="flex items-center gap-1 text-[13px] font-medium text-muted hover:text-fg" aria-expanded={advanced}>
-                  <ChevronDown className={cn("size-4 transition-transform", advanced && "rotate-180")} /> Call to action & constraints
-                </button>
-                {advanced && (
                   <div className="grid gap-4 sm:grid-cols-3">
-                    <Field label="Preferred call to action" htmlFor="bcta" hint="The AI works this into the draft.">
+                    <Field label="Call to action" htmlFor="bcta" hint="What people should do next. The AI works it in.">
                       <Input id="bcta" list="cta-options" value={brief.cta} onChange={(e) => setBrief({ ...brief, cta: e.target.value })} />
                       <datalist id="cta-options">
                         {options.brand.ctaPreferences.map((x) => (
@@ -531,24 +574,25 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                       <Input id="exc" value={brief.exclude} onChange={(e) => setBrief({ ...brief, exclude: e.target.value })} placeholder="e.g. prices" />
                     </Field>
                   </div>
+                </div>
                 )}
                 <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 text-xs text-muted">
                     <div className="flex items-center gap-2">
                       <span>
-                        AI generations this month: <span className="font-medium text-fg tabular">{aiUsage.used}</span> / {aiUsage.limit}
+                        AI writing this month: <span className="font-medium text-fg tabular">{aiUsage.used}</span> of {aiUsage.limit}
                       </span>
                     </div>
                     <Progress value={(aiUsage.used / Math.max(1, aiUsage.limit)) * 100} className="mt-1.5 w-40" tone={aiUsage.used / aiUsage.limit > 0.9 ? "warning" : "primary"} />
                     {options.ai.provider === "offline-template" && (
                       <p className="mt-1.5 flex items-center gap-1 text-warning">
-                        <Info className="size-3" /> Offline template mode — no AI provider configured in this environment.
+                        <Info className="size-3" /> AI isn&apos;t set up here yet, so drafts come from a simple template.
                       </p>
                     )}
                   </div>
                   {/* Regenerating replaces reviewed text, so it isn't a second primary next to Approve/Schedule. */}
                   <Button variant={c.caption || c.hook ? "secondary" : "primary"} onClick={() => generate()} loading={gen.pending && !regenField} disabled={gen.pending}>
-                    <WandSparkles /> {c.caption || c.hook ? "Regenerate all" : "Generate draft"}
+                    <WandSparkles /> {c.caption || c.hook ? "Write it again" : "Write it with AI"}
                   </Button>
                 </div>
               </CardBody>
@@ -558,30 +602,27 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
 
           <Card id="content-card" className="scroll-mt-20" aria-busy={drafting || undefined}>
             <CardHeader
-              title={<span className="flex items-center gap-2">{!readOnly && <Step n={2} />} Content</span>}
+              title={<span className="flex items-center gap-2">{!readOnly && <Step n={2} />} Caption</span>}
               description={
                 item && ["published", "publishing"].includes(item.status)
                   ? "Published posts can't be edited. Duplicate it to make a new version."
                   : !options.can.create
                     ? "View only. Your role can't edit posts."
                     : hasDraft
-                      ? "Everything is editable. Regenerate individual parts without losing the rest."
-                      : "Write it yourself or generate a draft above. Everything stays editable."
+                      ? "Change anything you like. Rewrite one part and the rest stays."
+                      : "Write it yourself, or let the AI write it in step 1. You can change everything."
               }
             />
             <CardBody className="space-y-4">
               <div role="status" aria-live="polite" className="empty:mb-0">
                 {drafting && (
                   <p className="flex items-center gap-2 rounded-lg border border-border bg-subtle px-3 py-2 text-[13px] text-fg-2">
-                    <Loader2 className="size-4 animate-spin text-primary" /> Generating your draft…
+                    <Loader2 className="size-4 animate-spin text-primary" /> Writing your post…
                   </p>
                 )}
               </div>
               <fieldset disabled={readOnly} className={cn("space-y-4 transition-opacity", drafting && "opacity-60")}>
-                <Field label="Internal title" htmlFor="title" hint="Only visible to your team.">
-                  <Input id="title" value={c.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Brunch launch — teaser" />
-                </Field>
-                <RegenField label="Hook" field="hook" onRegen={generate} busy={regenField === "hook"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.hook.trim()} tip="The first line people see. It decides whether they keep reading.">
+                <RegenField label="First line" field="hook" onRegen={generate} busy={regenField === "hook"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.hook.trim()} tip="The first line people see (the hook). It decides whether they keep reading.">
                   <Input id="hook" value={c.hook} onChange={(e) => set("hook", e.target.value)} />
                 </RegenField>
                 <RegenField
@@ -603,12 +644,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                 >
                   <Textarea id="caption" className="min-h-40" value={c.caption} onChange={(e) => set("caption", e.target.value)} />
                 </RegenField>
-                {VIDEO_FORMATS.includes(c.format) && (
-                  <RegenField label="Video script" field="script" onRegen={generate} busy={regenField === "script"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.script.trim()}>
-                    <Textarea id="script" className="min-h-28 font-mono text-[13px]" value={c.script} onChange={(e) => set("script", e.target.value)} />
-                  </RegenField>
-                )}
-                <RegenField label="Call to action" field="cta" onRegen={generate} busy={regenField === "cta"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.cta.trim()}>
+                <RegenField label="Call to action" field="cta" onRegen={generate} busy={regenField === "cta"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.cta.trim()} tip="What people should do next, e.g. Book a table or Visit the link in bio.">
                   <Input id="cta" value={c.cta} onChange={(e) => set("cta", e.target.value)} />
                 </RegenField>
                 <RegenField
@@ -643,9 +679,24 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
                     </div>
                   )}
                 </RegenField>
-                <RegenField label="Alt text" field="altText" onRegen={generate} busy={regenField === "altText"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.altText.trim()} tip="Describes your image for people using screen readers.">
-                  <Textarea id="altText" className="min-h-16" value={c.altText} onChange={(e) => set("altText", e.target.value)} />
-                </RegenField>
+                <button type="button" onClick={() => setMoreFields((m) => !m)} className="flex items-center gap-1 text-[13px] font-medium text-muted hover:text-fg" aria-expanded={moreFields} aria-controls="content-more">
+                  <ChevronDown className={cn("size-4 transition-transform", moreFields && "rotate-180")} /> More: name for your team, image description{VIDEO_FORMATS.includes(c.format) ? ", video script" : ""}
+                </button>
+                {moreFields && (
+                  <div id="content-more" className="space-y-4">
+                    <Field label="Name for your team" htmlFor="title" hint="Only your team sees this. It helps you find the post later.">
+                      <Input id="title" value={c.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Brunch launch teaser" />
+                    </Field>
+                    <RegenField label="Image description" field="altText" onRegen={generate} busy={regenField === "altText"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.altText.trim()} tip="Alt text: describes your image for people who use screen readers.">
+                      <Textarea id="altText" className="min-h-16" value={c.altText} onChange={(e) => set("altText", e.target.value)} />
+                    </RegenField>
+                    {VIDEO_FORMATS.includes(c.format) && (
+                      <RegenField label="Video script" field="script" onRegen={generate} busy={regenField === "script"} readOnly={readOnly} hasDraft={hasDraft} isEmpty={!c.script.trim()} tip="What to say or show if you film the video yourself.">
+                        <Textarea id="script" className="min-h-28 font-mono text-[13px]" value={c.script} onChange={(e) => set("script", e.target.value)} />
+                      </RegenField>
+                    )}
+                  </div>
+                )}
               </fieldset>
 
               {c.reviewFlags.length > 0 && (
@@ -677,6 +728,8 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
           </Card>
 
           <MediaCard
+            onMake={openMaker}
+            opening={opening}
             readOnly={readOnly}
             selected={selectedMedia}
             library={[...extraMedia, ...options.media.filter((m) => !extraMedia.some((e) => e.id === m.id))]}
@@ -691,7 +744,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
           <Card>
             <CardHeader
               title="Preview"
-              description="Approximate — platforms render slightly differently on each device."
+              description="Close to how it will look. Each app shows posts a little differently."
               action={<PlatformIcon platform={platform.id} size="sm" />}
             />
             <CardBody>
@@ -712,7 +765,7 @@ export function Studio({ options, item, prefill = {} }: { options: StudioOptions
           {hasDraft && <ContentScoreCard score={score} />}
 
           <Card>
-            <CardHeader title="Checks" description={`${platform.name} · ${FORMAT_LABELS[c.format as Format] ?? c.format}`} />
+            <CardHeader title="Before you post" description={`${platform.name} · ${FORMAT_LABELS[c.format as Format] ?? c.format}`} />
             <CardBody className="space-y-3">
               {validations.length === 0 && c.reviewFlags.length === 0 ? (
                 <p className="flex items-center gap-2 text-sm text-success">
@@ -827,14 +880,14 @@ function RegenField({
   onRegen: (fields: Field[]) => void;
   busy: boolean;
   readOnly: boolean;
-  /** Per-field actions only appear once the post has text; before that "Generate draft" is the one AI action. */
+  /** Per-field actions only appear once the post has text; before that "Write it with AI" is the one AI action. */
   hasDraft: boolean;
   isEmpty: boolean;
   counter?: React.ReactNode;
   tip?: string;
   children: React.ReactNode;
 }) {
-  const verb = busy ? (isEmpty ? "Generating" : "Regenerating") : isEmpty ? "Generate" : "Regenerate";
+  const verb = busy ? (isEmpty ? "Writing" : "Rewriting") : isEmpty ? "Write" : "Rewrite";
   return (
     <div className="space-y-1.5">
       <div className="flex min-h-7 items-center justify-between gap-2">
@@ -867,7 +920,12 @@ function MediaCard({
   onChange,
   onUploaded,
   uploadsEnabled,
+  onMake,
+  opening,
 }: {
+  /** Opens the Photo or Video maker for this post. */
+  onMake: (kind: "photo" | "video") => void;
+  opening: "photo" | "video" | null;
   uploadsEnabled: boolean;
   selected: MediaItem[];
   library: MediaItem[];
@@ -884,13 +942,31 @@ function MediaCard({
   return (
     <Card>
       <CardHeader
-        title={<span className="flex items-center gap-2">{!readOnly && <Step n={3} />} Media</span>}
-        description="Images or video for this post. The first item is the cover."
+        title={<span className="flex items-center gap-2">{!readOnly && <Step n={3} />} Photo or video</span>}
+        description={selected.length ? "The first one is the cover." : "Add your own, or make one here for free."}
         action={
-          !readOnly && (
-            <Button size="sm" variant="secondary" onClick={openPicker}>
-              <ImagePlus /> Add media
-            </Button>
+          !readOnly &&
+          selected.length > 0 && (
+            <>
+              <Button size="sm" variant="secondary" onClick={openPicker}>
+                <ImagePlus /> Add your own
+              </Button>
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button size="sm" variant="secondary" loading={!!opening}>
+                    <Palette /> Make one <ChevronDown />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent>
+                  <MenuItem onSelect={() => onMake("photo")}>
+                    <Palette /> Design a photo
+                  </MenuItem>
+                  <MenuItem onSelect={() => onMake("video")}>
+                    <Clapperboard /> Make a video
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            </>
           )
         }
       />
@@ -899,17 +975,27 @@ function MediaCard({
           readOnly ? (
             <p className="rounded-lg border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted">No media attached.</p>
           ) : (
-            <button
-              type="button"
-              onClick={openPicker}
-              className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong px-4 py-6 text-center transition-colors hover:border-primary hover:bg-subtle"
-            >
-              <span className="flex size-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                <ImagePlus className="size-4" />
-              </span>
-              <span className="text-sm font-medium text-fg">Add images or video</span>
-              <span className="text-xs text-muted">{uploadsEnabled ? "Choose from your library or upload new files" : "Choose from your media library"}</span>
-            </button>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {[
+                { key: "own", icon: ImagePlus, title: "Add your own", text: uploadsEnabled ? "From your library, or upload" : "From your media library", onClick: openPicker },
+                { key: "photo", icon: Palette, title: "Design a photo", text: "Pick a style and add words", onClick: () => onMake("photo") },
+                { key: "video", icon: Clapperboard, title: "Make a video", text: "A short Reel with moving words", onClick: () => onMake("video") },
+              ].map((o) => (
+                <button
+                  key={o.key}
+                  type="button"
+                  onClick={o.onClick}
+                  disabled={!!opening}
+                  className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong px-3 py-5 text-center transition-colors hover:border-primary hover:bg-subtle disabled:opacity-60"
+                >
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                    {opening === o.key ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <o.icon className="size-4" aria-hidden />}
+                  </span>
+                  <span className="text-sm font-medium text-fg">{o.title}</span>
+                  <span className="text-xs text-muted">{o.text}</span>
+                </button>
+              ))}
+            </div>
           )
         ) : (
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -934,8 +1020,8 @@ function MediaCard({
       </CardBody>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          title="Add media"
-          description="Select from your library or upload new files."
+          title="Add your own photos or videos"
+          description="Pick from your library or upload new files. The first one you pick is the cover."
           className="max-w-3xl"
           footer={
             <>
@@ -1014,7 +1100,7 @@ function PublishPanel({
   const status = item?.status ?? "draft";
   const needsApproval = options.requireApproval && !["approved", "scheduled"].includes(status) && !(status === "failed");
   const blockedReason =
-    !options.emailVerified ? "Verify your email to schedule posts." : !account ? "Choose an account in the brief." : route.mode === "blocked" ? route.text : errors ? "Fix the checks above first." : null;
+    !options.emailVerified ? "Verify your email to schedule posts." : !account ? "Choose an account in step 1." : route.mode === "blocked" ? route.text : errors ? "Fix the checks above first." : null;
 
   const withSave = async (fn: (id: string) => Promise<unknown>) => {
     const id = await persist();
@@ -1023,7 +1109,7 @@ function PublishPanel({
 
   return (
     <Card>
-      <CardHeader title="Publish" description={item?.scheduledAt && status === "scheduled" ? `Scheduled for ${formatInZone(item.scheduledAt, tz)}` : `Times shown in ${timeZoneLabel(tz)}`} />
+      <CardHeader title="Schedule or post" description={item?.scheduledAt && status === "scheduled" ? `Scheduled for ${formatInZone(item.scheduledAt, tz)}` : `Times shown in ${timeZoneLabel(tz)}`} />
       <CardBody className="space-y-4">
         <div className={cn("flex gap-2.5 rounded-lg px-3 py-2.5 text-xs", route.mode === "direct" ? "bg-success-soft text-success" : route.mode === "blocked" ? "bg-danger-soft text-danger" : route.mode === "none" ? "bg-subtle text-muted" : "bg-info-soft text-info")}>
           <Send className="mt-0.5 size-3.5 shrink-0" />
@@ -1048,7 +1134,7 @@ function PublishPanel({
             <p className="flex items-center gap-2 text-sm text-success">
               <CheckCircle2 className="size-4" /> {item?.simulated ? "Simulated publish" : "Published"} {item?.publishedAt && formatInZone(item.publishedAt, tz)}
             </p>
-            {item?.simulated && <p className="text-xs text-muted">Demo account — nothing was sent to a platform.</p>}
+            {item?.simulated && <p className="text-xs text-muted">Demo account: nothing was sent to a platform.</p>}
             {item?.publishMode === "reminder" && <p className="text-xs text-muted">Marked as published manually (reminder workflow).</p>}
             {item?.publishedUrl && (
               <a href={item.publishedUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
@@ -1093,8 +1179,8 @@ function PublishPanel({
             {needsApproval && options.can.create ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted">This workspace requires approval before scheduling.</p>
-                {blockedReason && blockedReason !== "Choose an account in the brief." && <BlockedReason>{blockedReason}</BlockedReason>}
-                <Button className="w-full" loading={submit.pending || false} disabled={!!blockedReason && blockedReason !== "Choose an account in the brief."} onClick={() => withSave((id) => submit.run({ id }))}>
+                {blockedReason && blockedReason !== "Choose an account in step 1." && <BlockedReason>{blockedReason}</BlockedReason>}
+                <Button className="w-full" loading={submit.pending || false} disabled={!!blockedReason && blockedReason !== "Choose an account in step 1."} onClick={() => withSave((id) => submit.run({ id }))}>
                   <Send /> Submit for approval
                 </Button>
               </div>
@@ -1344,7 +1430,8 @@ function HistoryCard({ item, readOnly }: { item: StudioItem; readOnly: boolean }
               <li key={a.id} className="text-[13px]">
                 <p className="text-fg-2">
                   <span className="font-medium text-fg">{a.by}</span> {ACTION_LABEL[a.action] ?? a.action}
-                  <span className="text-faint"> · {relativeTime(a.createdAt)}</span>
+                  {/* "12 seconds ago" can tick over between the server render and the browser's. */}
+                  <span className="text-faint" suppressHydrationWarning> · {relativeTime(a.createdAt)}</span>
                 </p>
                 {a.note && a.action !== "scheduled" && a.action !== "rescheduled" && <p className="mt-0.5 rounded-md bg-subtle px-2 py-1 text-xs text-fg-2">{a.note}</p>}
               </li>
@@ -1360,7 +1447,7 @@ function HistoryCard({ item, readOnly }: { item: StudioItem; readOnly: boolean }
                 <li key={v.versionNumber} className="flex items-center justify-between gap-2 text-[13px]">
                   <span>
                     <span className="font-medium">v{v.versionNumber}</span>
-                    <span className="text-muted">
+                    <span className="text-muted" suppressHydrationWarning>
                       {" "}
                       · {v.by} · {relativeTime(v.createdAt)}
                     </span>

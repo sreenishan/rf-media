@@ -4,7 +4,7 @@ import * as React from "react";
 import { NavLink as Link } from "@/components/nav-progress";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Clock, PanelLeftClose, PanelLeftOpen, Sparkles, TriangleAlert } from "lucide-react";
-import { ALL_NAV_ITEMS, NAV } from "@/components/shell/nav";
+import { NAV, activeNavItem } from "@/components/shell/nav";
 import { WorkspaceSwitcher, type WorkspaceOption } from "@/components/shell/workspace-switcher";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -18,14 +18,6 @@ export type SidebarProps = {
   badges: Record<string, number>;
 };
 
-function matches(pathname: string, href: string) {
-  return href === "/app" ? pathname === "/app" : pathname === href || pathname.startsWith(href + "/");
-}
-
-/** Active when it's the most specific match, so "/app/studio/plan" highlights Content plans, not AI studio too. */
-function isActive(pathname: string, href: string) {
-  return matches(pathname, href) && !ALL_NAV_ITEMS.some((n) => n.href !== href && n.href.startsWith(href + "/") && matches(pathname, n.href));
-}
 
 /** Count badges: a to-do (waiting for review) and a problem (failed to publish) must not look the same. */
 const BADGES: Record<string, { cls: string; activeCls: string; dot: string; label: (n: number) => string }> = {
@@ -49,6 +41,7 @@ export function SidebarNav({
   variant?: "sidebar" | "drawer";
 }) {
   const pathname = usePathname();
+  const activeItem = activeNavItem(pathname);
   const navRef = React.useRef<HTMLElement>(null);
   const [canScrollDown, setCanScrollDown] = React.useState(false);
   const drawer = variant === "drawer";
@@ -91,7 +84,8 @@ export function SidebarNav({
               {group.label && collapsed && <div className="mx-2 mb-2 h-px bg-border" />}
               <ul className="space-y-0.5">
                 {group.items.map((item) => {
-                  const active = isActive(pathname, item.href);
+                  // Only the most specific match is active, so "/app/studio/plan" highlights Plan many posts, not Create too.
+                  const active = activeItem?.href === item.href;
                   const badge = badges[item.href];
                   const tone = BADGES[item.href] ?? DEFAULT_BADGE;
                   const badgeLabel = badge ? tone.label(badge) : null;

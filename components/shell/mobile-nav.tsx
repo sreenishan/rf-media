@@ -24,7 +24,7 @@ export function useMobileNav() {
 const TABS: { href: string; label: string; icon: LucideIcon; match: (path: string) => boolean }[] = [
   { href: "/app", label: "Home", icon: LayoutDashboard, match: (p) => p === "/app" },
   { href: "/app/calendar", label: "Calendar", icon: CalendarDays, match: (p) => p.startsWith("/app/calendar") },
-  { href: "/app/analytics", label: "Analytics", icon: ChartLine, match: (p) => p.startsWith("/app/analytics") },
+  { href: "/app/analytics", label: "Results", icon: ChartLine, match: (p) => p.startsWith("/app/analytics") },
 ];
 
 /**
@@ -34,7 +34,7 @@ const TABS: { href: string; label: string; icon: LucideIcon; match: (path: strin
 export function MobileTabBar({ attention, failed }: { attention: number; failed: number }) {
   const pathname = usePathname();
   const { open, setOpen } = useMobileNav();
-  const createActive = pathname.startsWith("/app/studio");
+  const createActive = (pathname.startsWith("/app/studio") && !pathname.startsWith("/app/studio/plan")) || pathname.startsWith("/app/create");
   const coveredByTabs = TABS.some((t) => t.match(pathname)) || createActive;
 
   const tab = (t: (typeof TABS)[number]) => {
@@ -62,8 +62,8 @@ export function MobileTabBar({ attention, failed }: { attention: number; failed:
         {tab(TABS[1]!)}
         <div className="flex flex-1 items-start justify-center">
           <Link
-            href="/app/studio"
-            aria-label="Create post"
+            href="/app/create"
+            aria-label="Create: caption, photo or video"
             aria-current={createActive ? "page" : undefined}
             className="-mt-4 flex size-14 items-center justify-center rounded-2xl bg-brand bg-brand-gradient text-white shadow-[var(--shadow-primary)] ring-4 ring-bg transition-transform active:scale-95"
           >

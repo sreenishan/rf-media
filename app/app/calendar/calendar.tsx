@@ -424,7 +424,7 @@ function ListView(props: Parameters<typeof CalendarView>[0] & { href: (p: Record
         <EmptyState
           icon={CalendarX2}
           title="No content found"
-          description="Create a post in the AI studio or plan ideas from your strategy."
+          description="Create a post, or find ideas in What to post."
           action={props.canCreate && <ButtonLink href="/app/studio">Create post</ButtonLink>}
         />
       </Card>
@@ -574,7 +574,7 @@ function QuickCreate({ date, timezone, options, onClose }: { date: string; timez
               <Input id="qtime" name="time" type="time" defaultValue="10:00" />
             </Field>
           </div>
-          <p className="text-xs text-muted">This adds an idea to the calendar. Open it in the AI studio to write and schedule it.</p>
+          <p className="text-xs text-muted">This adds an idea to the calendar. Open it to write the post and schedule it.</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={onClose}>
               Cancel

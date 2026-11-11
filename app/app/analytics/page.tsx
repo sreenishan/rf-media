@@ -17,7 +17,7 @@ import { AccountFilter } from "./account-filter";
 import { hashtagPerformance } from "@/lib/analytics/hashtags";
 import { HashtagInsightsCard } from "@/components/hashtag-insights";
 
-export const metadata = { title: "Analytics" };
+export const metadata = { title: "Results" };
 
 type SP = { range?: string; account?: string; sort?: string };
 
@@ -83,8 +83,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader
-        title="Analytics"
-        description="Account and post performance from connected platforms. The info icons explain how each metric is calculated."
+        title="Results"
+        description="How your accounts and posts are doing, from the platforms you connected. Tap an info icon to see how a number is worked out."
         actions={
           <>
             <AccountFilter accounts={allAccounts.map((a) => ({ id: a.id, label: `${getPlatform(a.platform).name} · ${a.displayName}` }))} value={sp.account ?? ""} />
@@ -196,7 +196,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
               <CardHeader title="By content pillar" description="Which themes resonate. Untagged posts are excluded." tip={FORMULAS.engagementRate} />
               <CardBody>
                 {ov.byPillar.length === 0 ? (
-                  <EmptyState title="No posts tagged with pillars" description="Tag posts with a content pillar in the studio to compare topics." className="py-6" />
+                  <EmptyState title="No posts tagged with pillars" description="Give posts a theme (under More options when you write a post) to compare topics." className="py-6" />
                 ) : (
                   <>
                     <CompareBars

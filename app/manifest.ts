@@ -21,9 +21,9 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Create post", url: "/app/studio", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Create", url: "/app/create", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Calendar", url: "/app/calendar", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "Analytics", url: "/app/analytics", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Results", url: "/app/analytics", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

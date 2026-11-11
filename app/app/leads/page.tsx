@@ -20,7 +20,7 @@ import { LeadScoreBadge, biggestGap } from "@/components/lead-score";
 const LEAD_SCORE_HELP =
   "0–100 from stage, expected value, how often leads from this source close, the campaign's track record and how recently the lead was updated. Hover a score for the reasons. Won and lost leads aren't scored.";
 
-export const metadata = { title: "Leads & revenue" };
+export const metadata = { title: "Leads & sales" };
 
 const RANGES = { "30": 30, "90": 90, "365": 365 } as const;
 
@@ -118,7 +118,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader
-        title="Leads & revenue"
+        title="Leads & sales"
         description="Record enquiries and sales from social, and see how reach turns into revenue."
         actions={
           <>

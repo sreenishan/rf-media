@@ -3,7 +3,7 @@ import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlem
 import { PageHeader } from "@/components/ui/misc";
 import { AssistantChat } from "./chat";
 
-export const metadata = { title: "AI assistant" };
+export const metadata = { title: "Ask AI" };
 
 export default async function AssistantPage() {
   const ctx = await requireWorkspace();
@@ -11,7 +11,7 @@ export default async function AssistantPage() {
   return (
     <>
       <PageHeader
-        title="AI assistant"
+        title="Ask AI"
         description="Ask questions about this workspace. Answers come only from your own data, and every answer links to where its numbers come from."
       />
       <AssistantChat ai={{ used, limit: aiLimit(ent.plan) }} />

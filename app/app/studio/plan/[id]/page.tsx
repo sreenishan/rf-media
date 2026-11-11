@@ -58,7 +58,7 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
       <PageHeader
         eyebrow={
           <Link href="/app/studio/plan" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
-            <ArrowLeft className="size-3.5" /> Content plans
+            <ArrowLeft className="size-3.5" /> Plan many posts
           </Link>
         }
         title={plan.name}

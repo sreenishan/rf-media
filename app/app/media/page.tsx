@@ -5,7 +5,7 @@ import { uploadsEnabled } from "@/lib/media";
 import { PageHeader } from "@/components/ui/misc";
 import { MediaLibrary } from "./library";
 
-export const metadata = { title: "Media library" };
+export const metadata = { title: "Photos & videos" };
 
 export default async function MediaPage() {
   const ctx = await requireWorkspace();
@@ -22,7 +22,7 @@ export default async function MediaPage() {
   }
   return (
     <>
-      <PageHeader title="Media library" description="Upload and organise images and videos. We check dimensions and formats against each platform before you schedule." />
+      <PageHeader title="Photos & videos" description="Your media library. Upload photos and videos, or find the designs and videos you made in Create. We check sizes and formats for each platform before you schedule." />
       <MediaLibrary
         canManage={ctx.can("media.manage")}
         uploadsEnabled={uploadsEnabled}

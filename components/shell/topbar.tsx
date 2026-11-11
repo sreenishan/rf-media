@@ -20,6 +20,9 @@ import {
   Link2,
   IndianRupee,
   Loader2,
+  PenLine,
+  ImageIcon,
+  Clapperboard,
 } from "lucide-react";
 import { ALL_NAV_ITEMS, titleFor } from "@/components/shell/nav";
 import { PlanStatus, SidebarNav } from "@/components/shell/sidebar";
@@ -178,7 +181,7 @@ export function Topbar({
             </MenuItem>
             <MenuItem asChild>
               <Link href="/app/billing">
-                <CreditCard /> Billing & usage
+                <CreditCard /> Plan & billing
               </Link>
             </MenuItem>
             <MenuItem asChild>
@@ -292,10 +295,15 @@ type Row = { label: string; href: string; meta: string; icon: React.ComponentTyp
 type Section = { key: string; heading: string; rows: Row[] };
 
 // Pages that live outside the sidebar but should still be reachable from search.
-const PALETTE_ONLY_PAGES = [{ href: "/app/notifications", label: "Notifications", icon: Bell, description: "Approvals, publishing results and account alerts", keywords: "alerts inbox" }];
+const PALETTE_ONLY_PAGES = [
+  { href: "/app/studio", label: "Write a caption", icon: PenLine, description: "AI writes a post for you to check and schedule", keywords: "new post create ai studio caption" },
+  { href: "/app/create/photo", label: "Design a photo", icon: ImageIcon, description: "One image, a carousel or a Story from a template", keywords: "create design image carousel story template" },
+  { href: "/app/create/video", label: "Make a video", icon: Clapperboard, description: "A short video with moving words, for Reels", keywords: "create reel video animation template" },
+  { href: "/app/notifications", label: "Notifications", icon: Bell, description: "Approvals, posting results and account alerts", keywords: "alerts inbox" },
+];
 const PALETTE_PAGES = [...ALL_NAV_ITEMS, ...PALETTE_ONLY_PAGES];
 // Suggested destinations before anything is typed (looked up by href so labels stay in sync with nav.ts).
-const JUMP_TO = ["/app/studio", "/app/calendar", "/app/approvals", "/app/analytics", "/app/accounts", "/app/leads"];
+const JUMP_TO = ["/app/create", "/app/calendar", "/app/approvals", "/app/analytics", "/app/accounts", "/app/leads"];
 
 function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const router = useRouter();

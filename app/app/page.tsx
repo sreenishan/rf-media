@@ -19,8 +19,9 @@ import { ButtonLink } from "@/components/ui/button";
 import { DataSource, DemoNotice, PlatformIcon, PriorityBadge, StatusBadge, ConfidenceBadge, EffortBadge } from "@/components/domain";
 import { TrendChart } from "@/components/charts";
 import { RangeLinks } from "@/components/range-links";
+import { CreateShortcuts } from "@/components/create-options";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Home" };
 
 function greeting(tz: string) {
   const h = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date()));
@@ -66,8 +67,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const setup = [
     { done: !!brand?.audienceDescription, label: "Complete your brand profile", href: "/app/brand" },
     { done: ov.accounts.length > 0, label: "Connect a social account", href: "/app/accounts" },
-    { done: auditCount > 0, label: "Run your first account audit", href: "/app/audit" },
-    { done: contentCount > 0, label: "Create your first post", href: "/app/studio" },
+    { done: auditCount > 0, label: "Run your first account check-up", href: "/app/audit" },
+    { done: contentCount > 0, label: "Create your first post", href: "/app/create" },
   ];
   const setupDone = setup.filter((s) => s.done).length;
   const sourceLabel = ov.accounts.every((a) => a.isDemo) ? "Demo data (sample accounts)" : ov.hasDemo ? "Demo data + connected platforms" : "Connected platforms (platform-reported)";
@@ -80,8 +81,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         actions={
           <>
             <RangeLinks current={range.days} />
-            <ButtonLink href="/app/studio">
-              <WandSparkles /> Create post
+            <ButtonLink href="/app/create">
+              <WandSparkles /> Create
             </ButtonLink>
           </>
         }
@@ -116,13 +117,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
       )}
 
+      {ctx.can("content.create") && (
+        <section aria-label="Create" className="mb-6">
+          <CreateShortcuts />
+        </section>
+      )}
+
       {setupDone < setup.length && (
         <Card className="mb-6">
           <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center">
             <div className="md:w-64">
               <p className="text-[15px] font-semibold">Finish setting up</p>
               <p className="mt-0.5 text-[13px] text-muted">
-                {setupDone} of {setup.length} done — each step makes recommendations more useful.
+                {setupDone} of {setup.length} done. Each step makes recommendations more useful.
               </p>
               <Progress value={(setupDone / setup.length) * 100} label="Setup progress" valueText={`${setupDone} of ${setup.length} steps done`} className="mt-3" />
             </div>
@@ -266,7 +273,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           />
           <CardBody>
             {upcoming.length === 0 ? (
-              <EmptyState icon={CalendarDays} title="Nothing planned yet" description="Plan a week of posts to stay consistent." action={<ButtonLink href="/app/studio" size="sm" variant="secondary">Create a post</ButtonLink>} className="py-6" />
+              <EmptyState icon={CalendarDays} title="Nothing planned yet" description="Plan a week of posts to stay consistent." action={<ButtonLink href="/app/create" size="sm" variant="secondary">Create a post</ButtonLink>} className="py-6" />
             ) : (
               <ul className="divide-y divide-border">
                 {upcoming.map((u) => (

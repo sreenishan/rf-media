@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { DataSource, DemoNotice } from "@/components/domain";
 import { StrategyClient } from "./client";
 
-export const metadata = { title: "Strategy" };
+export const metadata = { title: "What to post" };
 
 export default async function StrategyPage() {
   const ctx = await requireWorkspace();
@@ -57,8 +57,8 @@ export default async function StrategyPage() {
   return (
     <>
       <PageHeader
-        title="Content strategy"
-        description="Your content pillars are the recurring themes you post about. Balance them around your goals, then turn them into a weekly plan."
+        title="What to post"
+        description="Your content themes (also called pillars) are the topics you keep coming back to. Balance them around your goals, then turn them into a weekly plan."
       />
       {hasDemo && <DemoNotice />}
       <StrategyClient

@@ -7,7 +7,7 @@ import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlem
 import { PageHeader } from "@/components/ui/misc";
 import { RepurposeForm } from "./client";
 
-export const metadata = { title: "Repurpose content" };
+export const metadata = { title: "Turn into posts" };
 
 export default async function RepurposePage() {
   const ctx = await requireWorkspace("content.create");
@@ -25,11 +25,11 @@ export default async function RepurposePage() {
     <>
       <PageHeader
         eyebrow={
-          <Link href="/app/studio" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
-            <ArrowLeft className="size-3.5" /> AI studio
+          <Link href="/app/create" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
+            <ArrowLeft className="size-3.5" /> Create
           </Link>
         }
-        title="Repurpose content"
+        title="Turn something into posts"
         description="Paste a blog post, video script or newsletter. Get a draft for each platform you choose, written for that platform. Only facts from your text and brand profile are used."
       />
       <RepurposeForm

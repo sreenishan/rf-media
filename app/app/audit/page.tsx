@@ -16,7 +16,7 @@ import { ParamSelect } from "@/components/param-select";
 import { RunAuditButton } from "./run-button";
 import { AiReportCard } from "./ai-report";
 
-export const metadata = { title: "Account audit" };
+export const metadata = { title: "Account check-up" };
 // The AI report action runs from this page and can take up to a minute.
 export const maxDuration = 60;
 
@@ -37,8 +37,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
 
   const header = (
     <PageHeader
-      title="Account audit"
-      description="What's working, what to improve, and the evidence behind each finding. Scores are a guide built from transparent components — not a definitive rating."
+      title="Account check-up"
+      description="What's working, what to improve, and the evidence behind each finding. Scores are a guide built from simple, open checks, not a final verdict."
       actions={
         account && (
           <>

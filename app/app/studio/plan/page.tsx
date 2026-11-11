@@ -11,7 +11,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
 import { PlanForm } from "./plan-form";
 
-export const metadata = { title: "Content plans" };
+export const metadata = { title: "Plan many posts" };
 export const maxDuration = 60;
 
 export default async function ContentPlansPage() {
@@ -38,11 +38,11 @@ export default async function ContentPlansPage() {
     <>
       <PageHeader
         eyebrow={
-          <Link href="/app/studio" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
-            <ArrowLeft className="size-3.5" /> AI studio
+          <Link href="/app/create" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
+            <ArrowLeft className="size-3.5" /> Create
           </Link>
         }
-        title="Content plans"
+        title="Plan many posts"
         description="Plan 7, 15 or 30 days of posts at once. The AI picks distinct topics, writes a full draft for each, and places them on your calendar. You review, then send for approval or schedule."
       />
       {plans.length > 0 && (

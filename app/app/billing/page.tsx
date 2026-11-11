@@ -12,7 +12,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PlanPicker, CancelResume } from "./client";
 
-export const metadata = { title: "Billing & usage" };
+export const metadata = { title: "Plan & billing" };
 
 const STATUS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" | "info" }> = {
   trialing: { label: "Trial", tone: "info" },
@@ -47,7 +47,7 @@ export default async function BillingPage() {
 
   return (
     <>
-      <PageHeader title="Billing & usage" description="Your plan, what you've used this month, and receipts." />
+      <PageHeader title="Plan & billing" description="Your plan, what you've used this month, and receipts." />
 
       {ent.status === "past_due" && (
         <Notice tone="warning" icon={AlertTriangle} role="alert" title="Your last payment failed.">

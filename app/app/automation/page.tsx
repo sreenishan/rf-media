@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { AutoContinueSwitch, ModeChooser, PublishingControls } from "./client";
 
-export const metadata = { title: "Automation" };
+export const metadata = { title: "Auto-posting" };
 
 const AUTOMATION_AUDIT: Record<string, string> = {
   "automation.mode_automatic": "Turned on fully automatic mode",
@@ -45,7 +45,7 @@ export default async function AutomationPage() {
   return (
     <>
       <PageHeader
-        title="Automation"
+        title="Auto-posting"
         description="Control what happens without you: whether automation can schedule posts, plans that continue themselves, and an off switch for all publishing."
       />
 
