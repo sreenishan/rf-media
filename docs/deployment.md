@@ -1,8 +1,8 @@
 # Deploying RF Media (staging & production)
 
-Local development uses SQLite and local files. Hosted environments use **PostgreSQL** and **S3-compatible storage**. The app refuses to start in `staging`/`production` if it's configured with local-only settings, and tells you what's wrong.
+Local development uses SQLite and local files. Hosted environments use **PostgreSQL** and remote **file storage**: a private **Vercel Blob** store, or an S3-compatible bucket. The app refuses to start in `staging`/`production` if it's configured with local-only settings, and tells you what's wrong.
 
-Staging and production should be **separate**: separate databases, buckets, secrets, and OAuth apps or redirect URLs.
+Staging and production should be **separate**: separate databases, file stores, secrets, and OAuth apps or redirect URLs.
 
 ## What you need
 
@@ -10,7 +10,7 @@ Staging and production should be **separate**: separate databases, buckets, secr
 |---|---|---|
 | App hosting | **Vercel** (Option A) or **Railway** (Option B) | Render, Fly.io, any VPS with Docker |
 | PostgreSQL | **Neon** (free tier, Singapore region) | Supabase, Railway Postgres, AWS RDS |
-| File storage | **Cloudflare R2** (free 10 GB, no egress fees) | AWS S3, Backblaze B2 |
+| File storage | **Vercel Blob** (free on the Hobby plan, never charges) | Cloudflare R2 (free 10 GB), AWS S3, Backblaze B2 |
 | Scheduler (every minute) | Vercel Cron (Pro) / Railway worker | cron-job.org (free) |
 | Email (optional) | Resend | — |
 
@@ -24,12 +24,14 @@ APP_URL=https://staging.yourdomain.com          # must be https
 DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
 ENCRYPTION_KEY=...   # node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 CRON_SECRET=...      # node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
-STORAGE_DRIVER=s3
-S3_BUCKET=rf-media-staging
-S3_REGION=auto
-S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com   # R2; leave empty for AWS S3
-S3_ACCESS_KEY_ID=...
-S3_SECRET_ACCESS_KEY=...
+STORAGE_DRIVER=vercel-blob   # a private Blob store connected to the project (Option A, step 2)
+# Or an S3-compatible bucket (see "File storage with an S3-compatible bucket"):
+# STORAGE_DRIVER=s3
+# S3_BUCKET=rf-media-staging
+# S3_REGION=auto
+# S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com   # R2; leave empty for AWS S3
+# S3_ACCESS_KEY_ID=...
+# S3_SECRET_ACCESS_KEY=...
 # Optional: AI drafts (one of these; order of preference Anthropic, xAI, Groq)
 ANTHROPIC_API_KEY=...
 XAI_API_KEY=...            # xAI (Grok); model via XAI_MODEL, default grok-4.7
@@ -41,23 +43,14 @@ EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
 - **Never reuse** `ENCRYPTION_KEY` between staging and production. Never change it once real accounts are connected: stored LinkedIn/Meta tokens can't be decrypted with a new key, and users would need to reconnect.
 - In **staging**, demo accounts, simulated publishing and simulated checkout stay available (labelled). In **production** they are disabled.
 
-## Option A — Vercel + Neon + Cloudflare R2 (no Docker)
+## Option A — Vercel + Neon + Vercel Blob (no Docker)
 
 1. **Database:** create a Neon project (region: Singapore, closest to India) and copy the connection string.
-2. **Storage:** in Cloudflare → R2, create a bucket (`rf-media-staging`), then an API token with *Object Read & Write* for that bucket. Note the account ID, access key and secret. Then add the bucket's **CORS policy** (bucket → Settings → CORS policy), with the site's address:
+2. **Storage:** in the Vercel project → **Storage → Create → Blob**, set access to **Private**, and connect the store to the project (Production and Preview). Tick **Add a read-write token env var to this connection**: the app signs in with Vercel's OIDC token (connecting adds `BLOB_STORE_ID`), and the token is the fallback. Then set `STORAGE_DRIVER=vercel-blob`. Use a separate store for production.
 
-   ```json
-   [
-     {
-       "AllowedOrigins": ["https://rf-media-staging.vercel.app"],
-       "AllowedMethods": ["PUT"],
-       "AllowedHeaders": ["Content-Type"],
-       "MaxAgeSeconds": 3600
-     }
-   ]
-   ```
+   Files stay private. The app shows each file through a link signed for it, and Instagram and Facebook get links that expire after 2 hours. Files over 4 MB (most videos) are uploaded straight from the browser to the store, because Vercel refuses requests over 4.5 MB; each upload link accepts only that file's type and size, can't replace an existing file, and expires after 15 minutes. No CORS setup is needed. The Hobby plan includes, each month, 1 GB stored, 10 GB downloaded, 2,000 uploads and 10,000 uncached reads. Past a limit Vercel doesn't charge: the store stops working for 30 days (Vercel emails you first), unless the team moves to Pro.
 
-   Files over 4 MB (most videos) are uploaded straight from the browser to the bucket, because Vercel refuses requests over 4.5 MB. Without this policy the browser blocks those uploads. Smaller files go through the app and work either way. The bucket stays private: each upload link is signed for one file and expires after 15 minutes.
+   To use an S3-compatible bucket instead, see [File storage with an S3-compatible bucket](#file-storage-with-an-s3-compatible-bucket).
 3. **Push the code to GitHub.** The included CI workflow runs tests on SQLite and PostgreSQL on every push.
 4. **Vercel → New Project →** import the repo. `vercel.json` pins functions to Singapore (`sin1`), next to the Neon database. Keep the app and database in the same region: every page makes many queries, and a cross-ocean round trip on each makes the app feel slow. `vercel.json` already sets the build command (`npm run build:pg && npm run db:pg:deploy`, which builds against Postgres and applies migrations). Add the environment variables above.
 5. **Scheduler:** `vercel.json` runs `/api/jobs/run` once a day (daily analytics sync; allowed on every Vercel plan). Vercel adds `Authorization: Bearer $CRON_SECRET` automatically. Scheduled posts need it **every minute** — either upgrade to Vercel Pro and change the schedule to `* * * * *`, or create a free job at cron-job.org:
@@ -85,11 +78,28 @@ docker run --env-file .env.staging -e SKIP_MIGRATIONS=1 rf-media node scripts/wo
 
 To try the whole production-like stack locally (Docker Desktop needed): copy `.env.example` to `.env.compose`, fill in `ENCRYPTION_KEY` and `CRON_SECRET`, and run `docker compose up --build`.
 
+## File storage with an S3-compatible bucket
+
+Any S3-compatible bucket works instead of Vercel Blob (Cloudflare R2, AWS S3, Backblaze B2, MinIO), and it's the option outside Vercel. For Cloudflare R2: create a bucket (`rf-media-staging`), then an API token with *Object Read & Write* for that bucket, and set `STORAGE_DRIVER=s3` and the `S3_*` variables above. Then add the bucket's **CORS policy** (bucket → Settings → CORS policy), with the site's address:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://rf-media-staging.vercel.app"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Files over 4 MB (most videos) are uploaded straight from the browser to the bucket, because Vercel refuses requests over 4.5 MB. Without this policy the browser blocks those uploads. Smaller files go through the app and work either way. The bucket stays private: each upload link is signed for one file and expires after 15 minutes.
+
 ## First deploy checklist
 
 - [ ] `/api/health` returns ok
 - [ ] Sign up, verify email (via Resend, or check the logs), and complete onboarding
-- [ ] Upload an image in the Media library, then reload — it should still be there (confirms S3)
+- [ ] Upload an image in the Media library, then reload — it should still be there (confirms file storage)
 - [ ] Optional demo data (staging only): `DATABASE_URL=... npm run db:pg:seed`
 - [ ] Schedule a post on a demo account 2 minutes ahead; it publishes (simulated) on time (confirms the scheduler)
 - [ ] Register `https://staging.yourdomain.com/api/oauth/<platform>/callback` with each OAuth app you use

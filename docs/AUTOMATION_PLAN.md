@@ -7,6 +7,8 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 > **Update, 7 November 2026:** Instagram (part of B2) is built ahead of the Meta app: connecting, post and daily insights import, and publishing photos, carousels and reels. It's tested against a stand-in for Instagram's API and waits for the Meta app and R2 storage to be verified live ([docs/instagram-setup.md](instagram-setup.md)). Files over 4 MB, such as reel videos, now upload straight from the browser to R2, since Vercel refuses larger requests through the app.
 
 > **Update, 11 November 2026:** Facebook Pages (the rest of B2's publishing) is built ahead of the Meta app: connecting Pages, and publishing text posts, photos, several photos in one post, and videos, with lost-reply recovery so a post is never sent twice. It's tested against a stand-in for Facebook's API and waits for the Meta app's Pages configuration to be verified live ([docs/facebook-setup.md](facebook-setup.md)). Page insights import and YouTube remain.
+>
+> **Update, 11 November 2026 (storage):** file storage can now be a private **Vercel Blob** store (`STORAGE_DRIVER=vercel-blob`), free on Vercel's Hobby plan with no card, in place of R2. Uploads over 4 MB still go straight from the browser to storage, and Instagram and Facebook get links that expire. Where the tables below say R2, any file storage works.
 
 ## 1. What the repository already has
 

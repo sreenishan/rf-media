@@ -32,8 +32,8 @@ export const deleteAsset = workspaceAction("media.manage", z.object({ id: z.stri
   for (const d of drafts) await db.contentItem.update({ where: { id: d.id }, data: { mediaAssetIds: toJson(stringList(d.mediaAssetIds).filter((x) => x !== id)) } });
   await db.mediaAsset.delete({ where: { id } });
   await removeObject(asset.storagePath);
-  // The JPEG copy made for Instagram, if there is one.
-  if (asset.mimeType.startsWith("image/")) await removeObject(variantPath(asset.storagePath, "ig", "jpg"));
+  // The JPEG copies made for Instagram and Facebook, if there are any.
+  if (asset.mimeType.startsWith("image/")) for (const v of ["ig", "fb"]) await removeObject(variantPath(asset.storagePath, v, "jpg"));
   await logAudit(ctx.workspace.id, ctx.user.id, "media.deleted", "media_asset", id, { fileName: asset.fileName });
   revalidatePath("/app/media");
   return { ok: true, message: "File deleted." };

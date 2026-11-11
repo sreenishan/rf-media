@@ -70,7 +70,7 @@ Scheduled Instagram posts publish on their own, with the same scheduler, approva
 
 **What it needs**
 
-1. **File storage (Cloudflare R2, LAUNCH_PLAN step 2).** Instagram doesn't accept uploads: it downloads each photo and video from a link. RF Media gives it a presigned link straight to the private bucket, valid for 2 hours, so the bucket stays private. Without storage there's no media, and every Instagram post needs some.
+1. **File storage (Vercel Blob, LAUNCH_PLAN step 2).** Instagram doesn't accept uploads: it downloads each photo and video from a link. RF Media gives it a link signed for that one file, straight to private storage and valid for 2 hours, so the files stay private. Without storage there's no media, and every Instagram post needs some.
 2. **Publishing switched on:** add `instagram` to `FEATURE_PUBLISHING_PLATFORMS` (e.g. `linkedin,instagram`) once the live check below passes. Until then, Instagram posts get the reminder workflow.
 3. **The posting permission:** accounts that connected without `instagram_content_publish` get reminders, and the account page says so.
 
@@ -84,9 +84,9 @@ Scheduled Instagram posts publish on their own, with the same scheduler, approva
 
 **How a post is published.** Instagram downloads each file into an upload ("container"), processes videos, and then publishes the upload. RF Media saves each step on the post. While a video is processing, the job checks back every minute without using up a retry, for up to 30 minutes. An upload can only be published once, and a retry checks its status before doing anything. So a reply lost in a timeout never leads to a second post: RF Media finds the post on the profile and links it.
 
-**Large files.** Vercel refuses requests over 4.5 MB, so files over 4 MB (most reel videos) are uploaded straight from the browser to R2, with a progress percentage. This needs the bucket's CORS policy from LAUNCH_PLAN step 2; without it, large uploads are blocked and the app says so.
+**Large files.** Vercel refuses requests over 4.5 MB, so files over 4 MB (most reel videos) are uploaded straight from the browser to storage, with a progress percentage. Vercel Blob needs no setup for this. An S3/R2 bucket needs the CORS policy in [deployment.md](deployment.md#file-storage-with-an-s3-compatible-bucket); without it, large uploads are blocked and the app says so.
 
-**Live check, once the Meta app and R2 exist.** Publish a photo, a carousel and a short reel to your own account, and confirm that each appears with its link in RF Media. Meta's docs disagree with each other on a few points the tests can't settle, so check these too:
+**Live check, once the Meta app and file storage exist.** Publish a photo, a carousel and a short reel to your own account, and confirm that each appears with its link in RF Media. Meta's docs disagree with each other on a few points the tests can't settle, so check these too:
 - Sign-in shows the Instagram option, and the token's permissions (from `debug_token`) include `instagram_manage_insights` and `instagram_content_publish`.
 - Publishing works with the Unified login token (Meta's publishing reference still lists a user token).
 - Carousels of 11–20 items. Some of Meta's pages still say 10.

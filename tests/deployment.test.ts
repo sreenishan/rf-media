@@ -42,6 +42,14 @@ describe("deployment configuration checks", () => {
     expect(deploymentProblems({ ...base, S3_BUCKET: undefined })).toHaveLength(1);
   });
 
+  it("accepts a Vercel Blob store connected to the project, or its token outside Vercel", () => {
+    const blob = { ...base, STORAGE_DRIVER: "vercel-blob" as const, S3_BUCKET: undefined, S3_ACCESS_KEY_ID: undefined, S3_SECRET_ACCESS_KEY: undefined };
+    expect(deploymentProblems({ ...blob, BLOB_STORE_ID: "store_abc123" })).toEqual([]);
+    expect(deploymentProblems({ ...blob, BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_abc123_x" })).toEqual([]);
+    expect(deploymentProblems({ ...blob, APP_ENV: "production" }).join(" ")).toMatch(/needs a Blob store connected to the Vercel project/);
+    expect(deploymentProblems({ ...base, STORAGE_DRIVER: "local" }).join(" ")).toMatch(/must be vercel-blob or s3/);
+  });
+
   it("allows running without file storage on staging only", () => {
     expect(deploymentProblems({ ...base, STORAGE_DRIVER: "none" })).toEqual([]);
     expect(deploymentProblems({ ...base, APP_ENV: "production", STORAGE_DRIVER: "none" }).join(" ")).toMatch(/Production needs file storage/);

@@ -42,8 +42,8 @@ In local development, emails (verification, password reset, invitations) are wri
 `APP_ENV` = `local` | `staging` | `production`.
 
 - **Local:** SQLite (`prisma/schema.prisma`, `prisma/migrations`) and files in `storage/`.
-- **Staging/production:** PostgreSQL (generated `prisma/postgres/schema.prisma` with its own migrations) and S3-compatible storage. The server refuses to start with local-only settings. **Deployment guide: [docs/deployment.md](docs/deployment.md)** (Vercel or Docker/Railway).
-- **Uploads:** files up to 4 MB go through the app (`POST /api/media`). Larger ones go straight from the browser to the bucket through a link signed for that one file (`/api/media/direct/start` and `/finish`, `lib/direct-upload.ts`), because Vercel refuses requests over 4.5 MB. The bucket needs a CORS policy allowing `PUT` from the site (see the deployment guide).
+- **Staging/production:** PostgreSQL (generated `prisma/postgres/schema.prisma` with its own migrations) and file storage: a private Vercel Blob store, or an S3-compatible bucket. The server refuses to start with local-only settings. **Deployment guide: [docs/deployment.md](docs/deployment.md)** (Vercel or Docker/Railway).
+- **Uploads:** files up to 4 MB go through the app (`POST /api/media`). Larger ones go straight from the browser to storage through a link signed for that one file (`/api/media/direct/start` and `/finish`, `lib/direct-upload.ts`), because Vercel refuses requests over 4.5 MB. Vercel Blob needs no setup for this; an S3/R2 bucket needs a CORS policy allowing `PUT` from the site (see the deployment guide). The app shows a stored file by sending the browser to a short-lived link for it (`/api/media/[id]`).
 - Demo data, demo accounts, simulated publishing and simulated checkout are disabled when `APP_ENV=production`. Everywhere they appear they are labelled.
 - Health check: `GET /api/health`. Scheduler: call `/api/jobs/run` every minute with `Authorization: Bearer $CRON_SECRET` (Vercel Cron, a cron service, or `npm run worker`).
 - CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on SQLite, and migrations, drift check, tests and build on PostgreSQL.
@@ -62,7 +62,7 @@ In local development, emails (verification, password reset, invitations) are wri
 | `META_APP_ID/SECRET`, `FACEBOOK_CONFIG_ID` | Facebook Pages | Same Meta app as Instagram, with a second Facebook Login for Business configuration (user access tokens, Pages). See [docs/facebook-setup.md](docs/facebook-setup.md). Meta App Review is needed for `pages_manage_posts` and `publish_video` |
 | `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |
 | `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
-| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin,instagram,facebook`. Others use the reminder workflow. Instagram and Facebook photo/video posts also need `STORAGE_DRIVER=s3`: they download media from presigned links |
+| `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin,instagram,facebook`. Others use the reminder workflow. Instagram and Facebook photo/video posts also need `STORAGE_DRIVER=vercel-blob` or `s3`: they download media from signed links |
 | `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_<PLAN>_<INTERVAL>` | billing | otherwise simulated checkout in non-production |
 
 OAuth redirect URI to register with each provider: `${APP_URL}/api/oauth/<platform>/callback`.

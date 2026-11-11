@@ -8,7 +8,7 @@ _November 2026. Everything that can be built without outside accounts is done an
 |---|---|---|---|---|---|
 | 0 | Swap the admin email | You | 5 min | — | Your own access to `/admin` |
 | 1 | Email (Resend) | You, then me to check | 20 min | DNS: minutes–24 h | Sign-up verification, password reset, invites, weekly digest |
-| 2 | File storage (Cloudflare R2) | You, then me to check | 20 min | — | Image/video uploads, Instagram posts, AI images later |
+| 2 | File storage (Vercel Blob, free) | You, then me to check | 10 min | — | Image/video uploads, Instagram and Facebook posts, AI images later |
 | 3 | LinkedIn app | You, then me to verify publishing | 20 min | Extra products: days–weeks | Real LinkedIn connect, analytics and auto-publishing |
 | 4 | Meta app (Instagram + Facebook) | You, then **code work by me**, then you submit review | 1 h + review prep | Business verification + app review: 1–4 weeks | Real Instagram/Facebook connect, then analytics and publishing |
 | 5 | Google / YouTube | You, then **code work by me** | 45 min | Google verification: 1–6 weeks | YouTube connect, then analytics and uploads |
@@ -47,38 +47,21 @@ Without this, sign-up verification, password resets, team invites and the weekly
 
 6. Redeploy. **I'll check:** a new sign-up gets the verification email, password reset works, and the startup log shows `email=resend`. `/dev/outbox` then stops receiving mail.
 
-## 2. File storage with Cloudflare R2 (about 20 minutes)
+## 2. File storage with Vercel Blob (about 10 minutes, free)
 
-Without this, images and videos can't be uploaded, so Instagram posts can't be scheduled.
+Without this, images and videos can't be uploaded, so Instagram and Facebook photo and video posts can't be scheduled.
 
-1. Sign up at **cloudflare.com** → **R2** → enable it (free tier: 10 GB).
-2. **Create bucket**: `rf-media-staging` (and later a separate `rf-media-production`). Keep it **private**: the app serves files itself, and Instagram gets short-lived links to the files it publishes.
-3. **Manage R2 API Tokens → Create**: permission "Object Read & Write", limited to that bucket.
-4. In Vercel set:
+**Vercel Blob** comes with the Vercel Hobby plan the site already uses: no card, and it never charges. Each month it includes 1 GB of stored files (roughly 300 phone photos, fewer with videos), 10 GB of downloads, 2,000 uploads and 10,000 uncached reads. If a limit is exceeded, Vercel doesn't bill: the store stops working for 30 days, and Vercel emails you as you get close. Deleting files you no longer need from the Media library frees space.
 
-| Setting | Value |
-|---|---|
-| `STORAGE_DRIVER` | `s3` |
-| `S3_BUCKET` | `rf-media-staging` |
-| `S3_REGION` | `auto` |
-| `S3_ENDPOINT` | `https://<your-account-id>.r2.cloudflarestorage.com` |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | from the token in step 3 |
+1. In Vercel, open the **rf-media-staging** project → **Storage** → **Create** → **Blob**.
+2. Name it `rf-media-staging-files` and set access to **Private**. RF Media keeps files private: people see them in the app after signing in, and Instagram and Facebook get links that expire.
+3. Connect it to the project for **Production** and **Preview**, and tick **Add a read-write token env var to this connection**. RF Media signs in with Vercel's automatic OIDC token; the read-write token is the fallback, and lets the store be used from your own computer.
+4. In the project's environment variables, set `STORAGE_DRIVER` to `vercel-blob`.
+5. Redeploy. **I'll check:** uploading a photo and a large video in the Media library, attaching them to an Instagram post, and scheduling it.
 
-5. **Bucket → Settings → CORS policy → Add**, and paste this. It lets the site upload large files, such as most videos, straight to the bucket; Vercel refuses anything over 4.5 MB passing through the app:
+There's no CORS setting to add: Vercel accepts uploads from the browser for files over 4 MB (most videos), which can't pass through the app. For production, create a separate store connected to the production project.
 
-```json
-[
-  {
-    "AllowedOrigins": ["https://rf-media-staging.vercel.app"],
-    "AllowedMethods": ["PUT"],
-    "AllowedHeaders": ["Content-Type"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
-
-   For production, add the production address to `AllowedOrigins`, or set the same policy on the production bucket.
-6. Redeploy. **I'll check:** uploading a photo and a large video in the Media library, attaching them to an Instagram post, and scheduling it.
+**Prefer an S3-compatible bucket?** Cloudflare R2 (free up to 10 GB), AWS S3 or Backblaze B2 work with `STORAGE_DRIVER=s3`: see [deployment.md](deployment.md#file-storage-with-an-s3-compatible-bucket).
 
 ## 3. LinkedIn app (about 20 minutes, plus approvals)
 
@@ -102,7 +85,7 @@ This has the longest wait, and Meta's review needs a working demo.
 
 **Staging's app:** "RF Media Social" (app ID 1339024052638493), managed by Rapdfly Private Limited.
 
-**Built:** connecting; importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views; and publishing photos, carousels and reels (stories use reminders). **I'll check:** connecting your real account on staging, then, once file storage (step 2) exists, publishing a photo, a carousel and a reel to it. After that, set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram` so scheduled Instagram posts publish automatically. Reel videos are usually over Vercel's 4.5 MB limit, so they're uploaded straight to R2, which needs the CORS policy from step 2. **Facebook Pages (about 20 minutes, same app):** publishing is built. Add the Pages use case and a second login configuration (user access tokens, Pages), set `FACEBOOK_CONFIG_ID`, and add the redirect `…/api/oauth/facebook/callback`. Follow **[docs/facebook-setup.md](facebook-setup.md)**. **I'll check:** connecting a test Page, then publishing a text post, a photo, three photos and a video to it, before you add `facebook` to `FEATURE_PUBLISHING_PLATFORMS`.
+**Built:** connecting; importing posts and reels with reach, views, likes, comments, saves and shares, and daily reach and views; and publishing photos, carousels and reels (stories use reminders). **I'll check:** connecting your real account on staging, then, once file storage (step 2) exists, publishing a photo, a carousel and a reel to it. After that, set `FEATURE_PUBLISHING_PLATFORMS=linkedin,instagram` so scheduled Instagram posts publish automatically. Reel videos are usually over Vercel's 4.5 MB limit, so the browser uploads them straight to file storage (step 2). **Facebook Pages (about 20 minutes, same app):** publishing is built. Add the Pages use case and a second login configuration (user access tokens, Pages), set `FACEBOOK_CONFIG_ID`, and add the redirect `…/api/oauth/facebook/callback`. Follow **[docs/facebook-setup.md](facebook-setup.md)**. **I'll check:** connecting a test Page, then publishing a text post, a photo, three photos and a video to it, before you add `facebook` to `FEATURE_PUBLISHING_PLATFORMS`.
 
 **Before customers can connect (start early):**
 1. Create a **Meta Business portfolio** at business.facebook.com, complete **Business verification** (business documents; takes days) and connect it to the app.
@@ -145,7 +128,7 @@ Keep staging for testing; customers get a separate site with its own database an
 3. **Domain:** point your domain (e.g. `app.rfmedia.in`) at the production project; set `APP_URL` to it.
 4. **New secrets** (never reuse staging's): `ENCRYPTION_KEY` (32 random bytes, base64), `CRON_SECRET` (24+ random characters).
 5. Set `APP_ENV=production`. This turns off demo accounts, simulated publishing and simulated checkout, and the server refuses to start with unsafe settings (see [docs/deployment.md](deployment.md)).
-6. Copy the rest: AI key, Resend, R2 (production bucket), LinkedIn/Meta/Google (add the **production redirect URLs** in each provider), Razorpay **live** keys and webhook URL, `SUPERADMIN_EMAILS`.
+6. Copy the rest: AI key, Resend, file storage (a separate Blob store connected to the production project), LinkedIn/Meta/Google (add the **production redirect URLs** in each provider), Razorpay **live** keys and webhook URL, `SUPERADMIN_EMAILS`.
 7. **Scheduler:** a second cron-job.org job calling `https://<prod-domain>/api/jobs/run` every minute with the production `CRON_SECRET`. Confirm the Scheduler card on `/admin` says **Healthy**.
 
 ## 8. Pre-launch checks and pilot
@@ -161,7 +144,7 @@ Keep staging for testing; customers get a separate site with its own database an
 Tell me when each of these exists and I'll take it from there:
 
 1. Resend API key and verified sending domain (step 1)
-2. R2 bucket and token (step 2)
+2. A private Blob store connected to the project (step 2)
 3. LinkedIn app credentials (step 3)
 4. Meta app ID with you as a tester, plus a test business Instagram account (step 4)
 5. Google OAuth client with you as a test user, plus a test YouTube channel (step 5)

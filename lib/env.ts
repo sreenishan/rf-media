@@ -57,8 +57,13 @@ const schema = z.object({
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
-  // none = uploads disabled (allowed on staging only, e.g. before a bucket is set up).
-  STORAGE_DRIVER: z.enum(["local", "s3", "none"]).default("local"),
+  // vercel-blob = a private Vercel Blob store connected to the project (free on the Hobby plan);
+  // s3 = any S3-compatible bucket; none = uploads disabled (staging only, before storage is set up).
+  STORAGE_DRIVER: z.enum(["local", "s3", "vercel-blob", "none"]).default("local"),
+  /** Vercel Blob: added when a store is connected to the Vercel project (the SDK signs in with OIDC). */
+  BLOB_STORE_ID: z.string().optional(),
+  /** Vercel Blob outside Vercel (local development, Docker): the store's read-write token. */
+  BLOB_READ_WRITE_TOKEN: z.string().optional(),
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().default("auto"),
   S3_ENDPOINT: z.string().url().optional(),
@@ -78,9 +83,12 @@ export function deploymentProblems(e: z.infer<typeof schema>): string[] {
   if (!e.APP_URL.startsWith("https://")) problems.push("APP_URL must use https://.");
   if (!e.CRON_SECRET || e.CRON_SECRET.length < 24) problems.push("CRON_SECRET must be set (24+ random characters).");
   if (Buffer.from(e.ENCRYPTION_KEY, "base64").length !== 32) problems.push("ENCRYPTION_KEY must be 32 random bytes, base64 encoded.");
-  if (e.STORAGE_DRIVER === "local") problems.push("STORAGE_DRIVER must be s3 (or none on staging) — server disks are wiped on redeploy.");
-  if (e.STORAGE_DRIVER === "none" && e.APP_ENV === "production") problems.push("Production needs file storage: set STORAGE_DRIVER=s3.");
+  if (e.STORAGE_DRIVER === "local") problems.push("STORAGE_DRIVER must be vercel-blob or s3 (or none on staging) — server disks are wiped on redeploy.");
+  if (e.STORAGE_DRIVER === "none" && e.APP_ENV === "production") problems.push("Production needs file storage: set STORAGE_DRIVER=vercel-blob or s3.");
   if (e.STORAGE_DRIVER === "s3" && (!e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY)) problems.push("S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required for s3 storage.");
+  if (e.STORAGE_DRIVER === "vercel-blob" && !e.BLOB_STORE_ID && !e.BLOB_READ_WRITE_TOKEN) {
+    problems.push("STORAGE_DRIVER=vercel-blob needs a Blob store connected to the Vercel project (it adds BLOB_STORE_ID), or BLOB_READ_WRITE_TOKEN outside Vercel.");
+  }
   return problems;
 }
 

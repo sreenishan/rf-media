@@ -6,18 +6,23 @@ import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComm
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "@/lib/env";
 import { signValue, verifySignedValue } from "@/lib/crypto";
+import { blobDelete, blobDownloadUrl, blobPut, blobRead, blobSize, blobUploadLink } from "@/lib/blob-storage";
 import { ALLOWED_MIME } from "@/lib/upload-rules";
 
 export { ALLOWED_MIME };
 
 /**
- * Object storage for uploaded media. Local disk in development (STORAGE_DRIVER=local); any
- * S3-compatible bucket in staging/production (STORAGE_DRIVER=s3: AWS S3, Cloudflare R2, Backblaze B2…).
- * Keys are namespaced by workspace. Files are never public: they're served through /api/media/[id],
- * which checks workspace membership. The one exception is temporaryPublicUrl, an expiring link for
- * platforms that download a post's media themselves (Instagram).
+ * Object storage for uploaded media. Local disk in development (STORAGE_DRIVER=local). In
+ * staging/production, a private Vercel Blob store (STORAGE_DRIVER=vercel-blob, lib/blob-storage) or
+ * any S3-compatible bucket (STORAGE_DRIVER=s3: AWS S3, Cloudflare R2, Backblaze B2…).
+ * Keys are namespaced by workspace. Files are never public: /api/media/[id] checks workspace
+ * membership before serving one. Platforms that download a post's media themselves (Instagram,
+ * Facebook) get an expiring link (temporaryPublicUrl).
  */
 const ROOT = path.join(process.cwd(), "storage", "media");
+const vercelBlob = env.STORAGE_DRIVER === "vercel-blob";
+/** Storage outside the app's server, which the browser and platforms reach through signed links. */
+const remote = env.STORAGE_DRIVER === "s3" || vercelBlob;
 
 let s3: S3Client | null = null;
 function bucket() {
@@ -40,8 +45,14 @@ const objectKey = (rel: string) => `media/${rel}`;
 /** False when STORAGE_DRIVER=none: the UI hides uploads and explains why. */
 export const uploadsEnabled = env.STORAGE_DRIVER !== "none";
 
-/** Uploads straight from the browser need a bucket (local disk is only reachable through the app). */
-export const directUploadsEnabled = env.STORAGE_DRIVER === "s3";
+/** Uploads straight from the browser need remote storage (local disk is only reachable through the app). */
+export const directUploadsEnabled = remote;
+
+/**
+ * With remote storage, the browser is sent to a signed link to view a file instead of the app passing
+ * the file on: Vercel limits what the app can send to 4.5 MB, and videos need range requests to play.
+ */
+export const viewsByLink = remote;
 
 export async function putObject(workspaceId: string, id: string, ext: string, data: Buffer, contentType?: string) {
   return putObjectAt(path.posix.join(workspaceId, `${id}.${ext}`), data, contentType);
@@ -51,6 +62,10 @@ export async function putObject(workspaceId: string, id: string, ext: string, da
 export async function putObjectAt(rel: string, data: Buffer, contentType?: string) {
   if (!uploadsEnabled) throw new Error("File storage is not configured");
   if (rel.includes("..")) throw new Error("Invalid path");
+  if (vercelBlob) {
+    await blobPut(objectKey(rel), data, contentType);
+    return rel;
+  }
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     await client.send(new PutObjectCommand({ Bucket: name, Key: objectKey(rel), Body: data, ContentType: contentType }));
@@ -68,13 +83,14 @@ export const variantPath = (storagePath: string, variant: string, ext: string) =
 
 /**
  * A temporary link anyone can open, for platforms that download media themselves (Instagram fetches
- * photos and videos from a URL). With S3/R2 it's a presigned link straight to the bucket, which stays
- * private. On local disk it's a signed link to /api/media-link, which a platform can only reach when
- * APP_URL is public (a tunnel).
+ * photos and videos from a URL) and for viewing files in the app. With Vercel Blob or S3/R2 it's a
+ * signed link straight to storage, which stays private. On local disk it's a signed link to
+ * /api/media-link, which a platform can only reach when APP_URL is public (a tunnel).
  */
 export async function temporaryPublicUrl(rel: string, ttlSeconds = 2 * 3600): Promise<string> {
   if (rel.includes("..")) throw new Error("Invalid path");
   if (!uploadsEnabled) throw new Error("File storage is not configured");
+  if (vercelBlob) return blobDownloadUrl(objectKey(rel), ttlSeconds);
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     return getSignedUrl(client, new GetObjectCommand({ Bucket: name, Key: objectKey(rel) }), { expiresIn: ttlSeconds });
@@ -88,19 +104,29 @@ export async function temporaryPublicUrl(rel: string, ttlSeconds = 2 * 3600): Pr
 }
 
 /**
- * A link the browser can PUT one file to, straight into the bucket. The file's exact size is part of
- * the signature, so a different file can't be sent with it.
+ * A link the browser can PUT one file to, straight into storage, and the headers to send with it.
+ * With S3/R2 the file's exact size is part of the signature, so a different file can't be sent with
+ * it. With Vercel Blob the link accepts only this file type, at most this size, and can't replace a
+ * file already there.
  */
-export async function presignedUpload(rel: string, contentType: string, sizeBytes: number, ttlSeconds = 15 * 60): Promise<string> {
+export async function presignedUpload(
+  rel: string,
+  contentType: string,
+  sizeBytes: number,
+  ttlSeconds = 15 * 60,
+): Promise<{ url: string; headers: Record<string, string> }> {
   if (rel.includes("..")) throw new Error("Invalid path");
-  if (!directUploadsEnabled) throw new Error("Direct uploads need S3 storage");
+  if (!directUploadsEnabled) throw new Error("Direct uploads need Vercel Blob or S3 storage");
+  if (vercelBlob) return blobUploadLink(objectKey(rel), contentType, sizeBytes, ttlSeconds);
   const { client, name } = bucket();
-  return getSignedUrl(client, new PutObjectCommand({ Bucket: name, Key: objectKey(rel), ContentType: contentType, ContentLength: sizeBytes }), { expiresIn: ttlSeconds });
+  const url = await getSignedUrl(client, new PutObjectCommand({ Bucket: name, Key: objectKey(rel), ContentType: contentType, ContentLength: sizeBytes }), { expiresIn: ttlSeconds });
+  return { url, headers: { "Content-Type": contentType } };
 }
 
 /** A stored file's size, or null when there's no file at that path. */
 export async function objectSize(rel: string): Promise<number | null> {
   if (rel.includes("..") || !uploadsEnabled) return null;
+  if (vercelBlob) return blobSize(objectKey(rel));
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     try {
@@ -121,6 +147,7 @@ export async function objectSize(rel: string): Promise<number | null> {
 export async function readObjectStart(rel: string, bytes: number): Promise<Buffer> {
   if (rel.includes("..")) throw new Error("Invalid path");
   if (!uploadsEnabled) throw new Error("File storage is not configured");
+  if (vercelBlob) return blobRead(objectKey(rel), bytes);
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     const res = await client.send(new GetObjectCommand({ Bucket: name, Key: objectKey(rel), Range: `bytes=0-${bytes - 1}` }));
@@ -148,6 +175,7 @@ export function verifyMediaLink(p: string | null, e: string | null, s: string | 
 export async function getObject(rel: string): Promise<Buffer> {
   if (rel.includes("..")) throw new Error("Invalid path");
   if (!uploadsEnabled) throw new Error("File storage is not configured");
+  if (vercelBlob) return blobRead(objectKey(rel));
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     const res = await client.send(new GetObjectCommand({ Bucket: name, Key: objectKey(rel) }));
@@ -161,6 +189,10 @@ export async function getObject(rel: string): Promise<Buffer> {
 
 export async function removeObject(rel: string) {
   if (rel.includes("..") || !uploadsEnabled) return;
+  if (vercelBlob) {
+    await blobDelete(objectKey(rel)).catch(() => undefined);
+    return;
+  }
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
     await client.send(new DeleteObjectCommand({ Bucket: name, Key: objectKey(rel) })).catch(() => undefined);

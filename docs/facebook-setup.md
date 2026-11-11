@@ -67,7 +67,7 @@ Scheduled Page posts publish on their own, with the same scheduler, approvals, r
 
 **What it needs**
 
-1. **File storage (Cloudflare R2, LAUNCH_PLAN step 2)** for photos and videos. Facebook downloads each file from a presigned link valid for 2 hours, so the bucket stays private. Text posts work without storage.
+1. **File storage (Vercel Blob, LAUNCH_PLAN step 2)** for photos and videos. Facebook downloads each file from a link signed for that file, valid for 2 hours, so the files stay private. Text posts work without storage.
 2. **Publishing switched on:** add `facebook` to `FEATURE_PUBLISHING_PLATFORMS` (e.g. `linkedin,instagram,facebook`) once the live check below passes. Until then, Page posts get the reminder workflow.
 3. **The posting permission:** Pages connected without `pages_manage_posts` get reminders for every post, and without `publish_video` for videos. The account page says which.
 

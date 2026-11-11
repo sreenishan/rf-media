@@ -16,7 +16,8 @@ const TYPES: Record<string, string> = {
 /**
  * Serves a file from local-disk storage for a signed, expiring link (lib/media temporaryPublicUrl), so a
  * platform such as Instagram can download a post's media during local development through a tunnel.
- * With S3/R2 storage, platforms get presigned bucket links instead and this route is switched off.
+ * With Vercel Blob or S3/R2 storage, platforms get signed links straight to storage instead, and this
+ * route is switched off.
  */
 export async function GET(req: Request) {
   if (env.STORAGE_DRIVER !== "local") return new Response("Not found", { status: 404 });

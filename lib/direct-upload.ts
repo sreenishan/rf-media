@@ -7,12 +7,12 @@ import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_MIME, directUploadsEnabled, imageSize, objectSize, presignedUpload, readObjectStart, removeObject, sniffMime } from "@/lib/media";
 
 /**
- * Uploads that go straight from the browser to the storage bucket (Vercel refuses requests over
- * 4.5 MB, so large files can't pass through the app):
+ * Uploads that go straight from the browser to storage, Vercel Blob or an S3/R2 bucket (Vercel
+ * refuses requests over 4.5 MB, so large files can't pass through the app):
  *
  * 1. start: the app checks the file's type and size and returns a link valid for this one file
- *    (its exact size is signed), plus a signed ticket naming where it will be stored.
- * 2. The browser PUTs the file to the bucket.
+ *    (lib/media presignedUpload), plus a signed ticket naming where it will be stored.
+ * 2. The browser PUTs the file to storage.
  * 3. finish: the app checks the file arrived with that size and really is an image or video
  *    (from its first bytes), then adds it to the media library.
  *
@@ -74,12 +74,8 @@ export async function startDirectUpload(actor: Actor, input: StartInput): Promis
   if (!(await rateLimit(`media-upload:${actor.userId}`, 200, 3600))) throw new UploadError("That's a lot of uploads in an hour. Try again a little later.", 429);
 
   const ticket: Ticket = { w: actor.workspaceId, u: actor.userId, id: randomUUID(), ext: rule.ext, mime: input.mimeType, size: input.sizeBytes, sha, exp: Date.now() + TICKET_TTL_MS };
-  return {
-    direct: true,
-    uploadUrl: await presignedUpload(storagePath(ticket), input.mimeType, input.sizeBytes),
-    headers: { "Content-Type": input.mimeType },
-    token: issueTicket(ticket),
-  };
+  const link = await presignedUpload(storagePath(ticket), input.mimeType, input.sizeBytes);
+  return { direct: true, uploadUrl: link.url, headers: link.headers, token: issueTicket(ticket) };
 }
 
 export type FinishInput = { token: string; fileName: string; folder?: string; tags?: string[]; width?: number | null; height?: number | null; duration?: number | null };
