@@ -6,7 +6,7 @@ import { enqueue } from "@/lib/jobs/queue";
 import { runDueJobs } from "@/lib/jobs/runner";
 import { buildAuthorizeUrl, exchangeCode, fetchProfile, integrationStatus } from "@/lib/integrations/oauth";
 import { ensureAccessToken } from "@/lib/integrations/tokens";
-import { syncInstagramAccount } from "@/lib/integrations/instagram";
+import { fallbackAccountIds, fetchInstagramProfile, syncInstagramAccount } from "@/lib/integrations/instagram";
 import {
   classifyGraphError, igFormat, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange, parseIgTime, parseProfile, parseTokenInfo, postStats,
   ptMidnight, regainAccessMs, seriesByDay,
@@ -197,6 +197,23 @@ describe("Connecting Instagram with Unified login", () => {
     fake.failNext("debug", { status: 200, body: { data: { type: "USER", scopes: ["business_management", "instagram_basic"], granular_scopes: [{ scope: "business_management" }, { scope: "instagram_basic" }] } } });
     fake.failNext("accounts", { status: 200, body: { data: [] } });
     expect((await fetchProfile("instagram", "long-user-token")).map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
+
+    // The Meta app and the Instagram account share a business portfolio: Meta lists nothing, but the
+    // configured fallback IDs are tried, and only the ones this token can read are added.
+    fake.clientBusinessId = null;
+    fake.managedBusinesses = [];
+    fake.unreadableIds = new Set(["17841499999999999"]);
+    fake.failNext("debug", noTargets);
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    const viaFallback = await fetchInstagramProfile("system-user-token", ["17841499999999999", "17841400000000001"]);
+    expect(viaFallback.map((a) => a.platformAccountId)).toEqual(["17841400000000001"]);
+    expect(String(warn.mock.calls.at(-1)?.[0])).not.toMatch(/fallback/);
+    // No fallback configured: the lookup isn't made, and nothing is found.
+    fake.failNext("debug", noTargets);
+    fake.failNext("accounts", { status: 200, body: { data: [] } });
+    expect(await fetchInstagramProfile("system-user-token", [])).toEqual([]);
+    expect(fallbackAccountIds(" 17841472205701078, abc,17841472205701078 ,, 42")).toEqual(["17841472205701078", "42"]);
+    fake.unreadableIds = new Set();
 
     // A Page with the Instagram account linked lists it.
     fake.managedBusinesses = [];

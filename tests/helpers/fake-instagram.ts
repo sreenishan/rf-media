@@ -55,6 +55,8 @@ export class FakeInstagram {
   clientBusinessId: string | null = null;
   businessInstagramIds: string[] = [];
   pageInstagramIds: string[] = [];
+  /** Account IDs the token can't read (GET /{id} is refused, as for an account that wasn't shared). */
+  unreadableIds = new Set<string>();
   /** Businesses the signed-in person manages (/me/businesses), with the Instagram accounts each owns. */
   managedBusinesses: { id: string; instagramIds: string[] }[] = [];
   /** The login configuration issues user tokens (short-lived, swapped for long-lived) instead of system-user tokens. */
@@ -268,6 +270,7 @@ export class FakeInstagram {
       }
       const post = this.media.find((p) => p.id === id);
       if (post && fields.includes("permalink")) return this.queued("permalink") ?? this.ok({ id, permalink: post.permalink });
+      if (this.unreadableIds.has(id)) return this.reply(graphError(400, 100, 33, "Unsupported get request. Object does not exist, cannot be loaded due to missing permissions"));
       // Any other ID is read as the Instagram account itself (tests use made-up account IDs).
       if (!container && !post) return this.queued("me") ?? this.ok({ ...this.profile, id });
     }

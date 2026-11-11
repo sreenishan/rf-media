@@ -36,6 +36,12 @@ const schema = z.object({
   INSTAGRAM_CONFIG_ID: z.string().regex(/^\d+$/, "INSTAGRAM_CONFIG_ID is the configuration's numeric ID").optional(),
   INSTAGRAM_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v27.0"),
   /**
+   * Instagram account IDs (comma list) to try when Meta doesn't list the account a sign-in shared. This
+   * happens when the Meta app and the Instagram account belong to the same business portfolio (your
+   * own account while testing). Only IDs the connection's token can actually read are added.
+   */
+  INSTAGRAM_FALLBACK_ACCOUNT_IDS: z.string().default(""),
+  /**
    * Facebook Pages with Facebook Login for Business: the ID of a configuration that issues *user*
    * access tokens with the Page permissions. Unset = plain Facebook Login with scopes.
    */

@@ -126,8 +126,8 @@ const PROFILE_FIELDS = "id,username,name,profile_picture_url,followers_count";
  * Instagram permission was granted for; /me/assigned_instagram_accounts is asked too, since either can
  * come back empty depending on how the business shared them.
  */
-export async function fetchInstagramProfile(token: string) {
-  const ids = await sharedAccountIds(token);
+export async function fetchInstagramProfile(token: string, fallbackIds: string[] = fallbackAccountIds()) {
+  const ids = await sharedAccountIds(token, fallbackIds);
   const out = [];
   for (const id of ids) {
     const p = parseProfile(await igGet<unknown>(token, `/${id}`, { fields: PROFILE_FIELDS }));
@@ -141,10 +141,15 @@ export async function fetchInstagramProfile(token: string) {
  * on how the business shared them, so each documented place is tried in turn until one has accounts:
  * the token check's granular permissions, the system user's assigned accounts, the business that
  * granted access (client_business_id), the businesses a person manages (user tokens with
- * business_management), then Pages with a linked Instagram account. Each step's outcome
+ * business_management), Pages with a linked Instagram account, then INSTAGRAM_FALLBACK_ACCOUNT_IDS. Each step's outcome
  * (counts and error messages only, never tokens) is logged when nothing is found.
  */
-async function sharedAccountIds(token: string): Promise<string[]> {
+/** INSTAGRAM_FALLBACK_ACCOUNT_IDS as a list of numeric IDs. */
+export function fallbackAccountIds(raw = env.INSTAGRAM_FALLBACK_ACCOUNT_IDS): string[] {
+  return [...new Set(raw.split(",").map((s) => s.trim()).filter((s) => /^\d+$/.test(s)))];
+}
+
+async function sharedAccountIds(token: string, fallbackIds: string[] = []): Promise<string[]> {
   const log: string[] = [];
   const ids = new Set<string>();
   const step = async (label: string, run: () => Promise<string[]>) => {
@@ -191,6 +196,18 @@ async function sharedAccountIds(token: string): Promise<string[]> {
     const pages = await igGet<{ data?: { instagram_business_account?: { id?: string } }[] }>(token, "/me/accounts", { fields: "instagram_business_account" });
     return (pages.data ?? []).map((p) => p.instagram_business_account?.id).filter((id): id is string => !!id);
   });
+  // Last resort: when the Meta app and the Instagram account share a business portfolio, Meta lists
+  // nothing above although the token can use the account. Try the configured IDs; Meta decides which
+  // ones this token may read, and only those are added.
+  if (fallbackIds.length) {
+    await step("fallback", async () => {
+      const readable: string[] = [];
+      for (const id of fallbackIds) {
+        if (await igGet<unknown>(token, `/${id}`, { fields: "id" }).then(() => true, () => false)) readable.push(id);
+      }
+      return readable;
+    });
+  }
 
   if (!ids.size) console.warn(`[instagram] no shared accounts found: ${log.join(" ")}`);
   return [...ids];

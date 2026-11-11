@@ -53,6 +53,8 @@ Redeploy so the new settings take effect.
 
 ## 3. Connect and check
 
+**"No eligible accounts were found" with your own account.** Meta doesn't list the shared Instagram account when the Meta app and the account belong to the same business portfolio, although the connection can use it (Business settings → Integrations → Connected apps → your app shows it). Set `INSTAGRAM_FALLBACK_ACCOUNT_IDS` to the account's ID (Business settings → Instagram profiles, e.g. `17841472205701078`), redeploy and connect again. Only IDs the connection can read are added. Customers' accounts, in their own business portfolios, are listed normally. Also check the profile doesn't show **Login needed** in Business settings → Instagram profiles: Meta won't share it with apps until someone logs into Instagram there.
+
 **Social accounts → Instagram → Connect**, sign in with Instagram (or Facebook), choose the business portfolio and the Instagram account(s) to share, and allow access. Each shared account is added. The first import starts straight away. Within a minute or two the account shows your name and picture, and its posts and daily numbers appear in Analytics and the account audit. The account's **What works** list shows what's imported.
 
 ## 4. Publishing
