@@ -32,6 +32,9 @@ STORAGE_DRIVER=vercel-blob   # a private Blob store connected to the project (Op
 # S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com   # R2; leave empty for AWS S3
 # S3_ACCESS_KEY_ID=...
 # S3_SECRET_ACCESS_KEY=...
+# Optional storage limits in MB (see "Storage limits and cleanup"):
+# STORAGE_WORKSPACE_LIMIT_MB=500
+# STORAGE_TOTAL_LIMIT_MB=900   # the default with vercel-blob; no limit by default with s3
 # Optional: AI drafts (one of these; order of preference Anthropic, xAI, Groq)
 ANTHROPIC_API_KEY=...
 XAI_API_KEY=...            # xAI (Grok); model via XAI_MODEL, default grok-4.7
@@ -48,7 +51,7 @@ EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
 1. **Database:** create a Neon project (region: Singapore, closest to India) and copy the connection string.
 2. **Storage:** in the Vercel project → **Storage → Create → Blob**, set access to **Private**, and connect the store to the project (Production and Preview). Tick **Add a read-write token env var to this connection**: the app signs in with Vercel's OIDC token (connecting adds `BLOB_STORE_ID`), and the token is the fallback. Then set `STORAGE_DRIVER=vercel-blob`. Use a separate store for production.
 
-   Files stay private. The app shows each file through a link signed for it, and Instagram and Facebook get links that expire after 2 hours. Files over 4 MB (most videos) are uploaded straight from the browser to the store, because Vercel refuses requests over 4.5 MB; each upload link accepts only that file's type and size, can't replace an existing file, and expires after 15 minutes. No CORS setup is needed. The Hobby plan includes, each month, 1 GB stored, 10 GB downloaded, 2,000 uploads and 10,000 uncached reads. Past a limit Vercel doesn't charge: the store stops working for 30 days (Vercel emails you first), unless the team moves to Pro.
+   Files stay private. The app shows each file through a link signed for it, and Instagram and Facebook get links that expire after 2 hours. Files over 4 MB (most videos) are uploaded straight from the browser to the store, because Vercel refuses requests over 4.5 MB; each upload link accepts only that file's type and size, can't replace an existing file, and expires after 15 minutes. No CORS setup is needed. The Hobby plan includes, each month, 1 GB stored, 10 GB downloaded, 2,000 uploads and 10,000 uncached reads. Past a limit Vercel doesn't charge: the store stops working for 30 days (Vercel emails you first), unless the team moves to Pro. So the app keeps stored files under 900 MB in all and 500 MB per workspace, and deletes files it stops using: see [Storage limits and cleanup](#storage-limits-and-cleanup).
 
    To use an S3-compatible bucket instead, see [File storage with an S3-compatible bucket](#file-storage-with-an-s3-compatible-bucket).
 3. **Push the code to GitHub.** The included CI workflow runs tests on SQLite and PostgreSQL on every push.
@@ -77,6 +80,23 @@ docker run --env-file .env.staging -e SKIP_MIGRATIONS=1 rf-media node scripts/wo
 ```
 
 To try the whole production-like stack locally (Docker Desktop needed): copy `.env.example` to `.env.compose`, fill in `ENCRYPTION_KEY` and `CRON_SECRET`, and run `docker compose up --build`.
+
+## Storage limits and cleanup
+
+Every workspace shares one file store, so the app limits what each one can use, and keeps the whole store under its plan's limit:
+
+- **One workspace:** `STORAGE_WORKSPACE_LIMIT_MB`, 500 by default.
+- **All workspaces together:** `STORAGE_TOTAL_LIMIT_MB`, 900 by default with Vercel Blob. That leaves room under the Hobby store's 1 GB for the JPEG copies made for Instagram and Facebook, which aren't counted. There's no limit by default with an S3/R2 bucket.
+
+`0` turns a limit off; raise them on Vercel Pro or with a bigger bucket. An upload counts from the moment it starts, before its file arrives, so uploads started at the same time can't get past a limit together. Past a limit, uploads are refused with a message: delete files you no longer need in **Photos & videos** (the workspace's limit), or try again later (the whole store's). Each person can also start at most 200 uploads an hour.
+
+Files the app stops using are always deleted, by `cleanup_media` jobs that the scheduler runs (`/api/jobs/run`):
+
+- **Uploads nobody finished** (say the page was closed, or the connection dropped) are deleted about 70 minutes after they started, 10 minutes after their upload ticket expires. Until then they count against the limits. When only storage's reply to an upload is lost, the browser asks the app once to add the file anyway.
+- **Files deleted from the library** are deleted from storage straight away, with their Instagram and Facebook copies. Any that storage refuses at that moment are left to a job.
+- **Deleting a workspace** deletes all its files, 100 per job.
+
+A delete storage refuses is tried again with backoff (1, 4, 16 and 64 minutes, then every few hours), 8 times in all, about 18 hours. A job that still fails shows under failed jobs in the admin dashboard. Cleanup jobs start no new delete after 10 seconds of a minute's run; the rest wait for the next run, so they don't hold up publishing.
 
 ## File storage with an S3-compatible bucket
 

@@ -13,6 +13,7 @@ import { InstagramError, syncInstagramAccount } from "@/lib/integrations/instagr
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
 import { findPlaceholder } from "@/lib/ai/review";
+import { runMediaCleanup } from "@/lib/media-cleanup";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
@@ -79,6 +80,7 @@ async function handle(job: Job): Promise<string> {
   if (job.type === "sync_account") return handleSync(payload.socialAccountId!);
   if (job.type === "deliver_webhook") return deliverWebhook(payload.deliveryId!);
   if (job.type === "generate_plan_post") return draftPlanPost(payload.contentId!);
+  if (job.type === "cleanup_media") return runMediaCleanup(job);
   throw new PublishError(`Unknown job type ${job.type}`, false);
 }
 

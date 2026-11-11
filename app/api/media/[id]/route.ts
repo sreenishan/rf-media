@@ -4,9 +4,14 @@ import { getObject, temporaryPublicUrl, viewsByLink } from "@/lib/media";
 
 export const runtime = "nodejs";
 
-/** How long the storage link a viewer is sent to works, and how long their browser may reuse the redirect. */
+/**
+ * How long the storage link a viewer is sent to works, and how long their browser may reuse the
+ * redirect: most of the link's life, so the library's thumbnails come from the browser's cache
+ * instead of being downloaded again every hour (Vercel Blob's Hobby plan includes 10 GB of downloads
+ * a month), with an hour to spare for loading or playing the file.
+ */
 const VIEW_LINK_SECONDS = 6 * 3600;
-const REDIRECT_CACHE_SECONDS = 3600;
+const REDIRECT_CACHE_SECONDS = VIEW_LINK_SECONDS - 3600;
 
 /** Serves a media file to members of the owning workspace only. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {

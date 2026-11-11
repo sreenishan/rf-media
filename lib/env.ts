@@ -71,6 +71,13 @@ const schema = z.object({
   BLOB_STORE_ID: z.string().optional(),
   /** Vercel Blob outside Vercel (local development, Docker): the store's read-write token. */
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
+  /** Most file storage one workspace may use, in MB. 0 = no limit. Unset: 500 (lib/storage-quota). */
+  STORAGE_WORKSPACE_LIMIT_MB: z.coerce.number().int().min(0).optional(),
+  /**
+   * Most file storage all workspaces together may use, in MB. 0 = no limit. Unset: 900 with
+   * vercel-blob (a Hobby store holds 1 GB, and Vercel pauses it past that), otherwise no limit.
+   */
+  STORAGE_TOTAL_LIMIT_MB: z.coerce.number().int().min(0).optional(),
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().default("auto"),
   S3_ENDPOINT: z.string().url().optional(),

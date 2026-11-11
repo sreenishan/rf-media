@@ -5,19 +5,22 @@ import { signValue, verifySignedValue } from "@/lib/crypto";
 import { toJson } from "@/lib/json";
 import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_MIME, directUploadsEnabled, imageSize, objectSize, presignedUpload, readObjectStart, removeObject, sniffMime } from "@/lib/media";
+import { cancelUpload, reserveUpload, uploadFinished } from "@/lib/storage-quota";
 
 /**
  * Uploads that go straight from the browser to storage, Vercel Blob or an S3/R2 bucket (Vercel
  * refuses requests over 4.5 MB, so large files can't pass through the app):
  *
- * 1. start: the app checks the file's type and size and returns a link valid for this one file
+ * 1. start: the app checks the file's type and size, and that the storage limits have room for it
+ *    (lib/storage-quota, which holds that room). It returns a link valid for this one file
  *    (lib/media presignedUpload), plus a signed ticket naming where it will be stored.
  * 2. The browser PUTs the file to storage.
  * 3. finish: the app checks the file arrived with that size and really is an image or video
  *    (from its first bytes), then adds it to the media library.
  *
  * The ticket is signed, so finish can only register the file its own start issued, in the same
- * workspace, for the same person.
+ * workspace, for the same person. An upload that's never finished (abandoned, or its finish never
+ * arrived) is deleted by its cleanup job 10 minutes after the ticket expires.
  */
 export class UploadError extends Error {
   constructor(message: string, public status: number) {
@@ -30,8 +33,14 @@ type Actor = { workspaceId: string; userId: string };
 type Ticket = { w: string; u: string; id: string; ext: string; mime: string; size: number; sha: string | null; exp: number };
 
 const TICKET_TTL_MS = 60 * 60_000;
+/** An unfinished upload is deleted this long after its ticket expires, by when it can't be finished any more. */
+const CLEANUP_AFTER_EXPIRY_MS = 10 * 60_000;
 /** Enough of the file to recognise it and read an image's size (a JPEG's size can follow up to 64 KB of photo details). */
 const SNIFF_BYTES = 256 * 1024;
+
+/** Uploads one person may start in an hour, whichever way they go: straight to storage, or through POST /api/media. */
+export const allowUpload = (userId: string) => rateLimit(`media-upload:${userId}`, 200, 3600);
+export const TOO_MANY_UPLOADS = "That's a lot of uploads in an hour. Try again a little later.";
 
 function issueTicket(t: Ticket): string {
   const body = Buffer.from(JSON.stringify(t)).toString("base64url");
@@ -71,11 +80,22 @@ export async function startDirectUpload(actor: Actor, input: StartInput): Promis
     const duplicate = await db.mediaAsset.findFirst({ where: { workspaceId: actor.workspaceId, sha256: sha } });
     if (duplicate) return { direct: true, duplicate };
   }
-  if (!(await rateLimit(`media-upload:${actor.userId}`, 200, 3600))) throw new UploadError("That's a lot of uploads in an hour. Try again a little later.", 429);
+  if (!(await allowUpload(actor.userId))) throw new UploadError(TOO_MANY_UPLOADS, 429);
 
   const ticket: Ticket = { w: actor.workspaceId, u: actor.userId, id: randomUUID(), ext: rule.ext, mime: input.mimeType, size: input.sizeBytes, sha, exp: Date.now() + TICKET_TTL_MS };
-  const link = await presignedUpload(storagePath(ticket), input.mimeType, input.sizeBytes);
-  return { direct: true, uploadUrl: link.url, headers: link.headers, token: issueTicket(ticket) };
+  const rel = storagePath(ticket);
+  // Room is held before the link exists. The hold is the upload's cleanup job: it deletes the file
+  // if the upload is never finished, so an abandoned upload can't sit in storage for good.
+  const full = await reserveUpload({ workspaceId: actor.workspaceId, storagePath: rel, sizeBytes: input.sizeBytes, deleteUnfinishedAt: new Date(ticket.exp + CLEANUP_AFTER_EXPIRY_MS) });
+  if (full) throw new UploadError(full, 413);
+  try {
+    const link = await presignedUpload(rel, input.mimeType, input.sizeBytes);
+    return { direct: true, uploadUrl: link.url, headers: link.headers, token: issueTicket(ticket) };
+  } catch (err) {
+    // No link, so nothing can arrive: there's nothing to hold or clean up.
+    await cancelUpload(rel).catch(() => undefined);
+    throw err;
+  }
 }
 
 export type FinishInput = { token: string; fileName: string; folder?: string; tags?: string[]; width?: number | null; height?: number | null; duration?: number | null };
@@ -87,18 +107,21 @@ export async function finishDirectUpload(actor: Actor, input: FinishInput) {
   if (!t) throw new UploadError("This upload expired. Upload the file again.", 400);
   if (t.w !== actor.workspaceId || t.u !== actor.userId) throw new UploadError("This upload belongs to someone else.", 403);
 
+  const rel = storagePath(t);
   // Finishing twice (a retried request) returns the same file.
   const existing = await db.mediaAsset.findUnique({ where: { id: t.id } });
   if (existing) {
     if (existing.workspaceId !== actor.workspaceId) throw new UploadError("This upload belongs to someone else.", 403);
+    await uploadFinished(rel);
     return existing;
   }
 
-  const rel = storagePath(t);
+  // Not there yet: the upload's hold stays, since the link may still be used until it expires.
   const size = await objectSize(rel);
   if (size === null) throw new UploadError("The file didn't reach storage. Upload it again.", 409);
   const discard = async (message: string, status: number) => {
-    await removeObject(rel);
+    // When storage can't delete it right now, the upload's cleanup job does, once the ticket expires.
+    await removeObject(rel).catch(() => undefined);
     return new UploadError(message, status);
   };
   if (size !== t.size) throw await discard("The file changed during upload. Upload it again.", 409);
@@ -111,7 +134,7 @@ export async function finishDirectUpload(actor: Actor, input: FinishInput) {
   const dims = rule.kind === "image" ? imageSize(head) : null;
 
   try {
-    return await db.mediaAsset.create({
+    const asset = await db.mediaAsset.create({
       data: {
         id: t.id,
         workspaceId: actor.workspaceId,
@@ -128,10 +151,15 @@ export async function finishDirectUpload(actor: Actor, input: FinishInput) {
         createdById: actor.userId,
       },
     });
+    await uploadFinished(rel);
+    return asset;
   } catch (err) {
     // Two finishes at once: the other one created it.
     const again = await db.mediaAsset.findUnique({ where: { id: t.id } });
-    if (again) return again;
+    if (again) {
+      await uploadFinished(rel);
+      return again;
+    }
     throw err;
   }
 }

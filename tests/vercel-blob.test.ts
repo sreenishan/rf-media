@@ -25,10 +25,14 @@ Object.assign(process.env, BLOB_ENV);
 vi.resetModules();
 const { db } = await import("@/lib/db");
 const media = await import("@/lib/media");
+const quota = await import("@/lib/storage-quota");
 const { startDirectUpload, finishDirectUpload } = await import("@/lib/direct-upload");
+const { runDueJobs } = await import("@/lib/jobs/runner");
 const { GET: viewMedia } = await import("@/app/api/media/[id]/route");
+const { BlobNotFoundError } = await import("@vercel/blob");
 
-afterAll(() => {
+afterAll(async () => {
+  await db.job.deleteMany({ where: { type: "cleanup_media", workspaceId: { in: [actor.workspaceId, other.workspaceId] } } });
   for (const [k, v] of Object.entries(before)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -37,6 +41,7 @@ afterAll(() => {
 afterEach(() => {
   vi.useRealTimers();
   fake.ignoreRange = false;
+  fake.recover();
 });
 
 let actor: { workspaceId: string; userId: string };
@@ -153,6 +158,99 @@ describe("uploads straight to Vercel Blob", () => {
   });
 });
 
+describe("room in the store, and uploads nobody finished", () => {
+  const MB = 1024 * 1024;
+  const pathOf = (link: Link) => new URL(link.uploadUrl).searchParams.get("pathname")!;
+  /** The room an upload holds in the store, which is also its cleanup job. */
+  const holdOf = (link: Link) => db.job.findUniqueOrThrow({ where: { idempotencyKey: `upload-cleanup:${pathOf(link).slice("media/".length)}` } });
+  const queuedHolds = () => db.job.count({ where: { type: "cleanup_media", workspaceId: actor.workspaceId, status: "queued" } });
+  const runCleanups = () => runDueJobs(50, { types: ["cleanup_media"] });
+  /** A library file that takes up space, without storing anything. */
+  const madeUp = (who: typeof actor, name: string, sizeBytes: number) =>
+    db.mediaAsset.create({ data: { workspaceId: who.workspaceId, storagePath: `${who.workspaceId}/${name}`, fileName: name, mimeType: "video/mp4", sizeBytes, createdById: who.userId } });
+
+  it("holds each upload's room until it's finished, and deletes uploads nobody finished once they can't be", async () => {
+    const data = await png(300, 200);
+    const done = await linkFor({ fileName: "kept.png", mimeType: "image/png", sizeBytes: data.length });
+    const hold = await holdOf(done);
+    expect(hold).toMatchObject({ type: "cleanup_media", status: "queued", workspaceId: actor.workspaceId, maxAttempts: 8 });
+    expect(JSON.parse(hold.payload)).toEqual({ paths: [pathOf(done).slice("media/".length)], ifUnreferenced: true, sizeBytes: data.length });
+    // It runs 10 minutes after the upload's 1-hour ticket expires, when the upload can't be finished any more.
+    expect(hold.runAt.getTime() - Date.now()).toBeGreaterThan(69 * 60_000);
+    expect(hold.runAt.getTime() - Date.now()).toBeLessThanOrEqual(70 * 60_000);
+    expect((await send(done, data)).status).toBe(200);
+    await finishDirectUpload(actor, { token: done.token, fileName: "kept.png" });
+    expect((await holdOf(done)).status).toBe("succeeded");
+
+    // One sent but never finished (say its reply was lost and the page was closed), and one never sent.
+    const abandoned = await linkFor({ fileName: "left.mp4", mimeType: "video/mp4", sizeBytes: 9000 });
+    expect((await send(abandoned, mp4(9000))).status).toBe(200);
+    const unsent = await linkFor({ fileName: "unsent.png", mimeType: "image/png", sizeBytes: 500 });
+    expect((await quota.storageUsed(actor.workspaceId)).pending).toBeGreaterThanOrEqual(9500);
+
+    later(71 * 60_000);
+    await runCleanups();
+    expect(fake.objects.has(pathOf(abandoned))).toBe(false);
+    expect(fake.objects.has(pathOf(done))).toBe(true);
+    for (const link of [abandoned, unsent]) expect((await holdOf(link)).status).toBe("succeeded");
+    // The room they held is free again.
+    expect((await quota.storageUsed(actor.workspaceId)).pending).toBe(0);
+  });
+
+  it("deletes a file it turned away later, when storage won't delete it at the time", async () => {
+    const text = Buffer.from("not really a video ".repeat(200));
+    const link = await linkFor({ fileName: "trick.mp4", mimeType: "video/mp4", sizeBytes: text.length });
+    expect((await send(link, text)).status).toBe(200);
+    fake.failNext("del", new Error("Vercel Blob: The blob service is currently not available. Please try again."));
+    // The person hears what's wrong with the file, not about storage.
+    await expect(finishDirectUpload(actor, { token: link.token, fileName: "trick.mp4" })).rejects.toMatchObject({ status: 415, message: expect.stringMatching(/isn't a supported image or video/) });
+    expect(fake.objects.has(pathOf(link))).toBe(true);
+    expect((await holdOf(link)).status).toBe("queued");
+
+    later(71 * 60_000);
+    await runCleanups();
+    expect(fake.objects.has(pathOf(link))).toBe(false);
+    expect((await holdOf(link)).status).toBe("succeeded");
+  });
+
+  it("refuses an upload there's no room for: in the whole store (900 MB on Vercel Blob), or in the workspace (500 MB)", async () => {
+    expect(quota.storageLimits()).toEqual({ workspaceBytes: 500 * MB, totalBytes: 900 * MB });
+    const holds = await queuedHolds();
+    // Other workspaces have filled the store up to its last 10 MB.
+    const store = await quota.storageUsed();
+    const theirs = await madeUp(other, "huge.mp4", 900 * MB - store.stored - store.pending - 10 * MB);
+    try {
+      await expect(startDirectUpload(actor, { fileName: "reel.mp4", mimeType: "video/mp4", sizeBytes: 30 * MB })).rejects.toMatchObject({ status: 413, message: quota.STORE_FULL });
+      expect(await queuedHolds()).toBe(holds);
+      // A file that still fits is let in.
+      expect("uploadUrl" in (await startDirectUpload(actor, { fileName: "clip.mp4", mimeType: "video/mp4", sizeBytes: 5 * MB }))).toBe(true);
+      expect(await queuedHolds()).toBe(holds + 1);
+    } finally {
+      await db.mediaAsset.delete({ where: { id: theirs.id } });
+    }
+
+    // This workspace has 20 MB left, counting the clip still on its way.
+    const used = await quota.storageUsed(actor.workspaceId);
+    const mine = await madeUp(actor, "long.mp4", 500 * MB - used.stored - used.pending - 20 * MB);
+    try {
+      await expect(startDirectUpload(actor, { fileName: "reel.mp4", mimeType: "video/mp4", sizeBytes: 30 * MB })).rejects.toMatchObject({
+        status: 413,
+        message:
+          "This file doesn't fit in the 20 MB left of this workspace's 500 MB of file storage. Delete files you no longer need in Photos & videos, then try again. Uploads that didn't finish free their space within about an hour.",
+      });
+    } finally {
+      await db.mediaAsset.delete({ where: { id: mine.id } });
+    }
+  });
+
+  it("lets go of the room when no upload link could be issued", async () => {
+    const holds = await queuedHolds();
+    fake.failNext("issueSignedToken", new Error("Vercel Blob: This store has been suspended."));
+    await expect(startDirectUpload(actor, { fileName: "x.mp4", mimeType: "video/mp4", sizeBytes: 5000 })).rejects.toThrow(/suspended/);
+    expect(await queuedHolds()).toBe(holds);
+  });
+});
+
 describe("links for platforms, and the app's own storage calls", () => {
   it("stores files privately, and gives Instagram a download link for one file that expires", async () => {
     const data = await jpeg();
@@ -214,12 +312,15 @@ describe("links for platforms, and the app's own storage calls", () => {
     expect(fake.chunksSent).toBeLessThan(5);
   });
 
-  it("deletes files, and doesn't fail when storage can't", async () => {
+  it("deletes files, counts one that's already gone as deleted, and reports any other failure", async () => {
     const rel = await media.putObject(actor.workspaceId, "to-delete", "jpg", await jpeg(50), "image/jpeg");
     await media.removeObject(rel);
     expect(fake.objects.has(`media/${rel}`)).toBe(false);
-    fake.failNext("del", new Error("Vercel Blob: The blob service is currently not available. Please try again."));
+    fake.failNext("del", new BlobNotFoundError());
     await expect(media.removeObject(rel)).resolves.toBeUndefined();
+    // Storage down: the caller has to know, so a file that still takes up space isn't forgotten.
+    fake.failNext("del", new Error("Vercel Blob: The blob service is currently not available. Please try again."));
+    await expect(media.removeObject(rel)).rejects.toThrow(/not available/);
   });
 
   it("turns the SDK's long retries down, so a job run doesn't time out on a storage outage", () => {
@@ -230,7 +331,7 @@ describe("links for platforms, and the app's own storage calls", () => {
 describe("showing files in the app", () => {
   const view = (id: string) => viewMedia(new Request(`http://localhost:3000/api/media/${id}`), { params: Promise.resolve({ id }) });
 
-  it("sends a workspace member to a signed link for the file, which the browser may reuse for an hour", async () => {
+  it("sends a workspace member to a signed link for the file, which the browser may reuse for most of its life", async () => {
     const data = await jpeg(300);
     const rel = await media.putObject(actor.workspaceId, "shown", "jpg", data, "image/jpeg");
     const asset = await db.mediaAsset.create({ data: { workspaceId: actor.workspaceId, storagePath: rel, fileName: "shown.jpg", mimeType: "image/jpeg", sizeBytes: data.length, createdById: actor.userId } });
@@ -238,10 +339,11 @@ describe("showing files in the app", () => {
     viewer.workspaceId = actor.workspaceId;
     const res = await view(asset.id);
     expect(res.status).toBe(302);
-    expect(res.headers.get("Cache-Control")).toBe("private, max-age=3600");
+    // 5 hours, so thumbnails aren't downloaded again every hour.
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=18000");
     const link = new URL(res.headers.get("Location")!);
     expect(link.origin + link.pathname).toBe(`https://teststore123.private.blob.vercel-storage.com/media/${rel}`);
-    // Valid for 6 hours: well beyond the hour the browser may reuse the redirect.
+    // Valid for 6 hours: an hour beyond the time the browser may reuse the redirect.
     expect(Number(link.searchParams.get("vercel-blob-valid-until"))).toBeGreaterThan(Date.now() + 5.9 * 3600_000);
     const file = await fake.fetch(link);
     expect(file.status).toBe(200);

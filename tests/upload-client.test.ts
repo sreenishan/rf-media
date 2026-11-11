@@ -68,16 +68,42 @@ describe("uploading from the browser", () => {
     expect(deps.put).not.toHaveBeenCalled();
   });
 
+  it("keeps a file whose upload reply was lost: the app is asked once whether it arrived", async () => {
+    const { deps, sent } = network(
+      {
+        "/api/media/direct/start": () => json({ direct: true, uploadUrl: "https://bucket.test/put", headers: {}, token: "ticket" }),
+        "/api/media/direct/finish": () => json({ asset }),
+      },
+      async () => ({ status: 0 }),
+    );
+    expect(await uploadMediaFile(big(), { folder: "Reels" }, deps)).toEqual({ ok: true, asset, duplicate: false });
+    expect(sent.map((s) => s.path)).toEqual(["/api/media/direct/start", "/api/media/direct/finish"]);
+  });
+
   it("explains an upload the bucket blocked, and other failures", async () => {
     const start = () => json({ direct: true, uploadUrl: "https://bucket.test/put", headers: {}, token: "t" });
-    const blocked = network({ "/api/media/direct/start": start }, async () => ({ status: 0 }));
+    // Blocked: the app is asked once, finds nothing arrived, and the person hears why.
+    const blocked = network({ "/api/media/direct/start": start, "/api/media/direct/finish": () => json({ error: "The file didn't reach storage. Upload it again." }, 409) }, async () => ({ status: 0 }));
     expect(await uploadMediaFile(big(), {}, blocked.deps)).toEqual({ ok: false, error: BLOCKED_BY_STORAGE });
+    expect(blocked.sent.filter((s) => s.path === "/api/media/direct/finish")).toHaveLength(1);
+    const offlineToo = network({ "/api/media/direct/start": start }, async () => ({ status: 0 }));
+    expect(await uploadMediaFile(big(), {}, offlineToo.deps)).toEqual({ ok: false, error: BLOCKED_BY_STORAGE });
     const refused = network({ "/api/media/direct/start": start }, async () => ({ status: 403 }));
     expect(await uploadMediaFile(big(), {}, refused.deps)).toEqual({ ok: false, error: expect.stringMatching(/failed \(403\)/) });
     const tooBig = network({ "/api/media/direct/start": () => json({ error: "File is too large. Max 300 MB for this type." }, 413) });
     expect(await uploadMediaFile(big(), {}, tooBig.deps)).toEqual({ ok: false, error: "File is too large. Max 300 MB for this type." });
     const offline = network({});
     expect(await uploadMediaFile(small(), {}, offline.deps)).toEqual({ ok: false, error: expect.stringMatching(/Network error/) });
+  });
+
+  it("shows the app's own reason for refusing a file, and a plain one when Vercel refuses a request that's too big", async () => {
+    const full = "This workspace has used its 500 MB of file storage. Delete files you no longer need in Photos & videos, then try again.";
+    const noRoom = network({ "/api/media": () => json({ error: full }, 413) });
+    expect(await uploadMediaFile(small(), {}, noRoom.deps)).toEqual({ ok: false, error: full });
+    const direct = network({ "/api/media/direct/start": () => json({ error: full }, 413) });
+    expect(await uploadMediaFile(big(), {}, direct.deps)).toEqual({ ok: false, error: full });
+    const vercel = network({ "/api/media": () => new Response("Request Entity Too Large", { status: 413 }) });
+    expect(await uploadMediaFile(small(), {}, vercel.deps)).toEqual({ ok: false, error: "File is too large to upload here." });
   });
 
   it("works out the type from the file name when the browser doesn't know it", () => {

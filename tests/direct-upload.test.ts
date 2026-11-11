@@ -23,10 +23,12 @@ Object.assign(process.env, S3_ENV);
 vi.resetModules();
 const { db } = await import("@/lib/db");
 const media = await import("@/lib/media");
+const quota = await import("@/lib/storage-quota");
 const { startDirectUpload, finishDirectUpload } = await import("@/lib/direct-upload");
 
 afterAll(async () => {
   await fake.stop();
+  await db.job.deleteMany({ where: { type: "cleanup_media", workspaceId: { in: [actor.workspaceId, other.workspaceId] } } });
   for (const [k, v] of Object.entries(before)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -121,6 +123,36 @@ describe("uploads straight to storage", () => {
   it("refuses unsupported and oversized files before anything is uploaded", async () => {
     await expect(startDirectUpload(actor, { fileName: "doc.pdf", mimeType: "application/pdf", sizeBytes: 5_000_000 })).rejects.toMatchObject({ status: 415 });
     await expect(startDirectUpload(actor, { fileName: "huge.mp4", mimeType: "video/mp4", sizeBytes: 301 * 1024 * 1024 })).rejects.toMatchObject({ status: 413, message: expect.stringMatching(/Max 300 MB/) });
+  });
+
+  it("holds the file's room in the workspace's storage until it's finished, and refuses files there's no room for", async () => {
+    const MB = 1024 * 1024;
+    // A bucket has no limit for all workspaces together unless one is set.
+    expect(quota.storageLimits()).toEqual({ workspaceBytes: 500 * MB, totalBytes: null });
+    const data = await png(500, 500);
+    const link = await linkFor({ fileName: "held.png", mimeType: "image/png", sizeBytes: data.length });
+    const rel = new URL(link.uploadUrl).pathname.slice("/rf-test-bucket/media/".length);
+    const hold = await db.job.findUniqueOrThrow({ where: { idempotencyKey: `upload-cleanup:${rel}` } });
+    expect(hold).toMatchObject({ type: "cleanup_media", status: "queued", workspaceId: actor.workspaceId });
+    expect(JSON.parse(hold.payload)).toEqual({ paths: [rel], ifUnreferenced: true, sizeBytes: data.length });
+    expect((await send(link, data)).status).toBe(200);
+    expect((await finishDirectUpload(actor, { token: link.token, fileName: "held.png" })).storagePath).toBe(rel);
+    expect((await db.job.findUniqueOrThrow({ where: { id: hold.id } })).status).toBe("succeeded");
+
+    const used = await quota.storageUsed(actor.workspaceId);
+    const full = await db.mediaAsset.create({
+      data: { workspaceId: actor.workspaceId, storagePath: `${actor.workspaceId}/full.mp4`, fileName: "full.mp4", mimeType: "video/mp4", sizeBytes: 500 * MB - used.stored - used.pending, createdById: actor.userId },
+    });
+    try {
+      await expect(startDirectUpload(actor, { fileName: "one-more.mp4", mimeType: "video/mp4", sizeBytes: 6000 })).rejects.toMatchObject({
+        status: 413,
+        message: expect.stringMatching(/^This workspace has used its 500 MB of file storage\. Delete files you no longer need in Photos & videos, then try again\./),
+      });
+      // Another workspace isn't affected.
+      expect("uploadUrl" in (await startDirectUpload(other, { fileName: "one-more.mp4", mimeType: "video/mp4", sizeBytes: 6000 }))).toBe(true);
+    } finally {
+      await db.mediaAsset.delete({ where: { id: full.id } });
+    }
   });
 
   it("returns the file already in the library instead of uploading it again", async () => {

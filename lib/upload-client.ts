@@ -34,8 +34,22 @@ async function throughApp(file: File, opts: { folder?: string; meta?: UploadMeta
   for (const [k, v] of Object.entries(opts.meta ?? {})) if (v) form.set(k, String(v));
   const res = await deps.fetch("/api/media", { method: "POST", body: form });
   const json = await readJson(res);
-  if (!res.ok) return { ok: false, error: res.status === 413 ? "File is too large to upload here." : errorOf(json, "Upload failed") };
+  // A 413 without a message is Vercel refusing a request over 4.5 MB; the app's own 413s (a file over
+  // its type's limit, no room left in file storage) explain themselves.
+  if (!res.ok) return { ok: false, error: errorOf(json, res.status === 413 ? "File is too large to upload here." : "Upload failed") };
   return { ok: true, asset: json.asset as UploadedAsset, duplicate: !!json.duplicate };
+}
+
+/** Step 3 of a direct upload: the app checks the file that reached storage and adds it to the library. */
+async function finishDirect(file: File, token: unknown, opts: { folder?: string; meta?: UploadMeta }, deps: UploadDeps): Promise<UploadOutcome> {
+  const res = await deps.fetch("/api/media/direct/finish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, fileName: file.name, folder: opts.folder, ...opts.meta }),
+  });
+  const json = await readJson(res);
+  if (!res.ok) return { ok: false, error: errorOf(json, "Upload failed") };
+  return { ok: true, asset: json.asset as UploadedAsset, duplicate: false };
 }
 
 export async function uploadMediaFile(
@@ -59,17 +73,14 @@ export async function uploadMediaFile(
     if (start.duplicate) return { ok: true, asset: start.duplicate as UploadedAsset, duplicate: true };
 
     const put = await deps.put(String(start.uploadUrl), file, (start.headers as Record<string, string>) ?? {}, opts.onProgress ?? (() => {}));
-    if (put.status === 0) return { ok: false, error: BLOCKED_BY_STORAGE };
+    if (put.status === 0) {
+      // The request was blocked, or only its reply was lost: the file may have reached storage anyway.
+      // Asking the app to finish it once keeps such a file in the library instead of leaving it behind.
+      const recovered = await finishDirect(file, start.token, opts, deps).catch(() => null);
+      return recovered?.ok ? recovered : { ok: false, error: BLOCKED_BY_STORAGE };
+    }
     if (put.status < 200 || put.status >= 300) return { ok: false, error: `The upload to file storage failed (${put.status}). Try again.` };
-
-    const finishRes = await deps.fetch("/api/media/direct/finish", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: start.token, fileName: file.name, folder: opts.folder, ...opts.meta }),
-    });
-    const finish = await readJson(finishRes);
-    if (!finishRes.ok) return { ok: false, error: errorOf(finish, "Upload failed") };
-    return { ok: true, asset: finish.asset as UploadedAsset, duplicate: false };
+    return await finishDirect(file, start.token, opts, deps);
   } catch {
     return { ok: false, error: "Network error, please retry." };
   }

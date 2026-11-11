@@ -5,6 +5,8 @@ import { BlobNotFoundError, del, get, head, issueSignedToken, parseStoreIdFromDe
  * Vercel Blob storage (STORAGE_DRIVER=vercel-blob): a private Blob store connected to the Vercel
  * project. It's free on the Hobby plan within its monthly limits (1 GB stored, 10 GB downloaded,
  * 2,000 uploads, 10,000 uncached reads) and never charges: past a limit, Vercel pauses the store.
+ * lib/storage-quota keeps uploads under the storage limit, and lib/media-cleanup makes sure files
+ * the app stops using are deleted.
  *
  * Files stay private. Platforms that download a post's media (Instagram, Facebook) and the browser
  * get a link signed for one file, which expires. The browser uploads a large file to a link signed
@@ -76,8 +78,13 @@ async function readStream(stream: ReadableStream<Uint8Array>, limit = Infinity):
   return all.length > limit ? all.subarray(0, limit) : all;
 }
 
+/** Deletes a file. One that's already gone counts as deleted; any other failure is thrown. */
 export async function blobDelete(pathname: string): Promise<void> {
-  await del(pathname, { abortSignal: timeout(15) });
+  try {
+    await del(pathname, { abortSignal: timeout(15) });
+  } catch (err) {
+    if (!(err instanceof BlobNotFoundError)) throw err;
+  }
 }
 
 let downloadKey: Promise<IssuedSignedToken> | null = null;

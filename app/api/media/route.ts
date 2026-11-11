@@ -2,12 +2,17 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { ALLOWED_MIME, imageSize, putObject, sha256Buffer, sniffMime, uploadsEnabled } from "@/lib/media";
+import { ALLOWED_MIME, imageSize, putObjectAt, sha256Buffer, sniffMime, uploadPath, uploadsEnabled } from "@/lib/media";
 import { assertCan } from "@/lib/billing/entitlements";
 import { UserError } from "@/lib/action";
 import { toJson } from "@/lib/json";
+import { allowUpload, TOO_MANY_UPLOADS } from "@/lib/direct-upload";
+import { reserveUpload, uploadFinished } from "@/lib/storage-quota";
 
 export const runtime = "nodejs";
+
+/** A file stored by a request that died before adding it to the library is deleted after this (far longer than any request runs). */
+const UNFINISHED_AFTER_MS = 15 * 60_000;
 
 /** Multipart upload: file, folder?, tags? (comma separated), width?/height?/duration? (videos, from the browser). */
 export async function POST(req: Request) {
@@ -31,6 +36,7 @@ export async function POST(req: Request) {
   const sha = sha256Buffer(buffer);
   const duplicate = await db.mediaAsset.findFirst({ where: { workspaceId: ctx.workspace.id, sha256: sha } });
   if (duplicate) return NextResponse.json({ asset: duplicate, duplicate: true });
+  if (!(await allowUpload(ctx.user.id))) return NextResponse.json({ error: TOO_MANY_UPLOADS }, { status: 429 });
 
   const num = (k: string) => {
     const v = Number(form?.get(k));
@@ -38,7 +44,12 @@ export async function POST(req: Request) {
   };
   const dims = rule.kind === "image" ? imageSize(buffer) : null;
   const id = randomUUID();
-  const storagePath = await putObject(ctx.workspace.id, id, rule.ext, buffer, mime);
+  const rel = uploadPath(ctx.workspace.id, id, rule.ext);
+  // Room in the storage limits is held for the file before it's stored (lib/storage-quota). If this
+  // request dies before the file is in the library, the hold's cleanup job deletes it.
+  const full = await reserveUpload({ workspaceId: ctx.workspace.id, storagePath: rel, sizeBytes: buffer.length, deleteUnfinishedAt: new Date(Date.now() + UNFINISHED_AFTER_MS) });
+  if (full) return NextResponse.json({ error: full }, { status: 413 });
+  const storagePath = await putObjectAt(rel, buffer, mime);
   const tags = String(form?.get("tags") ?? "")
     .split(",")
     .map((t) => t.trim())
@@ -61,5 +72,6 @@ export async function POST(req: Request) {
       createdById: ctx.user.id,
     },
   });
+  await uploadFinished(storagePath);
   return NextResponse.json({ asset });
 }

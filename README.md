@@ -63,6 +63,7 @@ In local development, emails (verification, password reset, invitations) are wri
 | `LINKEDIN_CLIENT_ID/SECRET`, `LINKEDIN_PRODUCTS`, `LINKEDIN_API_VERSION` | LinkedIn | See [docs/linkedin-setup.md](docs/linkedin-setup.md). Scopes are requested per approved product |
 | `GOOGLE_CLIENT_ID/SECRET` | YouTube | Uploads from unverified projects are private-only |
 | `FEATURE_PUBLISHING_PLATFORMS` | direct publishing | comma list of platforms whose publishing was verified in this environment, e.g. `linkedin,instagram,facebook`. Others use the reminder workflow. Instagram and Facebook photo/video posts also need `STORAGE_DRIVER=vercel-blob` or `s3`: they download media from signed links |
+| `STORAGE_WORKSPACE_LIMIT_MB`, `STORAGE_TOTAL_LIMIT_MB` | file storage limits | MB one workspace may store (default 500), and all workspaces together (default 900 with `vercel-blob`, whose Hobby store holds 1 GB; otherwise no limit). `0` turns a limit off. Uploads past a limit are refused; the job runner deletes unfinished uploads and retries failed deletes. See [docs/deployment.md](docs/deployment.md#storage-limits-and-cleanup) |
 | `RAZORPAY_KEY_ID/SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_<PLAN>_<INTERVAL>` | billing | otherwise simulated checkout in non-production |
 
 OAuth redirect URI to register with each provider: `${APP_URL}/api/oauth/<platform>/callback`.

@@ -41,6 +41,10 @@ function bucket() {
   return { client: s3, name: env.S3_BUCKET };
 }
 const objectKey = (rel: string) => `media/${rel}`;
+const isS3NotFound = (err: unknown) => {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e.name === "NotFound" || e.name === "NoSuchKey" || e.$metadata?.httpStatusCode === 404;
+};
 
 /** False when STORAGE_DRIVER=none: the UI hides uploads and explains why. */
 export const uploadsEnabled = env.STORAGE_DRIVER !== "none";
@@ -54,8 +58,11 @@ export const directUploadsEnabled = remote;
  */
 export const viewsByLink = remote;
 
+/** Where an uploaded file is stored (MediaAsset.storagePath): in its workspace's folder, named by its ID. */
+export const uploadPath = (workspaceId: string, id: string, ext: string) => path.posix.join(workspaceId, `${id}.${ext}`);
+
 export async function putObject(workspaceId: string, id: string, ext: string, data: Buffer, contentType?: string) {
-  return putObjectAt(path.posix.join(workspaceId, `${id}.${ext}`), data, contentType);
+  return putObjectAt(uploadPath(workspaceId, id, ext), data, contentType);
 }
 
 /** Writes a file at a storage path (relative, as stored in MediaAsset.storagePath). */
@@ -133,8 +140,7 @@ export async function objectSize(rel: string): Promise<number | null> {
       const head = await client.send(new HeadObjectCommand({ Bucket: name, Key: objectKey(rel) }));
       return head.ContentLength ?? null;
     } catch (err) {
-      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
-      if (e.name === "NotFound" || e.name === "NoSuchKey" || e.$metadata?.httpStatusCode === 404) return null;
+      if (isS3NotFound(err)) return null;
       throw err;
     }
   }
@@ -187,20 +193,28 @@ export async function getObject(rel: string): Promise<Buffer> {
   return readFile(abs);
 }
 
+/**
+ * Deletes a stored file. One that's already gone counts as deleted. Any other failure (storage down,
+ * rate limited, timed out) is thrown, so the caller can try again later instead of losing track of
+ * a file that's still taking up space (lib/media-cleanup).
+ */
 export async function removeObject(rel: string) {
   if (rel.includes("..") || !uploadsEnabled) return;
-  if (vercelBlob) {
-    await blobDelete(objectKey(rel)).catch(() => undefined);
-    return;
-  }
+  if (vercelBlob) return blobDelete(objectKey(rel));
   if (env.STORAGE_DRIVER === "s3") {
     const { client, name } = bucket();
-    await client.send(new DeleteObjectCommand({ Bucket: name, Key: objectKey(rel) })).catch(() => undefined);
+    try {
+      await client.send(new DeleteObjectCommand({ Bucket: name, Key: objectKey(rel) }), { abortSignal: AbortSignal.timeout(15_000) });
+    } catch (err) {
+      if (!isS3NotFound(err)) throw err;
+    }
     return;
   }
   const abs = path.join(ROOT, rel);
   if (!abs.startsWith(ROOT)) return;
-  await unlink(abs).catch(() => undefined);
+  await unlink(abs).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "ENOENT") throw err;
+  });
 }
 
 export const sha256Buffer = (b: Buffer) => createHash("sha256").update(b).digest("hex");

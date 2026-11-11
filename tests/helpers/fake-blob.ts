@@ -43,13 +43,26 @@ export class FakeBlob {
   ignoreRange = false;
   /** How many chunks of a file were sent before the reader stopped. */
   chunksSent = 0;
+  /** Runs as each SDK call arrives, e.g. to move a fake clock on as if the call took a while. */
+  onCall: ((fn: SdkFn, pathname: string | undefined) => void) | null = null;
   private secret = "store-signing-secret";
   private failures: Partial<Record<SdkFn, Error[]>> = {};
+  private stuck = new Map<string, Error>();
 
   constructor(public storeId: string) {}
 
   failNext(fn: SdkFn, error: Error) {
     (this.failures[fn] ??= []).push(error);
+  }
+
+  /** Every `fn` call for this one path fails until recover(), as when storage keeps refusing one file. */
+  failAlways(fn: SdkFn, pathname: string, error: Error) {
+    this.stuck.set(`${fn} ${pathname}`, error);
+  }
+
+  recover() {
+    this.stuck.clear();
+    this.failures = {};
   }
 
   callsTo(fn: SdkFn) {
@@ -58,7 +71,8 @@ export class FakeBlob {
 
   private record(fn: SdkFn, pathname: string | undefined, options: Record<string, unknown> = {}) {
     this.calls.push({ fn, pathname, options });
-    const failure = this.failures[fn]?.shift();
+    this.onCall?.(fn, pathname);
+    const failure = this.failures[fn]?.shift() ?? this.stuck.get(`${fn} ${pathname}`);
     if (failure) throw failure;
   }
 

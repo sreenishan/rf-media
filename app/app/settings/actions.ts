@@ -14,6 +14,7 @@ import { SESSION_COOKIE } from "@/lib/auth/session";
 import { sha256 } from "@/lib/crypto";
 import { cleanColor, cleanLogoUrl } from "@/lib/report-branding";
 import { getEntitlements } from "@/lib/billing/entitlements";
+import { workspaceCleanupJobs } from "@/lib/media-cleanup";
 
 function isValidTimezone(tz: string) {
   try {
@@ -104,8 +105,11 @@ export const changePassword = workspaceAction(
 export const deleteWorkspace = workspaceAction("workspace.delete", z.object({ confirmName: z.string() }), async ({ confirmName }, ctx) => {
   if (ctx.workspace.ownerUserId !== ctx.user.id) throw new UserError("Only the workspace owner can delete it.");
   if (confirmName.trim() !== ctx.workspace.name) throw new UserError("The name you typed doesn't match the workspace name.");
+  // The cascade removes the media library's rows but not the files in storage, so jobs created with
+  // the deletion delete them (lib/media-cleanup). Job rows have no foreign key, so they outlive it.
+  const assets = await db.mediaAsset.findMany({ where: { workspaceId: ctx.workspace.id }, select: { storagePath: true, mimeType: true } });
   // Cascades remove members, content, accounts (including encrypted tokens), analytics, leads, etc.
-  await db.workspace.delete({ where: { id: ctx.workspace.id } });
+  await db.$transaction([db.workspace.delete({ where: { id: ctx.workspace.id } }), db.job.createMany({ data: workspaceCleanupJobs(ctx.workspace.id, assets) })]);
   (await cookies()).delete(WORKSPACE_COOKIE);
   const remaining = await db.workspaceMember.count({ where: { userId: ctx.user.id, status: "active" } });
   return { ok: true, data: { redirect: remaining > 0 ? "/app" : "/onboarding" } };

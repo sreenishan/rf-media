@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
-import { removeObject, variantPath } from "@/lib/media";
+import { enqueueCleanup, removeFiles, storedFiles } from "@/lib/media-cleanup";
 import { stringList, toJson } from "@/lib/json";
 import { logAudit } from "@/lib/activity";
 
@@ -31,9 +31,11 @@ export const deleteAsset = workspaceAction("media.manage", z.object({ id: z.stri
   const drafts = await db.contentItem.findMany({ where: { workspaceId: ctx.workspace.id, mediaAssetIds: { contains: id } }, select: { id: true, mediaAssetIds: true } });
   for (const d of drafts) await db.contentItem.update({ where: { id: d.id }, data: { mediaAssetIds: toJson(stringList(d.mediaAssetIds).filter((x) => x !== id)) } });
   await db.mediaAsset.delete({ where: { id } });
-  await removeObject(asset.storagePath);
-  // The JPEG copies made for Instagram and Facebook, if there are any.
-  if (asset.mimeType.startsWith("image/")) for (const v of ["ig", "fb"]) await removeObject(variantPath(asset.storagePath, v, "jpg"));
+  // The file and the JPEG copies made for Instagram and Facebook. Any that storage won't delete right
+  // now are left to a background job that keeps trying, so they never linger unseen in storage.
+  const { failed, notTried } = await removeFiles(storedFiles(asset));
+  const left = [...failed, ...notTried];
+  if (left.length) await enqueueCleanup(`media-cleanup:${id}`, { paths: left }, { workspaceId: ctx.workspace.id });
   await logAudit(ctx.workspace.id, ctx.user.id, "media.deleted", "media_asset", id, { fileName: asset.fileName });
   revalidatePath("/app/media");
   return { ok: true, message: "File deleted." };
