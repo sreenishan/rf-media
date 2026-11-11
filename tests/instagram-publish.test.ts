@@ -87,6 +87,9 @@ describe("Instagram publishing rules", () => {
     expect(parsePublishState(saved, "c2")).toBeNull();
     expect(parsePublishState({ ...saved, children: [1] }, "c1")!.children).toBeUndefined();
     expect(parsePublishState("nope", "c1")).toBeNull();
+    // An upload Instagram said to replace stays marked as such.
+    expect(parsePublishState({ ...saved, discard: true }, "c1")!.discard).toBe(true);
+    expect(parsePublishState({ ...saved, discard: "yes" }, "c1")!.discard).toBeUndefined();
   });
 });
 
@@ -279,6 +282,32 @@ describe("publishing to Instagram", () => {
     expect(fake.published[0]!.params).toMatchObject({ media_type: "CAROUSEL", children: assets.map((a) => uploadFor(a).id).join(",") });
   });
 
+  it("makes a photo carousel's items again when they expired before a retry", async () => {
+    const account = await igAccount();
+    const assets = [await upload("jpeg"), await upload("jpeg"), await upload("jpeg")];
+    const item = await scheduledPost(account.id, assets, { format: "carousel" });
+    // The items are made, then Instagram refuses the carousel itself until the account is sorted out.
+    fake.failNext("carousel", graphError(400, 25, 2207050, "The account is restricted"));
+    const failed = await runFor(item.id);
+    expect(failed).toMatchObject({ status: "failed", lastError: expect.stringMatching(/restricted this account/) });
+    const expired = (await savedState(item.id))!.children as string[];
+    expect(expired).toHaveLength(3);
+
+    // The owner retries the next day, when Instagram has dropped the unused items.
+    for (const id of expired) fake.containers.get(id)!.status = "EXPIRED";
+    await scheduleAt(actor(), item.id, new Date(Date.now() + 3600_000));
+    const retried = await runFor(item.id);
+    expect(retried).toMatchObject({ status: "publishing", lastError: expect.stringMatching(/expired\. RF Media will start again/) });
+
+    const done = await runFor(item.id);
+    expect(done.status).toBe("published");
+    expect(fake.published).toHaveLength(1);
+    // New items, in the order chosen.
+    const children = fake.published[0]!.params.children!.split(",");
+    expect(children.some((id) => expired.includes(id))).toBe(false);
+    expect(children.map((id) => new URL(fake.containers.get(id)!.params.image_url!).searchParams.get("p"))).toEqual(assets.map((a) => a.storagePath));
+  });
+
   it("waits for a reel to finish processing without using up retries", async () => {
     const account = await igAccount();
     const item = await scheduledPost(account.id, [await upload("mp4", { seconds: 20 })], { format: "reel" });
@@ -313,6 +342,52 @@ describe("publishing to Instagram", () => {
     expect(fake.published).toHaveLength(1);
     expect(fake.postsTo("/media_publish")).toHaveLength(1);
     expect(second).toMatchObject({ status: "published", platformPostId: fake.published[0]!.mediaId });
+  });
+
+  it("never posts twice when Instagram reports an error for a post that went live", async () => {
+    const account = await igAccount();
+    const item = await scheduledPost(account.id, [await upload("jpeg")]);
+    fake.errorAfterNextPublish = graphError(500, -1, 2207001, "An unexpected error has occurred. Please retry your request later.");
+
+    const first = await runFor(item.id);
+    expect(first.status).toBe("publishing");
+    expect(first.lastError).toMatch(/server error\. RF Media will try again\. Retrying automatically/);
+    expect(fake.published).toHaveLength(1); // it did go live
+    // The upload is kept, marked to be replaced, so the next attempt checks it before making a new one.
+    expect(await savedState(item.id)).toMatchObject({ containerId: fake.published[0]!.containerId, discard: true });
+
+    const second = await runFor(item.id);
+    expect(second).toMatchObject({ status: "published", platformPostId: fake.published[0]!.mediaId });
+    expect(fake.published).toHaveLength(1);
+    expect(fake.postsTo("/media")).toHaveLength(1);
+    expect(fake.postsTo("/media_publish")).toHaveLength(1);
+  });
+
+  it("makes a new upload when Instagram couldn't use the old one and it didn't go live", async () => {
+    const account = await igAccount();
+    // Instagram couldn't make the post from the upload (still there), or has lost the upload.
+    for (const [subcode, lost] of [[2207032, false], [2207008, true]] as const) {
+      const item = await scheduledPost(account.id, [await upload("jpeg")]);
+      fake.failNext("publish", graphError(400, -1, subcode));
+      expect((await runFor(item.id)).lastError).toMatch(/RF Media will try again\. Retrying automatically/);
+      const old = (await savedState(item.id))!.containerId as string;
+      if (lost) fake.forget(old);
+
+      const uploads = fake.postsTo("/media").length;
+      expect((await runFor(item.id)).status).toBe("published");
+      expect(fake.postsTo("/media")).toHaveLength(uploads + 1);
+      expect(fake.published.at(-1)!.containerId).not.toBe(old);
+    }
+    expect(fake.published).toHaveLength(2);
+  });
+
+  it("forgets the upload when Instagram refuses the post until something is fixed", async () => {
+    const account = await igAccount();
+    const item = await scheduledPost(account.id, [await upload("jpeg")]);
+    fake.failNext("publish", graphError(400, 25, 2207050, "The account is restricted"));
+    const after = await runFor(item.id);
+    expect(after).toMatchObject({ status: "failed", lastError: expect.stringMatching(/restricted this account/) });
+    expect(await savedState(item.id)).toBeUndefined();
   });
 
   it("waits an hour when the daily limit is reached, then publishes the same upload", async () => {

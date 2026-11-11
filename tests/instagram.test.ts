@@ -9,7 +9,7 @@ import { ensureAccessToken } from "@/lib/integrations/tokens";
 import { fallbackAccountIds, fetchInstagramProfile, syncInstagramAccount } from "@/lib/integrations/instagram";
 import {
   classifyGraphError, igFormat, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange, parseIgTime, parseProfile, parseTokenInfo, postStats,
-  ptMidnight, regainAccessMs, seriesByDay,
+  ptMidnight, regainAccessMs, seriesByDay, tooFewFollowersForInsights,
 } from "@/lib/integrations/instagram-parse";
 import { FakeInstagram, type FakeMedia } from "./helpers/fake-instagram";
 
@@ -93,6 +93,18 @@ describe("Instagram parsing", () => {
     expect(classifyGraphError(503, null)).toBe("server");
     expect(regainAccessMs(new Headers({ "x-app-usage": '{"call_count":100,"estimated_time_to_regain_access":7}' }))).toBe(7 * 60_000);
     expect(regainAccessMs(new Headers())).toBeNull();
+  });
+
+  it("tells Instagram's refusal of daily insights for small accounts from other refusals", () => {
+    const denied = "Instagram denied access (a permission is missing): (#10) Application does not have permission for this action";
+    expect(tooFewFollowersForInsights(42, denied)).toBe(true);
+    expect(tooFewFollowersForInsights(100, denied)).toBe(false);
+    expect(tooFewFollowersForInsights(5000, denied)).toBe(false);
+    expect(tooFewFollowersForInsights(null, denied)).toBe(false);
+    // Meta saying so counts, whatever the follower count.
+    expect(tooFewFollowersForInsights(5000, "Instagram denied access (a permission is missing): (#10) Not enough viewers for the media to show insights")).toBe(true);
+    expect(tooFewFollowersForInsights(null, "Instagram rejected the request (400): (#100) Insights need at least 100 followers")).toBe(true);
+    expect(tooFewFollowersForInsights(5000, "Instagram rejected the request (400): (#100) metric[0] must be one of the following values: reach, follower_count")).toBe(false);
   });
 });
 
@@ -309,7 +321,9 @@ describe("Instagram import", () => {
 
   it("still completes when Instagram withholds daily account insights (accounts under 100 followers)", async () => {
     fake.media = media;
-    fake.failNext("user_insights", { status: 400, body: { error: { message: "(#10) Not enough viewers: insights need at least 100 followers", type: "OAuthException", code: 10 } } });
+    fake.profile.followers_count = 42;
+    // Meta's refusal doesn't say why: the follower count does.
+    fake.failNext("user_insights", { status: 400, body: { error: { message: "(#10) Application does not have permission for this action", type: "OAuthException", code: 10 } } });
     const account = await igAccount();
     const r = await syncInstagramAccount(account, "long-token", now);
     expect(r.posts).toBe(4);
@@ -317,10 +331,24 @@ describe("Instagram import", () => {
     // Posts keep their own results, and today's follower count is still stored.
     expect(await db.platformPost.count({ where: { socialAccountId: account.id } })).toBe(4);
     const days = await db.accountMetricDaily.findMany({ where: { socialAccountId: account.id } });
-    expect(days.find((d) => d.followers !== null)?.followers).toBe(1520);
+    expect(days.find((d) => d.followers !== null)?.followers).toBe(42);
     // Outages still fail the sync, so it's retried.
     fake.failNext("user_insights", { status: 500, body: { error: { message: "Temporary", code: 2 } } });
     await expect(syncInstagramAccount(account, "long-token", now)).rejects.toThrow(/temporarily unavailable/);
+  });
+
+  it("fails with Instagram's own reason when it refuses daily insights for an account with enough followers", async () => {
+    await db.job.deleteMany({ where: { type: "sync_account", status: { in: ["queued", "running"] } } });
+    fake.profile.followers_count = 5000;
+    fake.failNext("user_insights", { status: 403, body: { error: { message: "(#10) Application does not have permission for this action", type: "OAuthException", code: 10 } } });
+    const account = await igAccount();
+    await enqueue("sync_account", `sync:${account.id}:insights`, { socialAccountId: account.id }, { workspaceId });
+    await runDueJobs(5, { types: ["sync_account"] });
+    // The account shows the real problem, not the note for small accounts, and the sync isn't counted as done.
+    const after = await db.socialAccount.findUniqueOrThrow({ where: { id: account.id } });
+    expect(after.lastError).toBe("Instagram denied access (a permission is missing): (#10) Application does not have permission for this action");
+    expect(after.lastSyncAt).toBeNull();
+    expect((await db.job.findUniqueOrThrow({ where: { idempotencyKey: `sync:${account.id}:insights` } })).status).toBe("dead");
   });
 
   it("pages through posts, and imports like and comment counts without the insights permission", async () => {

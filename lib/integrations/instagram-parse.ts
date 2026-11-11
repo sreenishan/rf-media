@@ -208,6 +208,19 @@ export function regainAccessMs(headers: Headers): number | null {
   return minutes > 0 ? minutes * 60_000 : null;
 }
 
+/** Instagram shares an account's daily insights once it has this many followers. */
+const INSIGHTS_MIN_FOLLOWERS = 100;
+
+/**
+ * Whether Instagram refused daily insights because the account is too small: it has fewer than 100
+ * followers, or Meta's message says there aren't enough followers or viewers (the wording varies).
+ * Any other refusal (a missing permission, a changed metric) is a real problem to report.
+ */
+export function tooFewFollowersForInsights(followers: number | null, message: string): boolean {
+  if (followers !== null && followers < INSIGHTS_MIN_FOLLOWERS) return true;
+  return /\b(?:not enough|too few|insufficient|fewer than|less than|at least|minimum of)\b[^.]{0,30}?\b(?:followers|viewers)\b/i.test(message);
+}
+
 // ------------------------------------------------------------------ publishing
 
 /** Needed to publish. Without it, the account's posts go through the reminder workflow. */
@@ -354,6 +367,11 @@ export type IgPublishState = {
   startedAt: string;
   /** Set just before asking Instagram to publish. */
   publishRequestedAt?: string;
+  /**
+   * Instagram answered the publish request with an error meaning "make a new upload". Such an error can
+   * still come for a post that went live, so the next attempt checks the upload before replacing it.
+   */
+  discard?: boolean;
 };
 
 export function parsePublishState(json: unknown, contentId: string): IgPublishState | null {
@@ -366,5 +384,6 @@ export function parsePublishState(json: unknown, contentId: string): IgPublishSt
     children: ids(json.children),
     containerId: typeof json.containerId === "string" ? json.containerId : undefined,
     publishRequestedAt: typeof json.publishRequestedAt === "string" ? json.publishRequestedAt : undefined,
+    discard: json.discard === true ? true : undefined,
   };
 }

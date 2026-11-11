@@ -8,8 +8,8 @@ import { getObject, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/m
 import { safeProfileImage } from "@/lib/profile-image";
 import {
   addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange,
-  parseContainerStatus, parseIgTime, parseProfile, parseTokenInfo, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, unixSeconds,
-  type IgErrorKind, type IgMedia, type IgPublishState, type InsightRow,
+  parseContainerStatus, parseIgTime, parseProfile, parseTokenInfo, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, tooFewFollowersForInsights,
+  unixSeconds, type IgErrorKind, type IgMedia, type IgPublishState, type InsightRow,
 } from "@/lib/integrations/instagram-parse";
 
 /**
@@ -363,9 +363,10 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
       });
     } catch (err) {
       // Instagram shares account-level daily insights only for accounts with 100 or more followers, and
-      // refuses them otherwise. Posts and the follower count still count as a successful sync; access
-      // problems, rate limits and outages still fail it (and are retried or reported as before).
-      if (!(err instanceof InstagramError) || err.kind === "auth" || err.retryable) throw err;
+      // refuses them otherwise: for such an account, posts and the follower count still count as a
+      // successful sync. Any other refusal (a missing permission, a changed metric), access problems, rate
+      // limits and outages still fail it with Instagram's own reason (and are retried or reported as before).
+      if (!(err instanceof InstagramError) || err.kind === "auth" || err.retryable || !tooFewFollowersForInsights(profile.followers, err.message)) throw err;
       dailyNote = "Daily reach and views aren't available from Instagram for this account yet: Instagram shares them for accounts with 100 or more followers. Posts and their results are imported.";
     }
   }
@@ -389,7 +390,8 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
  * Publishing is a few steps: Instagram downloads each photo or video from a link into an upload
  * ("container"), videos are processed, then the upload is published. Each step is saved on the post
  * (IgPublishState), so a retry continues where the last attempt stopped. An upload can only be
- * published once, and a retry checks its status first, so a lost reply never leads to a second post.
+ * published once, and a retry checks its status first, so a lost reply, or an error reported for a
+ * post that did go live, never leads to a second post.
  * https://developers.facebook.com/docs/instagram-platform/content-publishing
  */
 export type IgPublishMedia = {
@@ -504,11 +506,15 @@ async function itemParams(m: IgPublishMedia, extra: Record<string, string>): Pro
 
 const altText = (input: IgPublishInput): Record<string, string> => (input.altText?.trim() ? { alt_text: input.altText.trim().slice(0, 1000) } : {});
 
-/** Waits on uploads Instagram is still processing, or fails the attempt if one failed or took far too long. */
+/** Waits on uploads Instagram is still processing, or fails the attempt if one failed, expired or took far too long. */
 async function checkProcessing(input: IgPublishInput, state: IgPublishState, ids: string[]): Promise<IgPublishResult | null> {
+  // A few at a time, so checking a 20-item carousel stays well inside the scheduler's time limit.
+  const statuses: Awaited<ReturnType<typeof containerStatus>>[] = new Array(ids.length);
+  await eachLimit([...ids.keys()], 4, async (i) => {
+    statuses[i] = await containerStatus(input.token, ids[i]!);
+  });
   let pending = false;
-  for (const id of ids) {
-    const st = await containerStatus(input.token, id);
+  for (const st of statuses) {
     if (st.code === "ERROR" || st.code === "EXPIRED") {
       await input.saveState(null);
       throw st.code === "ERROR" ? failedUpload(st.subcode) : new InstagramError("Instagram's copy of the upload expired. RF Media will start again.", "server", 400);
@@ -531,7 +537,8 @@ async function checkProcessing(input: IgPublishInput, state: IgPublishState, ids
 /** Asks Instagram to publish an upload that's ready, and returns the post's ID and link. */
 async function publishContainer(input: IgPublishInput, state: IgPublishState): Promise<IgPublishResult> {
   const containerId = state.containerId!;
-  await input.saveState({ ...state, publishRequestedAt: new Date().toISOString() });
+  const requested: IgPublishState = { ...state, publishRequestedAt: new Date().toISOString() };
+  await input.saveState(requested);
   let mediaId: string;
   try {
     const res = await igRequest<{ id?: string }>(input.token, `/${input.account.platformAccountId}/media_publish`, { creation_id: containerId }, { method: "POST", timeoutMs: 45_000 });
@@ -542,8 +549,11 @@ async function publishContainer(input: IgPublishInput, state: IgPublishState): P
       const p = publishProblem(err.subcode);
       // Not processed yet: check again shortly, with the same upload.
       if (p?.retry === "ready") return { kind: "processing", since: new Date(state.startedAt), retryInMs: CHECK_AGAIN_MS };
-      // The upload can't be used again: the next attempt starts a new one.
-      if (p && (p.retry === "fresh" || p.retry === "no")) await input.saveState(null);
+      // Instagram says to make a new upload, but some of these errors (a server error, say) can come for a
+      // post that did go live. The upload is kept and marked, so the next attempt checks it first.
+      if (p?.retry === "fresh") await input.saveState({ ...requested, discard: true });
+      // Refused until something is fixed (the post or the account): the next attempt starts a new upload.
+      if (p?.retry === "no") await input.saveState(null);
     }
     // Anything else keeps the upload: the next attempt checks whether it was published after all.
     publishingError(err);
@@ -575,6 +585,20 @@ async function recoverPublished(input: IgPublishInput, state: IgPublishState): P
 }
 
 /**
+ * What became of the upload an earlier attempt left. Instagram may drop an upload after saying to replace
+ * it (state.discard). One that went live still reads as PUBLISHED, so an upload Instagram no longer knows
+ * ("does not exist": code 100, subcode 33) never went live, and counts as expired.
+ */
+async function earlierUploadStatus(input: IgPublishInput, state: IgPublishState) {
+  try {
+    return await containerStatus(input.token, state.containerId!);
+  } catch (err) {
+    if (state.discard && err instanceof InstagramError && err.code === 100 && err.subcode === 33) return { code: "EXPIRED" as const, subcode: null };
+    throw err;
+  }
+}
+
+/**
  * Publishes one post: a photo, a reel (one video), or a carousel (2–20 photos and videos). Returns
  * "processing" while Instagram works on a video; the job runner calls again later with the saved state.
  */
@@ -586,14 +610,15 @@ export async function publishToInstagram(input: IgPublishInput): Promise<IgPubli
 
   // 1. An earlier attempt left an upload: find out what happened to it first.
   if (state?.containerId) {
-    const st = await containerStatus(input.token, state.containerId);
+    const st = await earlierUploadStatus(input, state);
     if (st.code === "PUBLISHED") return recoverPublished(input, state);
     if (st.code === null) {
       // Starting again could post twice if the earlier upload went live, so stop and ask.
       await input.saveState(null);
       throw new InstagramError("Instagram didn't say what happened to the earlier attempt. Check your Instagram profile, then retry if the post isn't there.", "client", 200);
     }
-    if (state.fingerprint !== fingerprint || st.code === "EXPIRED") state = null;
+    // It didn't go live. A new upload is made if Instagram said so, the post has changed since, or it expired.
+    if (state.discard || state.fingerprint !== fingerprint || st.code === "EXPIRED") state = null;
     else if (st.code === "ERROR") {
       // Reported once, then forgotten: retrying the same post afterwards starts a new upload.
       await input.saveState(null);
@@ -619,9 +644,10 @@ export async function publishToInstagram(input: IgPublishInput): Promise<IgPubli
       state = { ...state, children };
       await input.saveState(state);
     }
-    // Videos in a carousel must finish processing before the carousel can be made.
-    const videoIds = state.children!.filter((_, i) => input.media[i] && isVideo(input.media[i]!));
-    const waiting = await checkProcessing(input, state, videoIds);
+    // Every item must be ready before the carousel can be made: videos finish processing, and items an
+    // earlier attempt saved may have expired (Instagram drops unused uploads after 24 hours), which
+    // starts the post again with new ones.
+    const waiting = await checkProcessing(input, state, state.children!);
     if (waiting) return waiting;
     state = { ...state, containerId: await createContainer(input, { media_type: "CAROUSEL", children: state.children!.join(","), caption: input.caption }) };
     await input.saveState(state);

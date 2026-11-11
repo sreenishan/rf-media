@@ -9,7 +9,8 @@ import { addDaysKey, ptDateKey, ptMidnight } from "@/lib/integrations/instagram-
  * an upload that can only be published once.
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
-type Endpoint = "code" | "debug" | "accounts" | "me" | "media" | "media_insights" | "user_insights" | "create" | "status" | "publish" | "permalink";
+/** "create" fails the next upload of any kind; "carousel" only the next carousel upload (made after its items). */
+type Endpoint = "code" | "debug" | "accounts" | "me" | "media" | "media_insights" | "user_insights" | "create" | "carousel" | "status" | "publish" | "permalink";
 
 /** A publishing upload ("container"), as Instagram tracks it. */
 export type FakeContainer = {
@@ -76,10 +77,18 @@ export class FakeInstagram {
   failNextVideoWith: number | null = null;
   /** Publish the next post but lose the reply, as when the connection times out. */
   dropNextPublishReply = false;
+  /** Publish the next post but answer with this error, as Instagram can after a post did go live. */
+  errorAfterNextPublish: FakeReply | null = null;
   private seq = 0;
 
   failNext(endpoint: Endpoint, ...replies: FakeReply[]) {
     (this.failures[endpoint] ??= []).push(...replies);
+  }
+
+  /** Instagram drops an upload: reading it then fails as for any object that doesn't exist. */
+  forget(containerId: string) {
+    this.containers.delete(containerId);
+    this.unreadableIds.add(containerId);
   }
 
   private newId() {
@@ -94,12 +103,13 @@ export class FakeInstagram {
     const params = Object.fromEntries([...form].filter(([k]) => k !== "access_token"));
 
     if (m[2] === "media") {
-      const failed = this.queued("create");
+      const failed = (params.media_type === "CAROUSEL" ? this.queued("carousel") : null) ?? this.queued("create");
       if (failed) return failed;
       const id = this.newId();
       if (params.media_type === "CAROUSEL") {
         const children = (params.children ?? "").split(",").filter(Boolean);
         if (children.length < 2 || children.length > 20) return this.reply(graphError(400, 100, 2207028));
+        if (children.some((c) => this.containers.get(c)?.status === "EXPIRED")) return this.reply(graphError(400, -2, 2207020, "The media you are trying to access has expired"));
         if (children.some((c) => this.containers.get(c)?.status !== "FINISHED")) return this.reply(graphError(400, 9007, 2207027, "The media is not ready for publishing"));
         this.containers.set(id, { id, params, status: "FINISHED", checksLeft: 0 });
       } else if (params.video_url) {
@@ -136,7 +146,9 @@ export class FakeInstagram {
       this.dropNextPublishReply = false;
       throw new TypeError("fetch failed: socket hang up");
     }
-    return this.ok({ id: mediaId });
+    const error = this.errorAfterNextPublish;
+    this.errorAfterNextPublish = null;
+    return this.reply(error ?? { status: 200, body: { id: mediaId } });
   }
 
   install() {
