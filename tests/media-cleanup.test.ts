@@ -172,6 +172,19 @@ describe("the cleanup job", () => {
     expect(stored(orphan)).toBe(false);
   });
 
+  it("keeps an unfinished upload counting against the person who started it while storage won't delete it", async () => {
+    const m = await member("unfinished");
+    const rel = `${m.workspaceId}/unfinished.mp4`;
+    await media.putObjectAt(rel, Buffer.from("half a video"), "video/mp4");
+    fake.failAlways("del", `media/${rel}`, unavailable());
+    const job = await enqueueCleanup(`upload-cleanup:${rel}`, { paths: [rel], ifUnreferenced: true, sizeBytes: 12, userId: m.userId }, { workspaceId: m.workspaceId });
+    await runCleanups();
+    const after = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(after).toMatchObject({ status: "queued", attempts: 1, lastError: expect.stringMatching(/^Storage couldn't delete 1 file/) });
+    // Its size, and whose upload it was, stay with the job until the file is gone.
+    expect(JSON.parse(after.payload)).toEqual({ paths: [rel], ifUnreferenced: true, sizeBytes: 12, userId: m.userId });
+  });
+
   it("stops starting deletes once a minute's time is used, and carries on in the next run without using up a try", async () => {
     const m = await member("slow");
     const paths = Array.from({ length: 12 }, (_, i) => `${m.workspaceId}/slow-${i}.png`);

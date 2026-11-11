@@ -32,9 +32,11 @@ STORAGE_DRIVER=vercel-blob   # a private Blob store connected to the project (Op
 # S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com   # R2; leave empty for AWS S3
 # S3_ACCESS_KEY_ID=...
 # S3_SECRET_ACCESS_KEY=...
-# Optional storage limits in MB (see "Storage limits and cleanup"):
+# Optional storage limits (see "Storage limits and cleanup"):
 # STORAGE_WORKSPACE_LIMIT_MB=500
-# STORAGE_TOTAL_LIMIT_MB=900   # the default with vercel-blob; no limit by default with s3
+# STORAGE_OWNER_LIMIT_MB=500     # MB for all the workspaces one person owns; the default with vercel-blob, none with s3
+# STORAGE_TOTAL_LIMIT_MB=900     # MB for all workspaces; the default with vercel-blob, none with s3
+# STORAGE_MONTHLY_UPLOADS=1500   # uploads in any 30 days; the default with vercel-blob, none with s3
 # Optional: AI drafts (one of these; order of preference Anthropic, xAI, Groq)
 ANTHROPIC_API_KEY=...
 XAI_API_KEY=...            # xAI (Grok); model via XAI_MODEL, default grok-4.7
@@ -51,7 +53,7 @@ EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
 1. **Database:** create a Neon project (region: Singapore, closest to India) and copy the connection string.
 2. **Storage:** in the Vercel project → **Storage → Create → Blob**, set access to **Private**, and connect the store to the project (Production and Preview). Tick **Add a read-write token env var to this connection**: the app signs in with Vercel's OIDC token (connecting adds `BLOB_STORE_ID`), and the token is the fallback. Then set `STORAGE_DRIVER=vercel-blob`. Use a separate store for production.
 
-   Files stay private. The app shows each file through a link signed for it, and Instagram and Facebook get links that expire after 2 hours. Files over 4 MB (most videos) are uploaded straight from the browser to the store, because Vercel refuses requests over 4.5 MB; each upload link accepts only that file's type and size, can't replace an existing file, and expires after 15 minutes. No CORS setup is needed. The Hobby plan includes, each month, 1 GB stored, 10 GB downloaded, 2,000 uploads and 10,000 uncached reads. Past a limit Vercel doesn't charge: the store stops working for 30 days (Vercel emails you first), unless the team moves to Pro. So the app keeps stored files under 900 MB in all and 500 MB per workspace, and deletes files it stops using: see [Storage limits and cleanup](#storage-limits-and-cleanup).
+   Files stay private. The app shows each file through a link signed for it, and Instagram and Facebook get links that expire after 2 hours. Files over 4 MB (most videos) are uploaded straight from the browser to the store, because Vercel refuses requests over 4.5 MB; each upload link accepts only that file's type and size, can't replace an existing file, and expires after 15 minutes. No CORS setup is needed. The Hobby plan includes, each month, 1 GB stored, 10 GB downloaded, 2,000 uploads and 10,000 uncached reads. Past a limit Vercel doesn't charge: the store stops working for 30 days (Vercel emails you first), unless the team moves to Pro. So the app keeps stored files under 900 MB in all and 500 MB per workspace and per owner, lets at most 1,500 uploads start in any 30 days, and deletes files it stops using: see [Storage limits and cleanup](#storage-limits-and-cleanup).
 
    To use an S3-compatible bucket instead, see [File storage with an S3-compatible bucket](#file-storage-with-an-s3-compatible-bucket).
 3. **Push the code to GitHub.** The included CI workflow runs tests on SQLite and PostgreSQL on every push.
@@ -83,12 +85,16 @@ To try the whole production-like stack locally (Docker Desktop needed): copy `.e
 
 ## Storage limits and cleanup
 
-Every workspace shares one file store, so the app limits what each one can use, and keeps the whole store under its plan's limit:
+Every workspace shares one file store, so the app limits what each workspace and each person can use, and keeps the whole store under its plan's limits:
 
 - **One workspace:** `STORAGE_WORKSPACE_LIMIT_MB`, 500 by default.
+- **All the workspaces one person owns, together:** `STORAGE_OWNER_LIMIT_MB`, 500 by default with Vercel Blob, so creating more workspaces doesn't get anyone more of the store. Uploads by anyone in those workspaces count. There's no limit by default with an S3/R2 bucket.
 - **All workspaces together:** `STORAGE_TOTAL_LIMIT_MB`, 900 by default with Vercel Blob. That leaves room under the Hobby store's 1 GB for the JPEG copies made for Instagram and Facebook, which aren't counted. There's no limit by default with an S3/R2 bucket.
+- **One person's uploads on their way:** at most 350 MB at once, in all their workspaces (one 300 MB video and a few photos).
 
-`0` turns a limit off; raise them on Vercel Pro or with a bigger bucket. An upload counts from the moment it starts, before its file arrives, so uploads started at the same time can't get past a limit together. Past a limit, uploads are refused with a message: delete files you no longer need in **Photos & videos** (the workspace's limit), or try again later (the whole store's). Each person can also start at most 200 uploads an hour.
+`0` turns a limit off; raise them on Vercel Pro or with a bigger bucket. An upload counts from the moment it starts, at the size the browser gives, before its file arrives, so uploads started at the same time can't get past a limit together. The 350 MB per person keeps sizes that are announced but never sent from taking everyone's room. Past a limit, uploads are refused with a message that says what to do: delete files you no longer need in **Photos & videos** (a workspace's or an owner's limit), wait up to about an hour for unfinished uploads to finish or be cleaned up (a person's), or try again later (the whole store's).
+
+The number of uploads is limited too. Each person can start 200 an hour. `STORAGE_MONTHLY_UPLOADS` limits the uploads that may start in any 30 days: 1,500 by default with Vercel Blob, whose Hobby store takes 2,000 a month (the rest is room for the Instagram and Facebook copies, which aren't counted). Each person can start a fifth of it (300 by default), so no one person can use it up. The store's uploads are counted per day (UTC), and each day's count lasts the 30 days after it, so no 30 days see more than the limit, however Vercel's month falls. An upload refused for lack of room, or that got no upload link, isn't counted, except toward the hour. There's no monthly limit by default with an S3/R2 bucket; `0` turns it off. Uploading also needs a verified email address, as scheduling does.
 
 Files the app stops using are always deleted, by `cleanup_media` jobs that the scheduler runs (`/api/jobs/run`):
 
@@ -116,9 +122,9 @@ Any S3-compatible bucket works instead of Vercel Blob (Cloudflare R2, AWS S3, Ba
 The browser uses the bucket directly in two ways, and the policy allows both:
 
 - **Uploads (`PUT`).** Files over 4 MB (most videos) are uploaded straight from the browser to the bucket, because Vercel refuses requests over 4.5 MB. Without `PUT` the browser blocks those uploads. Smaller files go through the app and work either way.
-- **Photos in the Photo and Video makers (`GET`, `HEAD`).** The app shows a file by sending the browser to a link signed for it. The makers draw library photos on a canvas, which the browser allows only when the bucket answers with CORS headers. Without `GET`, a "Photo + words" slide says the photo couldn't be loaded, and designs with a library photo can't be saved or downloaded. Thumbnails and previews elsewhere work either way.
+- **Photos in the Photo and Video makers (`GET`, `HEAD`).** The app shows a file by sending the browser to a link signed for it. The makers draw library photos on a canvas. Photos up to 4 MB are sent by the app itself; larger ones come from a link signed for them, which a canvas can use only when the bucket answers with CORS headers. Without `GET`, a slide with a library photo over 4 MB says the photo couldn't be loaded, and that design can't be saved or downloaded. Thumbnails and previews elsewhere work either way.
 
-If your bucket has the older policy with only `PUT`, add `GET` and `HEAD` to it. A browser that already failed to load a photo may need up to an hour, or its cached files cleared, to pick up the change. The bucket stays private: each link is signed for one file and expires, after 15 minutes for uploads and 6 hours for viewing.
+If your bucket has the older policy with only `PUT`, add `GET` and `HEAD` to it. A browser that already failed to load a photo may need up to 5 hours (the app's redirect to the bucket is cached that long), or its cached files cleared, to pick up the change. The bucket stays private: each link is signed for one file and expires, after 15 minutes for uploads and 6 hours for viewing.
 
 ## First deploy checklist
 

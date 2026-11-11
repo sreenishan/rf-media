@@ -21,6 +21,8 @@ export type CleanupPayload = {
   ifUnreferenced?: boolean;
   /** An unfinished upload's size: it counts against the storage limits until the job has run. */
   sizeBytes?: number;
+  /** Who started the upload: it also counts against their own limit for uploads on their way. */
+  userId?: string;
 };
 
 export const CLEANUP_JOB: JobType = "cleanup_media";
@@ -103,7 +105,12 @@ export function workspaceCleanupJobs(workspaceId: string, assets: { storagePath:
 function readPayload(raw: string): CleanupPayload {
   const p = parseJson<Record<string, unknown>>(raw, {});
   const paths = Array.isArray(p.paths) ? [...new Set(p.paths.filter((x): x is string => typeof x === "string" && x.length > 0))] : [];
-  return { paths, ...(p.ifUnreferenced === true && { ifUnreferenced: true }), ...(typeof p.sizeBytes === "number" && { sizeBytes: p.sizeBytes }) };
+  return {
+    paths,
+    ...(p.ifUnreferenced === true && { ifUnreferenced: true }),
+    ...(typeof p.sizeBytes === "number" && { sizeBytes: p.sizeBytes }),
+    ...(typeof p.userId === "string" && { userId: p.userId }),
+  };
 }
 
 const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;

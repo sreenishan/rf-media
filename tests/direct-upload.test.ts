@@ -127,14 +127,16 @@ describe("uploads straight to storage", () => {
 
   it("holds the file's room in the workspace's storage until it's finished, and refuses files there's no room for", async () => {
     const MB = 1024 * 1024;
-    // A bucket has no limit for all workspaces together unless one is set.
-    expect(quota.storageLimits()).toEqual({ workspaceBytes: 500 * MB, totalBytes: null });
+    // A bucket has no limit for one owner's workspaces or all workspaces together, and no monthly
+    // upload limits, unless they're set; one person still can't have more than 350 MB on its way.
+    expect(quota.storageLimits()).toEqual({ workspaceBytes: 500 * MB, ownerBytes: null, totalBytes: null, userPendingBytes: 350 * MB });
+    expect(quota.uploadAllowances()).toEqual({ perHour: 200, userPerMonth: null, storePerMonth: null });
     const data = await png(500, 500);
     const link = await linkFor({ fileName: "held.png", mimeType: "image/png", sizeBytes: data.length });
     const rel = new URL(link.uploadUrl).pathname.slice("/rf-test-bucket/media/".length);
     const hold = await db.job.findUniqueOrThrow({ where: { idempotencyKey: `upload-cleanup:${rel}` } });
     expect(hold).toMatchObject({ type: "cleanup_media", status: "queued", workspaceId: actor.workspaceId });
-    expect(JSON.parse(hold.payload)).toEqual({ paths: [rel], ifUnreferenced: true, sizeBytes: data.length });
+    expect(JSON.parse(hold.payload)).toEqual({ paths: [rel], ifUnreferenced: true, sizeBytes: data.length, userId: actor.userId });
     expect((await send(link, data)).status).toBe(200);
     expect((await finishDirectUpload(actor, { token: link.token, fileName: "held.png" })).storagePath).toBe(rel);
     expect((await db.job.findUniqueOrThrow({ where: { id: hold.id } })).status).toBe("succeeded");

@@ -106,6 +106,22 @@ describe("uploading from the browser", () => {
     expect(await uploadMediaFile(small(), {}, vercel.deps)).toEqual({ ok: false, error: "File is too large to upload here." });
   });
 
+  it("shows why the app won't take an upload yet: an email address to verify, or uploads used up", async () => {
+    const reasons = [
+      [403, "Verify your email address before uploading files."],
+      [429, "You've uploaded as many files as one person can in 30 days. You can upload again in about 12 days."],
+      [429, "File storage has had all the uploads it allows in 30 days, for all workspaces together. You can upload again within a day. Files already uploaded keep working."],
+      [413, "You have uploads that haven't finished yet. Wait for them to finish, or try again in about an hour."],
+    ] as const;
+    for (const [status, error] of reasons) {
+      const viaApp = network({ "/api/media": () => json({ error }, status) });
+      expect(await uploadMediaFile(small(), {}, viaApp.deps)).toEqual({ ok: false, error });
+      const direct = network({ "/api/media/direct/start": () => json({ error }, status) });
+      expect(await uploadMediaFile(big(), {}, direct.deps)).toEqual({ ok: false, error });
+      expect(direct.deps.put).not.toHaveBeenCalled();
+    }
+  });
+
   it("works out the type from the file name when the browser doesn't know it", () => {
     expect(uploadMimeType({ name: "Clip.MOV", type: "" })).toBe("video/quicktime");
     expect(uploadMimeType({ name: "photo.jpeg", type: "" })).toBe("image/jpeg");

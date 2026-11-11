@@ -74,10 +74,23 @@ const schema = z.object({
   /** Most file storage one workspace may use, in MB. 0 = no limit. Unset: 500 (lib/storage-quota). */
   STORAGE_WORKSPACE_LIMIT_MB: z.coerce.number().int().min(0).optional(),
   /**
+   * Most file storage all the workspaces one person owns may use together, in MB, so creating more
+   * workspaces doesn't give anyone more of the store. 0 = no limit. Unset: 500 with vercel-blob,
+   * otherwise no limit.
+   */
+  STORAGE_OWNER_LIMIT_MB: z.coerce.number().int().min(0).optional(),
+  /**
    * Most file storage all workspaces together may use, in MB. 0 = no limit. Unset: 900 with
    * vercel-blob (a Hobby store holds 1 GB, and Vercel pauses it past that), otherwise no limit.
    */
   STORAGE_TOTAL_LIMIT_MB: z.coerce.number().int().min(0).optional(),
+  /**
+   * Most uploads all workspaces together may start in 30 days; one person may start a fifth of them.
+   * 0 = no limit. Unset: 1500 with vercel-blob (a Hobby store takes 2,000 uploads a month, and Vercel
+   * pauses it past that; the rest is room for the copies made for Instagram and Facebook), otherwise
+   * no limit.
+   */
+  STORAGE_MONTHLY_UPLOADS: z.coerce.number().int().min(0).optional(),
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().default("auto"),
   S3_ENDPOINT: z.string().url().optional(),

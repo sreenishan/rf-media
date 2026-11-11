@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { assertCan } from "@/lib/billing/entitlements";
 import { UserError } from "@/lib/action";
-import { startDirectUpload, UploadError } from "@/lib/direct-upload";
+import { startDirectUpload, UploadError, VERIFY_EMAIL_TO_UPLOAD } from "@/lib/direct-upload";
 
 export const runtime = "nodejs";
 
@@ -18,6 +18,7 @@ const schema = z.object({
 export async function POST(req: Request) {
   const ctx = await getWorkspaceContext();
   if (!ctx || !ctx.can("media.manage")) return NextResponse.json({ error: "You don't have permission to upload media." }, { status: 403 });
+  if (!ctx.user.emailVerifiedAt) return NextResponse.json({ error: VERIFY_EMAIL_TO_UPLOAD }, { status: 403 });
   try {
     await assertCan(ctx.workspace.id, { write: true });
   } catch (e) {

@@ -6,8 +6,8 @@ import { ALLOWED_MIME, imageSize, putObjectAt, sha256Buffer, sniffMime, uploadPa
 import { assertCan } from "@/lib/billing/entitlements";
 import { UserError } from "@/lib/action";
 import { toJson } from "@/lib/json";
-import { allowUpload, TOO_MANY_UPLOADS } from "@/lib/direct-upload";
-import { reserveUpload, uploadFinished } from "@/lib/storage-quota";
+import { VERIFY_EMAIL_TO_UPLOAD } from "@/lib/direct-upload";
+import { allowUpload, reserveUpload, uncountUpload, uploadFinished } from "@/lib/storage-quota";
 
 export const runtime = "nodejs";
 
@@ -19,6 +19,7 @@ export async function POST(req: Request) {
   if (!uploadsEnabled) return NextResponse.json({ error: "File uploads aren't set up in this environment yet." }, { status: 503 });
   const ctx = await getWorkspaceContext();
   if (!ctx || !ctx.can("media.manage")) return NextResponse.json({ error: "You don't have permission to upload media." }, { status: 403 });
+  if (!ctx.user.emailVerifiedAt) return NextResponse.json({ error: VERIFY_EMAIL_TO_UPLOAD }, { status: 403 });
   try {
     await assertCan(ctx.workspace.id, { write: true });
   } catch (e) {
@@ -36,7 +37,8 @@ export async function POST(req: Request) {
   const sha = sha256Buffer(buffer);
   const duplicate = await db.mediaAsset.findFirst({ where: { workspaceId: ctx.workspace.id, sha256: sha } });
   if (duplicate) return NextResponse.json({ asset: duplicate, duplicate: true });
-  if (!(await allowUpload(ctx.user.id))) return NextResponse.json({ error: TOO_MANY_UPLOADS }, { status: 429 });
+  const usedUp = await allowUpload(ctx.user.id);
+  if (usedUp) return NextResponse.json({ error: usedUp }, { status: 429 });
 
   const num = (k: string) => {
     const v = Number(form?.get(k));
@@ -47,8 +49,12 @@ export async function POST(req: Request) {
   const rel = uploadPath(ctx.workspace.id, id, rule.ext);
   // Room in the storage limits is held for the file before it's stored (lib/storage-quota). If this
   // request dies before the file is in the library, the hold's cleanup job deletes it.
-  const full = await reserveUpload({ workspaceId: ctx.workspace.id, storagePath: rel, sizeBytes: buffer.length, deleteUnfinishedAt: new Date(Date.now() + UNFINISHED_AFTER_MS) });
-  if (full) return NextResponse.json({ error: full }, { status: 413 });
+  const full = await reserveUpload({ workspaceId: ctx.workspace.id, userId: ctx.user.id, storagePath: rel, sizeBytes: buffer.length, deleteUnfinishedAt: new Date(Date.now() + UNFINISHED_AFTER_MS) });
+  if (full) {
+    // Nothing was stored, so it doesn't count against the monthly uploads.
+    await uncountUpload(ctx.user.id);
+    return NextResponse.json({ error: full }, { status: 413 });
+  }
   const storagePath = await putObjectAt(rel, buffer, mime);
   const tags = String(form?.get("tags") ?? "")
     .split(",")
