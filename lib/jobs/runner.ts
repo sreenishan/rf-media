@@ -27,23 +27,46 @@ type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 export const JOB_RUN_BUDGET_MS = 35_000;
 
 /**
+ * How long into a run publish jobs may still start. One publish can take most of a minute (a
+ * Facebook album is allowed 45 seconds), so one started later could be stopped at the run's
+ * 60-second limit halfway through. Later publish jobs wait for the next run, which takes them first
+ * (they're the oldest due jobs).
+ */
+export const PUBLISH_START_WINDOW_MS = 12_000;
+
+type JobFilter = NonNullable<Parameters<typeof claimDueJobs>[2]>;
+
+/** The same filter without publish jobs, or null when only publish jobs were asked for. */
+function withoutPublishing(filter: JobFilter): JobFilter | null {
+  if (filter.types) {
+    const types = filter.types.filter((t) => t !== "publish_content");
+    return types.length ? { types } : null;
+  }
+  return { excludeTypes: [...(filter.excludeTypes ?? []), "publish_content"] };
+}
+
+/**
  * Processes due jobs. Safe to run concurrently from several workers. Jobs are claimed a few at a
- * time and none is started once `budgetMs` has passed, so a slow job can't leave a long list of
- * claimed jobs locked when the request is stopped at its time limit.
+ * time and none is started once `budgetMs` has passed (publish jobs only within `publishWindowMs`),
+ * so a slow job can't leave a long list of claimed jobs locked, or a post half-published, when the
+ * request is stopped at its time limit.
  * AI drafting for content plans is left to runPlanDrafts by default, so inline callers never wait on AI.
  */
 export async function runDueJobs(
   limit = 20,
-  filter: Parameters<typeof claimDueJobs>[2] = { excludeTypes: ["generate_plan_post"] },
-  opts: { budgetMs?: number; batchSize?: number } = {},
+  filter: JobFilter = { excludeTypes: ["generate_plan_post"] },
+  opts: { budgetMs?: number; batchSize?: number; publishWindowMs?: number } = {},
 ) {
   const started = Date.now();
   const outOfTime = () => Date.now() - started >= (opts.budgetMs ?? JOB_RUN_BUDGET_MS);
+  const publishWindowOver = () => Date.now() - started >= (opts.publishWindowMs ?? PUBLISH_START_WINDOW_MS);
   const workerId = `worker-${randomUUID().slice(0, 8)}`;
   await giveUpOnCutOffJobs(workerId);
   const results: JobResult[] = [];
   while (results.length < limit && !outOfTime()) {
-    const jobs = await claimDueJobs(workerId, Math.min(opts.batchSize ?? 5, limit - results.length), filter);
+    const claimFilter = publishWindowOver() ? withoutPublishing(filter) : filter;
+    if (!claimFilter) break;
+    const jobs = await claimDueJobs(workerId, Math.min(opts.batchSize ?? 5, limit - results.length), claimFilter);
     if (!jobs.length) break;
     // First attempts go before retries: a job whose last run was cut off is the likeliest to be cut
     // off again, and the jobs claimed with it would be stranded with it.
@@ -53,6 +76,11 @@ export async function runDueJobs(
         // Hand back what wasn't started, so the next run takes it instead of waiting for the lock to expire.
         await releaseJobs(jobs.slice(i).map((j) => j.id), workerId);
         return results;
+      }
+      if (job.type === "publish_content" && publishWindowOver()) {
+        // Too late in this run to publish safely: back to the queue, unchanged, for the next run.
+        await releaseJobs([job.id], workerId);
+        continue;
       }
       results.push(await processJob(job, workerId));
     }

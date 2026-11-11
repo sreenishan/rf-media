@@ -356,6 +356,28 @@ describe("showing files in the app", () => {
     expect((await view(asset.id)).status).toBe(401);
   });
 
+  it("sends small photos for the Photo and Video makers from the app itself, so drawing them needs no storage CORS", async () => {
+    const data = await jpeg(300);
+    const rel = await media.putObject(actor.workspaceId, "canvas", "jpg", data, "image/jpeg");
+    const photo = await db.mediaAsset.create({ data: { workspaceId: actor.workspaceId, storagePath: rel, fileName: "canvas.jpg", mimeType: "image/jpeg", sizeBytes: data.length, createdById: actor.userId } });
+    const forCanvas = (id: string) => viewMedia(new Request(`http://localhost:3000/api/media/${id}?canvas=1`), { params: Promise.resolve({ id }) });
+    viewer.workspaceId = actor.workspaceId;
+
+    const res = await forCanvas(photo.id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(Buffer.from(await res.arrayBuffer()).equals(data)).toBe(true);
+
+    // Over 4 MB (Vercel's response limit is 4.5 MB): the signed link, as for any other view.
+    const big = await db.mediaAsset.create({ data: { workspaceId: actor.workspaceId, storagePath: rel, fileName: "big.jpg", mimeType: "image/jpeg", sizeBytes: 5 * 1024 * 1024, createdById: actor.userId } });
+    expect((await forCanvas(big.id)).status).toBe(302);
+    // Only for the makers: a plain view of the small photo still redirects.
+    expect((await view(photo.id)).status).toBe(302);
+    // Still members only.
+    viewer.workspaceId = other.workspaceId;
+    expect((await forCanvas(photo.id)).status).toBe(404);
+  });
+
   it("says storage is unavailable when no link can be made", async () => {
     const rel = await media.putObject(actor.workspaceId, "unsigned", "jpg", await jpeg(50), "image/jpeg");
     const asset = await db.mediaAsset.create({ data: { workspaceId: actor.workspaceId, storagePath: rel, fileName: "u.jpg", mimeType: "image/jpeg", sizeBytes: 10, createdById: actor.userId } });

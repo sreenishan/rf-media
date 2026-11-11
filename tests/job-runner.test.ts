@@ -88,6 +88,39 @@ describe("time budget", () => {
     expect(results).toHaveLength(3);
     expect(await db.job.count({ where: { type: "deliver_webhook", status: "queued" } })).toBe(5);
   });
+
+  it("starts publish jobs only early in a run, so a publish isn't stopped halfway at the run's limit", async () => {
+    // Publish jobs left by other test files would be claimed first; this test only looks at its own.
+    await db.job.deleteMany({ where: { type: "publish_content", status: { in: ["queued", "running"] } } });
+    const [first, second] = await webhookJobs(2);
+    const when = new Date(Date.now() - 30_000);
+    const item = await db.contentItem.create({
+      data: { workspaceId, createdById: userId, socialAccountId: accountId, title: "Late post", caption: "Fresh bread at noon", format: "post", status: "scheduled", scheduledAt: when },
+    });
+    const publish = await enqueue("publish_content", `publish:${item.id}:${when.toISOString()}`, { contentId: item.id, scheduledAt: when.toISOString() }, { workspaceId });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    delivery.ms = 10_000;
+    // The two older webhook jobs take 20 seconds, so the publish job's turn comes after the 12-second window.
+    const results = await runDueJobs(25, { types: ["deliver_webhook", "publish_content"] }, { budgetMs: 35_000, publishWindowMs: 12_000 });
+    expect(results.map((r) => r.id)).toEqual([first!.id, second!.id]);
+    // Handed back unchanged, with all its attempts, and the post is still waiting.
+    expect(await job(publish.id)).toMatchObject({ status: "queued", attempts: 0, lockedAt: null, lockedBy: null });
+    expect(await db.contentItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ status: "scheduled" });
+
+    // The next run takes it first and publishes it (a demo account: simulated).
+    delivery.ms = 0;
+    const next = await runDueJobs(25, { types: ["deliver_webhook", "publish_content"] }, { budgetMs: 35_000, publishWindowMs: 12_000 });
+    expect(next.find((r) => r.id === publish.id)?.outcome).toBe("simulated");
+    expect(await job(publish.id)).toMatchObject({ status: "succeeded", attempts: 1 });
+    expect(await db.contentItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ status: "published" });
+  });
+
+  it("with only publish jobs asked for, stops claiming once the publish window is over", async () => {
+    await db.job.deleteMany({ where: { type: "publish_content", status: { in: ["queued", "running"] } } });
+    const results = await runDueJobs(25, { types: ["publish_content"] }, { publishWindowMs: 0 });
+    expect(results).toEqual([]);
+  });
 });
 
 describe("attempts", () => {

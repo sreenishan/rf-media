@@ -74,8 +74,9 @@ async function savePublishState(contentId: string, key: "instagram" | "facebook"
 }
 
 /**
- * Publishes one content item. Must only be called by the job runner, which guarantees
- * at-most-once invocation per (content, scheduledAt) via its state guard.
+ * Publishes one content item. Must only be called by the job runner. Its state guard lets only one job
+ * start publishing a post at its scheduled time, but a retry after an error or a cut-off run calls this
+ * again, so each platform adapter saves its progress and checks it first to avoid posting twice.
  */
 export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string): Promise<PublishOutcome> {
   const route = publishRouteFor(account, item.format, await postMedia(item));

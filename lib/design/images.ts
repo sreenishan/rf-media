@@ -3,11 +3,11 @@ import type { Images } from "./render";
 const cache = new Map<string, Promise<HTMLImageElement>>();
 
 /**
- * Where the makers load a library photo from. With Vercel Blob or S3/R2 storage, /api/media/<id>
- * redirects to a signed storage link, so the photo comes from the bucket (which must allow GET from
- * the site: docs/deployment.md). The route ignores `canvas=1`; it only gives this load its own
- * address. Thumbnails show the same file in plain <img> tags, without CORS, and the browser caches
- * their redirect for an hour: reusing that redirect, or the storage reply it led to, would fail here.
+ * Where the makers load a library photo from. With `canvas=1`, /api/media/<id> sends photos up to
+ * 4 MB from the app itself, so drawing them needs no CORS from the storage. Larger ones redirect to
+ * a signed storage link, which must allow GET from the site (Vercel Blob, or an S3/R2 bucket with the
+ * policy in docs/deployment.md). The separate address also keeps this load from reusing the
+ * thumbnails' cached redirect (plain <img> tags, loaded without CORS), which would fail here.
  */
 export const canvasImageUrl = (id: string) => `/api/media/${id}?canvas=1`;
 

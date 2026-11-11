@@ -13,14 +13,24 @@ export const runtime = "nodejs";
 const VIEW_LINK_SECONDS = 6 * 3600;
 const REDIRECT_CACHE_SECONDS = VIEW_LINK_SECONDS - 3600;
 
+/**
+ * Photos up to this size are sent from the app itself when the Photo and Video makers load them
+ * (?canvas=1, see lib/design/images.ts). Drawing a photo on a canvas that can be saved needs CORS, and
+ * a same-origin reply needs none, so the makers don't depend on the storage's CORS headers (whether
+ * Vercel Blob's signed links send them, or a bucket's policy allows GET). Vercel refuses responses
+ * over 4.5 MB, so larger photos still go through the signed link.
+ */
+const CANVAS_INLINE_MAX_BYTES = 4 * 1024 * 1024;
+
 /** Serves a media file to members of the owning workspace only. */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await getWorkspaceContext();
   if (!ctx) return new Response("Unauthorized", { status: 401 });
   const asset = await db.mediaAsset.findFirst({ where: { id, workspaceId: ctx.workspace.id } });
   if (!asset) return new Response("Not found", { status: 404 });
-  if (viewsByLink) {
+  const forCanvas = new URL(req.url).searchParams.has("canvas") && asset.mimeType.startsWith("image/") && asset.sizeBytes <= CANVAS_INLINE_MAX_BYTES;
+  if (viewsByLink && !forCanvas) {
     // Remote storage: the browser fetches the file from a link signed for this one file, so large
     // files and video seeking work.
     const url = await temporaryPublicUrl(asset.storagePath, VIEW_LINK_SECONDS).catch(() => null);

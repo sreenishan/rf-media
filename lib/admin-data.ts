@@ -27,7 +27,9 @@ export async function adminOverview(opts: { q?: string } = {}, now = new Date())
     db.job.count({ where: { status: "queued", runAt: { lte: new Date(now.getTime() - 10 * 60_000) } } }),
     db.job.count({ where: { status: "running", lockedAt: { lt: stuckBefore } } }),
     db.job.findMany({ where: { status: { in: ["dead", "failed"] }, updatedAt: { gte: new Date(now.getTime() - 7 * DAY) } }, orderBy: { updatedAt: "desc" }, take: 25 }),
-    db.job.findFirst({ where: { status: "succeeded", idempotencyKey: { not: SCHEDULER_HEARTBEAT_KEY } }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } }),
+    // attempts > 0: only jobs the runner actually ran. Upload holds are marked succeeded by the upload
+    // request itself (attempts 0), which says nothing about whether the runner is working.
+    db.job.findFirst({ where: { status: "succeeded", attempts: { gt: 0 }, idempotencyKey: { not: SCHEDULER_HEARTBEAT_KEY } }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } }),
     db.adminAccessLog.findMany({ orderBy: { createdAt: "desc" }, take: 20 }),
     db.job.findUnique({ where: { idempotencyKey: SCHEDULER_HEARTBEAT_KEY }, select: { updatedAt: true } }),
   ]);

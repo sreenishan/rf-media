@@ -197,7 +197,7 @@ export function AccountActions({
       />
 
       <Dialog open={scopesOpen} onOpenChange={setScopesOpen}>
-        <DialogContent title="Granted permissions" description="What this account authorised. Revoke access any time by disconnecting here or in the platform's settings.">
+        <DialogContent title="Granted permissions" description="What this account authorised. Disconnecting here deletes RF Media's stored access. To withdraw it on the platform too, remove RF Media in the platform's settings.">
           {scopes.length ? (
             <ul className="flex flex-wrap gap-1.5">
               {scopes.map((s) => (
