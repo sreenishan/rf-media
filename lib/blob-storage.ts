@@ -5,8 +5,8 @@ import { BlobNotFoundError, del, get, head, issueSignedToken, parseStoreIdFromDe
  * Vercel Blob storage (STORAGE_DRIVER=vercel-blob): a private Blob store connected to the Vercel
  * project. It's free on the Hobby plan within its monthly limits (1 GB stored, 10 GB downloaded,
  * 2,000 uploads, 10,000 uncached reads) and never charges: past a limit, Vercel pauses the store.
- * lib/storage-quota keeps uploads under the storage limit, and lib/media-cleanup makes sure files
- * the app stops using are deleted.
+ * lib/storage-quota keeps uploads under the storage limits and the monthly upload allowance, and
+ * lib/media-cleanup makes sure files the app stops using are deleted.
  *
  * Files stay private. Platforms that download a post's media (Instagram, Facebook) and the browser
  * get a link signed for one file, which expires. The browser uploads a large file to a link signed

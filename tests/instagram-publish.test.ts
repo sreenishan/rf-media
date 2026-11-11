@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { db } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
 import { parseJson, toJson } from "@/lib/json";
-import { putObject, temporaryPublicUrl, verifyMediaLink } from "@/lib/media";
+import { putObject, putObjectAt, temporaryPublicUrl, verifyMediaLink } from "@/lib/media";
 import { runDueJobs } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
 import { validateForPlatform } from "@/lib/ai/review";
@@ -244,6 +244,22 @@ describe("publishing to Instagram", () => {
     expect(file.headers.get("content-type")).toBe("image/jpeg");
     const meta = await sharp(Buffer.from(await file.arrayBuffer())).metadata();
     expect(meta).toMatchObject({ format: "jpeg", width: 1080, height: 1080 });
+  });
+
+  it("uses the JPEG copy an earlier publish made instead of converting and storing it again", async () => {
+    const account = await igAccount();
+    const asset = await upload("png", { width: 1080, height: 1080 });
+    expect((await runFor((await scheduledPost(account.id, [asset])).id)).status).toBe("published");
+    // Replace the copy with a recognisable JPEG: converting again would overwrite it.
+    const copy = asset.storagePath.replace(/\.png$/, ".ig.jpg");
+    const marker = await sharp({ create: { width: 640, height: 640, channels: 3, background: { r: 10, g: 20, b: 30 } } }).jpeg().toBuffer();
+    await putObjectAt(copy, marker, "image/jpeg");
+
+    expect((await runFor((await scheduledPost(account.id, [asset])).id)).status).toBe("published");
+    const link = new URL(fake.postsTo("/media").at(-1)!.image_url!);
+    expect(link.searchParams.get("p")).toBe(copy);
+    const file = await mediaLink(new Request(link));
+    expect(Buffer.from(await file.arrayBuffer()).equals(marker)).toBe(true);
   });
 
   /** The upload Instagram made for a given file. */

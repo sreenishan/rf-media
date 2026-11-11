@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { sha256 } from "@/lib/crypto";
 import { stringList } from "@/lib/json";
-import { getObject, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
+import { getObject, objectSize, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { safeProfileImage } from "@/lib/profile-image";
 import {
   addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange,
@@ -434,9 +434,16 @@ function publishFingerprint(input: IgPublishInput) {
   return sha256(JSON.stringify([input.account.id, input.format, input.caption, input.altText ?? "", input.media.map((m) => [m.id, m.storagePath, m.sizeBytes])])).slice(0, 32);
 }
 
-/** A photo Instagram accepts: JPEG, at most 8 MB. Others are converted, and the copy is kept next to the original. */
+/**
+ * A photo Instagram accepts: JPEG, at most 8 MB. Others are converted, and the copy is kept next to the
+ * original. The original never changes, so a copy made by an earlier attempt is used again: converting
+ * again would cost time, and every copy stored counts against the store's monthly uploads.
+ */
 async function instagramPhotoPath(m: IgPublishMedia): Promise<string> {
   if (m.mimeType === "image/jpeg" && m.sizeBytes <= IG_LIMITS.imageBytes) return m.storagePath;
+  const copy = variantPath(m.storagePath, "ig", "jpg");
+  const made = await objectSize(copy).catch(() => null);
+  if (made && made <= IG_LIMITS.imageBytes) return copy;
   const fail = () => new InstagramError(`Couldn't convert “${m.fileName}” to a JPEG for Instagram. Upload it as a JPEG under 8 MB instead.`, "client", 0);
   let sharp: (typeof import("sharp"))["default"];
   try {
@@ -461,7 +468,7 @@ async function instagramPhotoPath(m: IgPublishMedia): Promise<string> {
     throw fail();
   }
   if (!out || out.length > IG_LIMITS.imageBytes) throw fail();
-  return putObjectAt(variantPath(m.storagePath, "ig", "jpg"), out, "image/jpeg");
+  return putObjectAt(copy, out, "image/jpeg");
 }
 
 /** Turns a content-publishing error into one the job runner understands, or rethrows it. */

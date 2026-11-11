@@ -91,7 +91,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
 
       {failed.length > 0 && (
         <Card className="mb-6 border-danger/25">
-          <CardHeader title="Failed" description="These posts didn't go out. Fix the cause, then retry. Retrying never posts twice." />
+          <CardHeader title="Failed" description="These posts didn't go out. Fix the cause, then retry. Where the platform allows, a retry checks first whether the post already went out." />
           <ul className="divide-y divide-border border-t border-border">
             {failed.map((f) => (
               <li key={f.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
