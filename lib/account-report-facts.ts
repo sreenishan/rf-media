@@ -9,14 +9,12 @@ import { aggregateEngagementRate, engagementRate, groupBy, sum } from "@/lib/ana
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 import { formatInZone } from "@/lib/time";
 import type { FactBlock } from "@/lib/assistant";
+import { ANALYTICS_ADAPTERS } from "@/lib/account-capabilities";
 
 const PERIOD_DAYS = 90;
 const pct = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "not available" : `${v.toFixed(1)}%`);
 const n = (v: number) => Math.round(v).toLocaleString("en-IN");
 const fmtLabel = (f: string) => FORMAT_LABELS[f as Format] ?? f;
-
-/** Platforms whose post analytics are imported today (others only show posts made through RF Media or demo data). */
-const ANALYTICS_IMPORT = new Set(["linkedin"]);
 
 /**
  * One account's measured data as numbered fact blocks for the AI report. Nothing is written to the
@@ -41,7 +39,7 @@ export async function gatherAccountFacts(workspaceId: string, socialAccountId: s
       `${platform.name} account "${account.displayName}" (@${account.username}), status ${account.connectionStatus}.`,
       account.isDemo
         ? "This is a demo account: every number below is sample data, not real results."
-        : ANALYTICS_IMPORT.has(account.platform)
+        : ANALYTICS_ADAPTERS.has(account.platform)
           ? `Analytics are imported from ${platform.name}${account.lastSyncAt ? `; last synced ${formatInZone(account.lastSyncAt, tz, { day: "numeric", month: "short", year: "numeric" })}` : "; not synced yet"}.`
           : `Analytics import from ${platform.name} isn't available yet, so only posts published through RF Media have data.`,
       `Report period: the last ${PERIOD_DAYS} days, up to ${formatInZone(now, tz, { day: "numeric", month: "short", year: "numeric" })}.`,

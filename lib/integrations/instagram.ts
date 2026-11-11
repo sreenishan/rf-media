@@ -327,38 +327,47 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
   // Daily results, in Instagram's Pacific-time days.
   const days = lastPtDays(90, now);
   const rows: Record<string, DayRow> = {};
+  let dailyNote: string | null = null;
   if (insightsOk) {
-    // Reach comes as a daily series; 28 days per request keeps within Instagram's range limit.
-    for (let i = 0; i < days.length; i += 28) {
-      const chunk = days.slice(i, i + 28);
-      const res = await igGet<{ data?: InsightRow[] }>(token, `/${account.platformAccountId}/insights`, {
-        metric: "reach",
-        period: "day",
-        metric_type: "time_series",
-        since: unixSeconds(ptMidnight(chunk[0]!)),
-        until: unixSeconds(ptMidnight(addDaysKey(chunk[chunk.length - 1]!, 1))),
+    try {
+      // Reach comes as a daily series; 28 days per request keeps within Instagram's range limit.
+      for (let i = 0; i < days.length; i += 28) {
+        const chunk = days.slice(i, i + 28);
+        const res = await igGet<{ data?: InsightRow[] }>(token, `/${account.platformAccountId}/insights`, {
+          metric: "reach",
+          period: "day",
+          metric_type: "time_series",
+          since: unixSeconds(ptMidnight(chunk[0]!)),
+          until: unixSeconds(ptMidnight(addDaysKey(chunk[chunk.length - 1]!, 1))),
+        });
+        for (const [k, v] of Object.entries(seriesByDay(res.data, "reach"))) if (chunk.includes(k)) rows[k] = { ...rows[k], reach: v };
+      }
+      // Views only come as totals, so it's one request per day. Stored days are skipped, except the last
+      // three, which Instagram may still revise (its numbers can lag by up to 48 hours).
+      const stored = await db.accountMetricDaily.findMany({
+        where: { socialAccountId: account.id, date: { gte: new Date(`${days[0]}T00:00:00Z`) }, impressions: { not: null } },
+        select: { date: true },
       });
-      for (const [k, v] of Object.entries(seriesByDay(res.data, "reach"))) if (chunk.includes(k)) rows[k] = { ...rows[k], reach: v };
+      const have = new Set(stored.map((r) => r.date.toISOString().slice(0, 10)));
+      const latest = new Set(days.slice(-3));
+      await eachLimit(days.filter((k) => !have.has(k) || latest.has(k)), 6, async (k) => {
+        const res = await igGet<{ data?: InsightRow[] }>(token, `/${account.platformAccountId}/insights`, {
+          metric: "views",
+          period: "day",
+          metric_type: "total_value",
+          since: unixSeconds(ptMidnight(k)),
+          until: unixSeconds(ptMidnight(addDaysKey(k, 1))),
+        });
+        const v = metricValues(res.data).views;
+        if (v !== undefined) rows[k] = { ...rows[k], impressions: v };
+      });
+    } catch (err) {
+      // Instagram shares account-level daily insights only for accounts with 100 or more followers, and
+      // refuses them otherwise. Posts and the follower count still count as a successful sync; access
+      // problems, rate limits and outages still fail it (and are retried or reported as before).
+      if (!(err instanceof InstagramError) || err.kind === "auth" || err.retryable) throw err;
+      dailyNote = "Daily reach and views aren't available from Instagram for this account yet: Instagram shares them for accounts with 100 or more followers. Posts and their results are imported.";
     }
-    // Views only come as totals, so it's one request per day. Stored days are skipped, except the last
-    // three, which Instagram may still revise (its numbers can lag by up to 48 hours).
-    const stored = await db.accountMetricDaily.findMany({
-      where: { socialAccountId: account.id, date: { gte: new Date(`${days[0]}T00:00:00Z`) }, impressions: { not: null } },
-      select: { date: true },
-    });
-    const have = new Set(stored.map((r) => r.date.toISOString().slice(0, 10)));
-    const latest = new Set(days.slice(-3));
-    await eachLimit(days.filter((k) => !have.has(k) || latest.has(k)), 6, async (k) => {
-      const res = await igGet<{ data?: InsightRow[] }>(token, `/${account.platformAccountId}/insights`, {
-        metric: "views",
-        period: "day",
-        metric_type: "total_value",
-        since: unixSeconds(ptMidnight(k)),
-        until: unixSeconds(ptMidnight(addDaysKey(k, 1))),
-      });
-      const v = metricValues(res.data).views;
-      if (v !== undefined) rows[k] = { ...rows[k], impressions: v };
-    });
   }
   // Instagram reports only today's follower count, so the history builds up one day per sync.
   if (profile.followers !== null) {
@@ -370,7 +379,7 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
   return {
     posts: todo.length,
     days: Object.keys(rows).length,
-    note: insightsOk ? null : "Posts imported with like and comment counts. Reconnect and allow insights to import reach and views.",
+    note: insightsOk ? dailyNote : "Posts imported with like and comment counts. Reconnect and allow insights to import reach and views.",
   };
 }
 

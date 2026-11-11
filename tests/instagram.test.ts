@@ -307,6 +307,22 @@ describe("Instagram import", () => {
     expect((await db.accountMetricDaily.findFirstOrThrow({ where: { socialAccountId: account.id, date: new Date("2026-08-08T00:00:00Z") } })).impressions).toBe(FakeInstagram.viewsFor("2026-08-08"));
   });
 
+  it("still completes when Instagram withholds daily account insights (accounts under 100 followers)", async () => {
+    fake.media = media;
+    fake.failNext("user_insights", { status: 400, body: { error: { message: "(#10) Not enough viewers: insights need at least 100 followers", type: "OAuthException", code: 10 } } });
+    const account = await igAccount();
+    const r = await syncInstagramAccount(account, "long-token", now);
+    expect(r.posts).toBe(4);
+    expect(r.note).toMatch(/100 or more followers/);
+    // Posts keep their own results, and today's follower count is still stored.
+    expect(await db.platformPost.count({ where: { socialAccountId: account.id } })).toBe(4);
+    const days = await db.accountMetricDaily.findMany({ where: { socialAccountId: account.id } });
+    expect(days.find((d) => d.followers !== null)?.followers).toBe(1520);
+    // Outages still fail the sync, so it's retried.
+    fake.failNext("user_insights", { status: 500, body: { error: { message: "Temporary", code: 2 } } });
+    await expect(syncInstagramAccount(account, "long-token", now)).rejects.toThrow(/temporarily unavailable/);
+  });
+
   it("pages through posts, and imports like and comment counts without the insights permission", async () => {
     fake.media = Array.from({ length: 55 }, (_, i) => ({
       id: `179100000000${String(i).padStart(5, "0")}`,
