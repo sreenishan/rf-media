@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
+import { cutText } from "@/lib/utils";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { toJson } from "@/lib/json";
 import { enqueue } from "@/lib/jobs/queue";
@@ -317,6 +318,20 @@ describe("Instagram import", () => {
     expect(fake.calls.some((c) => c.url.pathname.includes("17900000000000105"))).toBe(false);
     // Stored days keep their views when only reach was refetched.
     expect((await db.accountMetricDaily.findFirstOrThrow({ where: { socialAccountId: account.id, date: new Date("2026-08-08T00:00:00Z") } })).impressions).toBe(FakeInstagram.viewsFor("2026-08-08"));
+  });
+
+  it("shortens a long caption without cutting an emoji in half, which the database can't store", async () => {
+    // The 280th unit is the first half of the emoji: a plain cut would leave half of it.
+    const long = `${"x".repeat(279)}🍞 fresh bread every morning`;
+    fake.media = [{ ...media[0]!, caption: long }];
+    const account = await igAccount();
+    await syncInstagramAccount(account, "long-token", now);
+    const [post] = await db.platformPost.findMany({ where: { socialAccountId: account.id } });
+    expect(post!.caption).toBe("x".repeat(279));
+
+    expect(cutText("ab🍞", 3)).toBe("ab");
+    expect(cutText("ab🍞", 4)).toBe("ab🍞");
+    expect(cutText("abc", 10)).toBe("abc");
   });
 
   it("still completes when Instagram withholds daily account insights (accounts under 100 followers)", async () => {

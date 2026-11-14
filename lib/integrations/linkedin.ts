@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { getObject } from "@/lib/media";
 import { stringList } from "@/lib/json";
+import { cutText } from "@/lib/utils";
 import {
   authorUrn, backfillFollowers, buildPostBody, capabilitiesFromScopes, classifyStatus, encodeUrn, inferFormat, liDateRange,
   mapShareStats, memberEntityParam, parseDaily, parseTotal, plainCommentary, type AnalyticsElement, type LiErrorKind, type LiPost,
@@ -162,7 +163,7 @@ async function syncMember(account: SocialAccount, token: string): Promise<SyncRe
       contentItemId: item.id,
       contentPillarId: item.contentPillarId,
       format: item.format,
-      caption: item.title || item.hook || item.caption.slice(0, 140),
+      caption: item.title || item.hook || cutText(item.caption, 140),
       url: item.publishedUrl,
       publishedAt: item.publishedAt ?? item.updatedAt,
       reach: reached,
@@ -257,7 +258,7 @@ async function syncOrganization(account: SocialAccount, token: string, canListPo
       contentItemId: mine?.id ?? null,
       contentPillarId: mine?.contentPillarId ?? null,
       format: inferFormat(p),
-      caption: plainCommentary(p.commentary).slice(0, 280),
+      caption: cutText(plainCommentary(p.commentary), 280),
       url: `https://www.linkedin.com/feed/update/${p.id}/`,
       publishedAt: new Date(p.publishedAt ?? p.createdAt ?? Date.now()),
       reach: s.reach,

@@ -6,6 +6,7 @@ import { sha256 } from "@/lib/crypto";
 import { stringList } from "@/lib/json";
 import { getObject, objectSize, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { safeProfileImage } from "@/lib/profile-image";
+import { cutText } from "@/lib/utils";
 import {
   addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange,
   parseContainerStatus, parseIgTime, parseProfile, parseTokenInfo, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, tooFewFollowersForInsights,
@@ -308,7 +309,7 @@ export async function syncInstagramAccount(account: SocialAccount, token: string
     const data = {
       contentItemId: mine?.id ?? null,
       format: igFormat(m),
-      caption: (m.caption ?? "").slice(0, 280),
+      caption: cutText(m.caption ?? "", 280),
       url: m.permalink ?? null,
       publishedAt: parseIgTime(m.timestamp)!,
       ...stats,
@@ -511,7 +512,7 @@ async function itemParams(m: IgPublishMedia, extra: Record<string, string>): Pro
   return { image_url: await temporaryPublicUrl(await instagramPhotoPath(m), LINK_TTL_SECONDS), ...extra };
 }
 
-const altText = (input: IgPublishInput): Record<string, string> => (input.altText?.trim() ? { alt_text: input.altText.trim().slice(0, 1000) } : {});
+const altText = (input: IgPublishInput): Record<string, string> => (input.altText?.trim() ? { alt_text: cutText(input.altText.trim(), 1000) } : {});
 
 /** Waits on uploads Instagram is still processing, or fails the attempt if one failed, expired or took far too long. */
 async function checkProcessing(input: IgPublishInput, state: IgPublishState, ids: string[]): Promise<IgPublishResult | null> {

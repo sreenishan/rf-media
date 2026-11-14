@@ -67,3 +67,13 @@ export function initials(name: string): string {
 export function pluralize(n: number, word: string, plural = `${word}s`) {
   return `${formatNumber(n)} ${n === 1 ? word : plural}`;
 }
+
+/**
+ * The first `max` UTF-16 units of `text`, without splitting an emoji (or any character outside the
+ * basic plane) in half. A half character can't be stored: PostgreSQL rejects the whole write.
+ */
+export function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
