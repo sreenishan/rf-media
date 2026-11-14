@@ -139,6 +139,9 @@ async function processJob(claimed: Job, workerId: string): Promise<JobResult> {
     // The platform's Retry-After (rate limits), when it gave one, sets the minimum wait.
     const retryAfterMs = (err as { retryAfterMs?: number | null }).retryAfterMs ?? null;
     const willRetry = await failJob(job.id, job.attempts, job.maxAttempts, message, retryable, retryAfterMs);
+    // In the server log too, so a failing job can be diagnosed without database access. Job messages
+    // are written for people and never contain tokens.
+    console.warn(`[jobs] ${job.type} failed (attempt ${job.attempts} of ${job.maxAttempts}, ${willRetry ? "will retry" : "giving up"}): ${message.slice(0, 500)}`);
     const retryAt = willRetry ? new Date(Date.now() + retryDelayMs(job.attempts, retryAfterMs)) : null;
     if (job.type === "publish_content") await onPublishFailure(job, message, retryAt);
     if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, message, willRetry);
@@ -330,10 +333,13 @@ async function handleSync(socialAccountId: string): Promise<string> {
         await markExpired(account, "Instagram no longer accepts this connection. Reconnect to resume syncing.");
         return "expired";
       }
-      if (err instanceof InstagramError) {
-        if (!err.retryable) await db.socialAccount.update({ where: { id: account.id }, data: { lastError: err.message } });
-        throw new PublishError(err.message, err.retryable, `instagram_${err.kind}`, err.retryAfterMs);
-      }
+      // Show every failure on the account, not only final ones: otherwise a sync that keeps failing
+      // leaves the account at "Last sync never" with no reason anywhere a person can see.
+      const message = err instanceof Error ? err.message : "Unknown error";
+      await db.socialAccount
+        .update({ where: { id: account.id }, data: { lastError: err instanceof InstagramError && !err.retryable ? message : `The last sync didn't finish: ${message}` } })
+        .catch(() => undefined);
+      if (err instanceof InstagramError) throw new PublishError(err.message, err.retryable, `instagram_${err.kind}`, err.retryAfterMs);
       throw err;
     }
   }
