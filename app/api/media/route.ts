@@ -7,7 +7,7 @@ import { assertCan } from "@/lib/billing/entitlements";
 import { UserError } from "@/lib/action";
 import { toJson } from "@/lib/json";
 import { VERIFY_EMAIL_TO_UPLOAD } from "@/lib/direct-upload";
-import { allowUpload, reserveUpload, uncountUpload, uploadFinished } from "@/lib/storage-quota";
+import { allowUpload, isUploadAdmin, reserveUpload, uncountUpload, uploadFinished } from "@/lib/storage-quota";
 
 export const runtime = "nodejs";
 
@@ -37,7 +37,8 @@ export async function POST(req: Request) {
   const sha = sha256Buffer(buffer);
   const duplicate = await db.mediaAsset.findFirst({ where: { workspaceId: ctx.workspace.id, sha256: sha } });
   if (duplicate) return NextResponse.json({ asset: duplicate, duplicate: true });
-  const usedUp = await allowUpload(ctx.user.id);
+  const admin = isUploadAdmin(ctx.user);
+  const usedUp = await allowUpload(ctx.user.id, undefined, { admin });
   if (usedUp) return NextResponse.json({ error: usedUp }, { status: 429 });
 
   const num = (k: string) => {
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
   const full = await reserveUpload({ workspaceId: ctx.workspace.id, userId: ctx.user.id, storagePath: rel, sizeBytes: buffer.length, deleteUnfinishedAt: new Date(Date.now() + UNFINISHED_AFTER_MS) });
   if (full) {
     // Nothing was stored, so it doesn't count against the monthly uploads.
-    await uncountUpload(ctx.user.id);
+    await uncountUpload(ctx.user.id, undefined, { admin });
     return NextResponse.json({ error: full }, { status: 413 });
   }
   const storagePath = await putObjectAt(rel, buffer, mime);

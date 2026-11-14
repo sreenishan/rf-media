@@ -23,6 +23,7 @@ import {
   STORE_FULL,
   TOO_MANY_UPLOADS,
   UPLOADS_UNFINISHED,
+  ADMIN_UPLOAD_RESERVE,
   allowUpload,
   cancelUpload,
   reserveUpload,
@@ -261,6 +262,23 @@ describe("counting uploads", () => {
     expect(await allowUpload(b.id, allowances)).toMatch(/You can upload again in about 31 days\./);
     expect(await storeCount()).toBe(5);
     expect(await countOf(`media-upload-month:${b.id}`)).toBe(1);
+  });
+
+  it("keep a reserve for site admins, so throwaway accounts that use up the store's count can't lock the operator out", async () => {
+    at(400); // a month no other test counts in
+    const allowances: UploadAllowances = { perHour: 200, userPerMonth: 3, storePerMonth: 3 };
+    const [stranger, admin] = [await person("stranger"), await person("admin")];
+    for (let i = 0; i < 3; i++) expect(await allowUpload(stranger.id, allowances)).toBeNull();
+    // The store's count is used up for everyone else...
+    expect(await allowUpload((await person("other")).id, allowances)).toMatch(STORE_FULL_MONTH);
+    // ...but an admin still has ADMIN_UPLOAD_RESERVE, beyond a person's monthly share too.
+    for (let i = 0; i < 5; i++) expect(await allowUpload(admin.id, allowances, { admin: true })).toBeNull();
+    expect(await countOf(`media-upload-month:${admin.id}`)).toBe(0);
+    expect(await storeCount()).toBe(8);
+    // An admin upload turned away gives back only the store's count.
+    await uncountUpload(admin.id, allowances, { admin: true });
+    expect(await storeCount()).toBe(7);
+    expect(ADMIN_UPLOAD_RESERVE).toBe(200);
   });
 
   it("count the store's uploads over any 30 days, so the end of one month and the start of the next can't add up", async () => {

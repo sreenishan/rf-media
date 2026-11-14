@@ -371,12 +371,15 @@ export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLim
     if (earlier.unconfirmedAt) return awaitUnansweredVideo(input, earlier, earlier.unconfirmedAt);
   }
 
-  // 2. Record the attempt before posting, so a lost reply can be recognised next time. It keeps the
+  // 2. Record the attempt before posting, so a lost reply can be recognised next time. A video keeps the
   // first attempt's start, so the check above also covers what earlier attempts may have posted. A video
   // is also noted as sent, until Facebook answers with an error: while Facebook is still processing a
   // video, the check above can't see it yet.
   const now = new Date().toISOString();
-  const attempt: FbPublishState = { contentId: input.contentId, fingerprint: print, startedAt: earlier?.startedAt ?? now, type: plan.type };
+  // Only a video keeps the first attempt's start: Facebook may still be processing an earlier upload.
+  // Other posts appear at once, and a long look-back could match an older post with the same text (a
+  // recurring post's earlier copy) and record it as this one.
+  const attempt: FbPublishState = { contentId: input.contentId, fingerprint: print, startedAt: plan.type === "video" ? (earlier?.startedAt ?? now) : now, type: plan.type };
   await input.saveState(plan.type === "video" ? { ...attempt, unconfirmedAt: now } : attempt);
   let postId: string;
   try {

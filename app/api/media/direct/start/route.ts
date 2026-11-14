@@ -4,6 +4,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { assertCan } from "@/lib/billing/entitlements";
 import { UserError } from "@/lib/action";
 import { startDirectUpload, UploadError, VERIFY_EMAIL_TO_UPLOAD } from "@/lib/direct-upload";
+import { isUploadAdmin } from "@/lib/storage-quota";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid upload request." }, { status: 400 });
   try {
-    return NextResponse.json(await startDirectUpload({ workspaceId: ctx.workspace.id, userId: ctx.user.id }, parsed.data));
+    return NextResponse.json(await startDirectUpload({ workspaceId: ctx.workspace.id, userId: ctx.user.id, admin: isUploadAdmin(ctx.user) }, parsed.data));
   } catch (e) {
     if (e instanceof UploadError) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;

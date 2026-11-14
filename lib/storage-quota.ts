@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { isSuperAdmin, parseAdminEmails } from "@/lib/admin";
 import { parseJson } from "@/lib/json";
 import { rateLimit } from "@/lib/rate-limit";
 import { CLEANUP_JOB, enqueueCleanup, uploadCleanupKey } from "@/lib/media-cleanup";
@@ -227,6 +228,14 @@ const DAY_MS = 24 * 3600_000;
  */
 const STORE_DAYS = 31;
 const STORE_KEY = "media-upload-store:";
+/** Uploads a month kept for site admins on top of the store's allowance (see allowUpload). */
+export const ADMIN_UPLOAD_RESERVE = 200;
+
+/** Whether this user is a site admin (SUPERADMIN_EMAILS), who may use ADMIN_UPLOAD_RESERVE. */
+export function isUploadAdmin(user: { email?: string | null; emailVerifiedAt?: Date | null }): boolean {
+  if (!user.email) return false;
+  return isSuperAdmin({ email: user.email, emailVerifiedAt: user.emailVerifiedAt ?? null }, parseAdminEmails(env.SUPERADMIN_EMAILS));
+}
 const storeDayKey = (day: number) => `${STORE_KEY}${day}`;
 const hourKey = (userId: string) => `media-upload:${userId}`;
 const monthKey = (userId: string) => `media-upload-month:${userId}`;
@@ -266,14 +275,18 @@ async function countStoreUpload(limit: number): Promise<string | null> {
  * 30 days) and then the whole store's, so attempts a person is refused never use up the store's.
  * Returns why it can't start, or null. A refused upload isn't counted, except toward the person's hour.
  */
-export async function allowUpload(userId: string, allowances = uploadAllowances()): Promise<string | null> {
+export async function allowUpload(userId: string, allowances = uploadAllowances(), opts: { admin?: boolean } = {}): Promise<string | null> {
   if (!(await rateLimit(hourKey(userId), allowances.perHour, 3600))) return TOO_MANY_UPLOADS;
-  if (allowances.userPerMonth !== null && !(await rateLimit(monthKey(userId), allowances.userPerMonth, 30 * 24 * 3600))) {
+  // Site admins (SUPERADMIN_EMAILS) aren't held to a person's monthly share.
+  if (!opts.admin && allowances.userPerMonth !== null && !(await rateLimit(monthKey(userId), allowances.userPerMonth, 30 * 24 * 3600))) {
     const counted = await db.rateLimit.findUnique({ where: { key: monthKey(userId) }, select: { resetAt: true } });
     return userMonthFull(counted ? counted.resetAt.getTime() - Date.now() : DAY_MS);
   }
   if (allowances.storePerMonth !== null) {
-    const full = await countStoreUpload(allowances.storePerMonth);
+    // A reserve only site admins can use: where anyone can sign up and verify an email (staging's
+    // outbox), a few throwaway accounts could otherwise use up the store's count and lock the
+    // operator out for a month. It stays within the Hobby store's 2,000 with room for .ig/.fb copies.
+    const full = await countStoreUpload(allowances.storePerMonth + (opts.admin ? ADMIN_UPLOAD_RESERVE : 0));
     if (full) {
       if (allowances.userPerMonth !== null) await uncount(monthKey(userId));
       return full;
@@ -292,7 +305,7 @@ async function uncount(key: string) {
  * or no upload link could be made): it no longer counts against the person's or the store's 30 days.
  * It still counts toward the person's hour, which limits attempts. Never throws.
  */
-export async function uncountUpload(userId: string, allowances = uploadAllowances()): Promise<void> {
-  const keys = [...(allowances.userPerMonth !== null ? [monthKey(userId)] : []), ...(allowances.storePerMonth !== null ? [storeDayKey(Math.floor(Date.now() / DAY_MS))] : [])];
+export async function uncountUpload(userId: string, allowances = uploadAllowances(), opts: { admin?: boolean } = {}): Promise<void> {
+  const keys = [...(allowances.userPerMonth !== null && !opts.admin ? [monthKey(userId)] : []), ...(allowances.storePerMonth !== null ? [storeDayKey(Math.floor(Date.now() / DAY_MS))] : [])];
   await Promise.all(keys.map(uncount)).catch((err) => console.error("[storage] couldn't take back an upload's count", err instanceof Error ? err.message : err));
 }

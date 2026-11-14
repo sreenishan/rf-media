@@ -28,7 +28,8 @@ export class UploadError extends Error {
   }
 }
 
-type Actor = { workspaceId: string; userId: string };
+/** admin: a site admin (SUPERADMIN_EMAILS), who may use the store's reserved uploads. */
+type Actor = { workspaceId: string; userId: string; admin?: boolean };
 
 type Ticket = { w: string; u: string; id: string; ext: string; mime: string; size: number; sha: string | null; exp: number };
 
@@ -82,7 +83,7 @@ export async function startDirectUpload(actor: Actor, input: StartInput): Promis
     const duplicate = await db.mediaAsset.findFirst({ where: { workspaceId: actor.workspaceId, sha256: sha } });
     if (duplicate) return { direct: true, duplicate };
   }
-  const usedUp = await allowUpload(actor.userId);
+  const usedUp = await allowUpload(actor.userId, undefined, { admin: actor.admin });
   if (usedUp) throw new UploadError(usedUp, 429);
 
   const ticket: Ticket = { w: actor.workspaceId, u: actor.userId, id: randomUUID(), ext: rule.ext, mime: input.mimeType, size: input.sizeBytes, sha, exp: Date.now() + TICKET_TTL_MS };
@@ -91,7 +92,7 @@ export async function startDirectUpload(actor: Actor, input: StartInput): Promis
   // if the upload is never finished, so an abandoned upload can't sit in storage for good.
   const full = await reserveUpload({ workspaceId: actor.workspaceId, userId: actor.userId, storagePath: rel, sizeBytes: input.sizeBytes, deleteUnfinishedAt: new Date(ticket.exp + CLEANUP_AFTER_EXPIRY_MS) });
   if (full) {
-    await uncountUpload(actor.userId);
+    await uncountUpload(actor.userId, undefined, { admin: actor.admin });
     throw new UploadError(full, 413);
   }
   try {
@@ -100,7 +101,7 @@ export async function startDirectUpload(actor: Actor, input: StartInput): Promis
   } catch (err) {
     // No link, so nothing can arrive: there's nothing to hold or clean up, and nothing to count.
     await cancelUpload(rel).catch(() => undefined);
-    await uncountUpload(actor.userId);
+    await uncountUpload(actor.userId, undefined, { admin: actor.admin });
     throw err;
   }
 }
