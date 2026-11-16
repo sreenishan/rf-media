@@ -36,7 +36,7 @@ describe("account capabilities", () => {
 
   it("never claims publishing or analytics for platforms without an adapter", () => {
     // Facebook Pages publish directly, but their analytics import isn't built yet.
-    const fb = cap({ platform: "facebook", accountType: "page", grantedScopes: ["pages_manage_posts", "publish_video"] }, true);
+    const fb = cap({ platform: "facebook", accountType: "page", grantedScopes: ["pages_manage_posts"] }, true);
     expect(fb.publishing!.summary).toBe("Direct");
     expect(fb.analytics!.summary).toBe("Not yet");
   });

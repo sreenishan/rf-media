@@ -63,6 +63,8 @@ Request each on **App Review → Permissions and features**. Each needs a use-ca
 - **instagram_manage_comments** and **instagram_manage_messages** are not requested; RF Media doesn't use them.
 ## 2b. Facebook Pages permissions (Advanced Access)
 
+Not `publish_video`: Meta's Video API guide lists only the three below for posting videos to a Page; `publish_video` is for live video.
+
 Same submission, same reviewer login. The Facebook Page (Rapdfly Private Limited) is already connected in the "Insta" workspace.
 
 ### pages_show_list
@@ -75,11 +77,8 @@ Same submission, same reviewer login. The Facebook Page (Rapdfly Private Limited
 
 ### pages_manage_posts
 
-> Businesses write or generate a post in RF Media, add photos if they want, and schedule it or click Publish now. At that time RF Media publishes the text post or photo post to the business's own Facebook Page, and marks it published only after Facebook confirms, with a link to the post. Nothing is posted without the user scheduling it or clicking Publish now. RF Media never comments, edits or deletes Page content.
+> Businesses write or generate a post in RF Media, add photos or a video if they want, and schedule it or click Publish now. At that time RF Media publishes the text, photo or video post to the business's own Facebook Page, and marks it published only after Facebook confirms, with a link to the post. Nothing is posted without the user scheduling it or clicking Publish now. RF Media never comments, edits or deletes Page content.
 
-### publish_video
-
-> Businesses make a short video in RF Media (or upload their own), add a caption, and schedule it for their Facebook Page. At the scheduled time RF Media uploads the video to the Page and marks it published once Facebook confirms. Nothing is published without the user scheduling it or clicking Publish now.
 
 ## 3. The two recordings
 
@@ -95,7 +94,7 @@ Meta lets you upload the same screencast for several permissions. Two videos cov
 6. Left menu → **Create**: account **Instagram**, write a caption, **Add your own** → upload a photo (square or 4:5), then **Publish now** → confirm.
 7. Wait for **Published**, click the link to the post: it opens on Instagram.
 
-**Video B — Facebook Page** (upload for pages_show_list, pages_read_engagement, pages_manage_posts, publish_video)
+**Video B — Facebook Page** (upload for pages_show_list, pages_read_engagement, pages_manage_posts)
 
 1. Signed in, **Connected accounts** → **Facebook Page** → **Connect** → **Continue to Facebook Page**. Go through Facebook's screens: choose the Page and allow the permissions. Back in RF Media, the Page card shows.
 2. **Create**: account **Facebook Page**, write a caption, **Publish now** → confirm → **Published** → open the link: the post on the Page.

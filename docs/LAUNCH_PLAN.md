@@ -90,7 +90,7 @@ This has the longest wait, and Meta's review needs a working demo.
 **Before customers can connect (start early):**
 1. Create a **Meta Business portfolio** at business.facebook.com, complete **Business verification** (business documents; takes days) and connect it to the app.
 2. Add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and the data deletion and deauthorize URLs (to be built).
-3. Submit **App Review** for `instagram_basic`, `instagram_manage_insights` and `instagram_content_publish`; Facebook Pages needs `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video` (and `read_insights` once Page insights import is built). Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
+3. Submit **App Review** for `instagram_basic`, `instagram_manage_insights` and `instagram_content_publish`; Facebook Pages needs `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` (and `read_insights` once Page insights import is built). Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
 
 ## 5. Google Cloud for YouTube (start on day one)
 

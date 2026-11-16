@@ -78,8 +78,7 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     scopes: [
       { scope: "pages_show_list", reason: "List Pages you manage" },
       { scope: "pages_read_engagement", reason: "Read your Page and its posts" },
-      { scope: "pages_manage_posts", reason: "Publish posts you schedule and approve" },
-      { scope: "publish_video", reason: "Publish videos you schedule and approve" },
+      { scope: "pages_manage_posts", reason: "Publish posts and videos you schedule and approve" },
     ],
     analyticsNotes: "Page insights only; personal profiles are not supported by the API.",
     publishingNotes:

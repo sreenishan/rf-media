@@ -23,7 +23,7 @@ export class FakeFacebook {
   pageName = "Crumb & Co. Bakery";
   userToken = "long-user-token";
   /** Permissions the sign-in granted, as debug_token reports them. */
-  grantedScopes = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "publish_video"];
+  grantedScopes = ["pages_show_list", "pages_read_engagement", "pages_manage_posts"];
   /** Whether the person can still get the Page's token (they manage the Page and shared it). */
   pageAccess = true;
   /** Everything posted to the Page, newest first. */

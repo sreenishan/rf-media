@@ -24,7 +24,7 @@ import { FakeFacebook, graphError } from "./helpers/fake-facebook";
  * and database, with only Facebook replaced (tests/helpers/fake-facebook.ts). Publishing is switched
  * on for Facebook in the test environment (vitest.config.ts).
  */
-const ALL_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "publish_video"];
+const ALL_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts"];
 const photo = (mimeType = "image/jpeg") => ({ mimeType });
 const video = () => ({ mimeType: "video/mp4" });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -120,7 +120,7 @@ describe("Facebook publishing rules", () => {
     withEnv({ FACEBOOK_CONFIG_ID: undefined, FACEBOOK_LOGIN: "classic" }, () => {
       expect(integrationStatus("facebook")).toMatchObject({ oauthConfigured: true, publishingVerified: true, reason: null });
       const url = new URL(buildAuthorizeUrl("facebook", "state-1"));
-      expect(url.searchParams.get("scope")).toBe("pages_show_list,pages_read_engagement,pages_manage_posts,publish_video");
+      expect(url.searchParams.get("scope")).toBe("pages_show_list,pages_read_engagement,pages_manage_posts");
       expect(url.searchParams.has("config_id")).toBe(false);
     });
   });
@@ -166,7 +166,7 @@ describe("Facebook publishing rules", () => {
       accountCapabilities({ platform: "facebook", accountType: "page", isDemo: false, connectionStatus: "connected", grantedScopes, tokenExpiresAt: null, hasRefreshToken: false }, { publishingVerified: true, uploadsEnabled })[0]!;
     expect(cap(ALL_SCOPES)).toMatchObject({ summary: "Direct", level: "partial" });
     expect(cap(ALL_SCOPES).reason).toMatch(/Reel posts get a reminder/);
-    expect(cap(["pages_show_list", "pages_manage_posts"]).reason).toMatch(/Videos get a reminder: the publish_video permission/);
+    expect(cap(["pages_show_list", "pages_manage_posts"]).reason).not.toMatch(/Videos get a reminder/);
     expect(cap(ALL_SCOPES, false).reason).toMatch(/only text posts publish directly/);
     expect(cap(["pages_show_list"])).toMatchObject({ summary: "Reminder only", reason: expect.stringMatching(/pages_manage_posts/) });
   });
@@ -398,14 +398,13 @@ describe("publishing to a Facebook Page", () => {
     expect(after).toMatchObject({ status: "published", platformPostId: fake.posts[0]!.id, publishedUrl: `https://www.facebook.com/${fake.pageId}/videos/${fake.posts[0]!.id}/` });
   });
 
-  it("sends a reminder for videos when the video permission wasn't granted, but still posts photos", async () => {
+  it("posts videos with pages_manage_posts alone (publish_video is only for live video)", async () => {
     const page = await fbPage(["pages_show_list", "pages_read_engagement", "pages_manage_posts"]);
-    expect(publishRouteFor(page, "video", [video()])).toMatchObject({ mode: "reminder", reason: expect.stringMatching(/publish_video/) });
+    expect(publishRouteFor(page, "video", [video()]).mode).toBe("direct");
     expect(publishRouteFor(page, "post", [photo()]).mode).toBe("direct");
     const after = await runFor((await scheduledPost(page.id, [await upload("mp4")], { format: "video" })).id);
-    expect(fake.postsTo("/videos")).toEqual([]);
-    expect(after).toMatchObject({ status: "scheduled", publishMode: "reminder" });
-    expect(after.publishAttempts.map((a) => a.status)).toEqual(["reminder_sent"]);
+    expect(fake.postsTo("/videos")).toHaveLength(1);
+    expect(after).toMatchObject({ status: "published" });
   });
 
   it("sends reminders when the Page's posting permission wasn't granted", async () => {

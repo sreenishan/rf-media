@@ -6,8 +6,6 @@
 
 /** Needed to publish to a Page. Without it, the Page's posts go through the reminder workflow. */
 export const FB_PUBLISH_SCOPE = "pages_manage_posts";
-/** Meta lists this permission for publishing videos to a Page. Without it, video posts get reminders. */
-export const FB_VIDEO_SCOPE = "publish_video";
 /** The Page task a person needs for RF Media to post as the Page. */
 export const FB_CREATE_TASK = "CREATE_CONTENT";
 

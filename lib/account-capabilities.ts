@@ -5,7 +5,7 @@
  */
 import { capabilitiesFromScopes } from "@/lib/integrations/linkedin-parse";
 import { IG_INSIGHTS_SCOPE, IG_PUBLISH_SCOPE } from "@/lib/integrations/instagram-parse";
-import { FB_PUBLISH_SCOPE, FB_VIDEO_SCOPE } from "@/lib/integrations/facebook-parse";
+import { FB_PUBLISH_SCOPE } from "@/lib/integrations/facebook-parse";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 
 /** Platforms whose publishing adapter is built (others always get reminders). */
@@ -84,7 +84,7 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
       label: "Publishing",
       level: reminderFormats.length ? "partial" : "yes",
       summary: "Direct",
-      reason: `${list(direct)} posts publish automatically and are marked published only after ${p.name} confirms.${reminderFormats.length ? ` ${list(reminderFormats)} posts get a reminder instead.` : ""}${a.platform === "instagram" ? " Instagram allows about 50 posts a day from apps." : ""}${a.platform === "facebook" ? facebookNote(a.grantedScopes, env.uploadsEnabled) : ""}`,
+      reason: `${list(direct)} posts publish automatically and are marked published only after ${p.name} confirms.${reminderFormats.length ? ` ${list(reminderFormats)} posts get a reminder instead.` : ""}${a.platform === "instagram" ? " Instagram allows about 50 posts a day from apps." : ""}${a.platform === "facebook" ? facebookNote(env.uploadsEnabled) : ""}`,
     };
   }
 
@@ -123,10 +123,9 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
   return [publishing, analytics, history];
 }
 
-/** What a Facebook Page can't post directly, given its permissions and file storage. */
-function facebookNote(scopes: string[], uploadsEnabled: boolean | undefined) {
-  if (uploadsEnabled === false) return " Photos and videos need file storage, which isn't set up in this environment yet, so only text posts publish directly.";
-  return scopes.includes(FB_VIDEO_SCOPE) ? "" : ` Videos get a reminder: the ${FB_VIDEO_SCOPE} permission wasn't granted.`;
+/** What a Facebook Page can't post directly, given file storage. */
+function facebookNote(uploadsEnabled: boolean | undefined) {
+  return uploadsEnabled === false ? " Photos and videos need file storage, which isn't set up in this environment yet, so only text posts publish directly." : "";
 }
 
 /** A warning when access will lapse soon and can't be renewed automatically. */

@@ -7,7 +7,7 @@ RF Media publishes to **Facebook Pages** through Meta's Pages API on `graph.face
 | Connect (sign in with Facebook, choose Pages) | ✅ | `pages_show_list` |
 | Publishing text posts | ✅ built, to verify live (section 4) | `pages_manage_posts`, `pages_read_engagement` |
 | Publishing one photo, or several photos in one post | ✅ built, to verify live | `pages_manage_posts`, `pages_read_engagement` |
-| Publishing a video | ✅ built, to verify live | adds `publish_video` |
+| Publishing a video | ✅ built, to verify live | `pages_manage_posts`, `pages_read_engagement` (no `publish_video`: that's for live video) |
 | Reels | Reminder workflow | — |
 | Page and post insights import | Not built yet | `read_insights` (later) |
 
@@ -21,7 +21,7 @@ How the connection works:
 
 Use the Meta app you created for Instagram ([instagram-setup.md](instagram-setup.md)).
 
-1. **Add the Pages use case:** in the app, **Use cases → Add use case → Manage everything on your Page** (the name can vary slightly). Under **Customise → Permissions**, add `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video`.
+1. **Add the Pages use case:** in the app, **Use cases → Add use case → Manage everything on your Page** (the name can vary slightly). Under **Customise → Permissions**, add `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`. Videos need nothing more: Meta's Video API guide lists these three for Page videos, and `publish_video` is only for live video.
 2. **Login.** The app uses **Facebook Login for Business**, so create a second **configuration** next to the Instagram one: **Facebook Login for Business → Configurations → Create**:
    - Access token type: **User access token** (not system user; RF Media needs to list the Pages the person manages).
    - Assets: **Pages**.
@@ -71,7 +71,7 @@ Scheduled Page posts publish on their own, with the same scheduler, approvals, r
 
 1. **File storage (Vercel Blob, LAUNCH_PLAN step 2)** for photos and videos. Facebook downloads each file from a link signed for that file, valid for 2 hours, so the files stay private. Text posts work without storage.
 2. **Publishing switched on:** add `facebook` to `FEATURE_PUBLISHING_PLATFORMS` (e.g. `linkedin,instagram,facebook`) once the live check below passes. Until then, Page posts get the reminder workflow.
-3. **The posting permission:** Pages connected without `pages_manage_posts` get reminders for every post, and without `publish_video` for videos. The account page says which.
+3. **The posting permission:** Pages connected without `pages_manage_posts` get reminders for every post, videos included. The account page says which.
 
 **Facebook's rules, handled automatically**
 
@@ -94,7 +94,7 @@ The same checks run when Facebook confirmed a video but the result couldn't be s
 
 ## 5. App Review (before customers can connect)
 
-Submit `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video` for **Advanced access**, with Business verification done (LAUNCH_PLAN step 4). Each permission needs a short use case and a screencast. For example: connect a Page, schedule a post, then show it published on the Page.
+Submit `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` for **Advanced access**, with Business verification done (LAUNCH_PLAN step 4). Each permission needs a short use case and a screencast. For example: connect a Page, schedule a post, then show it published on the Page.
 
 ## Code
 

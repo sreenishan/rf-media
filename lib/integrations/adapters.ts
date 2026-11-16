@@ -12,7 +12,7 @@ import { LinkedInError, publishToLinkedIn } from "@/lib/integrations/linkedin";
 import { InstagramError, publishToInstagram } from "@/lib/integrations/instagram";
 import { parsePublishState, type IgPublishState } from "@/lib/integrations/instagram-parse";
 import { FacebookError, publishToFacebook } from "@/lib/integrations/facebook";
-import { FB_VIDEO_SCOPE, fbPostType, parseFbPublishState, type FbPublishState } from "@/lib/integrations/facebook-parse";
+import { parseFbPublishState, type FbPublishState } from "@/lib/integrations/facebook-parse";
 
 export class PublishError extends Error {
   constructor(message: string, public retryable: boolean, public code = "publish_failed", public retryAfterMs: number | null = null) {
@@ -40,21 +40,11 @@ export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" 
 }
 
 /**
- * publishRoute, plus checks that depend on the post's media: a Facebook video needs Meta's video
- * permission, so without it a video post gets a reminder rather than a refused API call.
+ * publishRoute for a post with its media. Page videos need only pages_manage_posts (Meta's Video API
+ * publishing guide), the same as any Page post, so the media doesn't change the route today.
  */
-export function publishRouteFor(
-  account: Parameters<typeof publishRoute>[0],
-  format: string,
-  media: { mimeType: string }[],
-) {
-  const route = publishRoute(account, format);
-  if (route.mode !== "direct" || account.platform !== "facebook") return route;
-  const plan = fbPostType(format, media);
-  if ("type" in plan && plan.type === "video" && !stringList(account.grantedScopes).includes(FB_VIDEO_SCOPE)) {
-    return { mode: "reminder" as const, reason: `Posting videos to a Facebook Page needs the ${FB_VIDEO_SCOPE} permission, which wasn't granted. Reconnect and allow it to publish videos directly. You'll get a reminder instead.` };
-  }
-  return route;
+export function publishRouteFor(account: Parameters<typeof publishRoute>[0], format: string, _media: { mimeType: string }[]) {
+  return publishRoute(account, format);
 }
 
 /** The post's media, in the order chosen (files deleted since are skipped). */
