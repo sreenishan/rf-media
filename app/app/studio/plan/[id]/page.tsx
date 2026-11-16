@@ -16,6 +16,11 @@ import { PlanActions, PlanProgressPoller } from "./plan-actions";
 import { AutoContinueSwitch } from "@/app/app/automation/client";
 import { CONTINUE_DAYS_BEFORE_END } from "@/lib/automation";
 import { addDays } from "@/lib/content-plan";
+import { isVideoFormat } from "@/lib/platforms";
+import { needsPlanVideo } from "@/lib/plan-video";
+import { brandMarkFrom } from "@/lib/design/slides";
+import { uploadsEnabled } from "@/lib/media";
+import { PlanVideos } from "./plan-videos";
 
 export const metadata = { title: "Content plan" };
 export const maxDuration = 60;
@@ -50,6 +55,13 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
     const key = item.scheduledAt ? dayKey(item.scheduledAt, tz) : "unscheduled";
     days.set(key, [...(days.get(key) ?? []), item]);
   }
+  // Reel and video posts: which still need their video (made on this page, in the browser).
+  const videoItems = items.filter((i) => isVideoFormat(i.format));
+  const needVideo = videoItems.filter((i) => needsPlanVideo({ format: i.format, status: i.status, mediaAssetIds: stringList(i.mediaAssetIds) }));
+  const videoWaiting = videoItems.filter((i) => i.status === "idea").length;
+  const videoMade = videoItems.filter((i) => stringList(i.mediaAssetIds).length > 0).length;
+  const brandMark = videoItems.length ? await planBrandMark(ctx.workspace.id, ctx.workspace.name) : null;
+
   const goal = GOALS.find((g) => g.value === settings.goal)?.label ?? settings.goal;
   const start = formatInZone(new Date(`${plan.startDate}T12:00:00Z`), "UTC", { dateStyle: "medium" });
 
@@ -101,6 +113,17 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
         </p>
       </Card>
 
+      {brandMark && (
+        <PlanVideos
+          planId={plan.id}
+          posts={needVideo.map((i) => ({ id: i.id, title: i.title }))}
+          made={videoMade}
+          waiting={videoWaiting}
+          brand={brandMark}
+          canMake={uploadsEnabled && ctx.can("media.manage")}
+        />
+      )}
+
       <Card className="mb-6 flex flex-wrap items-center gap-4 p-5">
         <div className="min-w-0 flex-1 basis-72">
           <p className="text-sm font-medium text-fg">Continue automatically</p>
@@ -148,6 +171,7 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
                         <span className="block text-xs text-muted">
                           {item.socialAccount ? `${getPlatform(item.socialAccount.platform).name} · ${item.socialAccount.displayName} · ` : ""}
                           {FORMAT_LABELS[item.format as Format] ?? item.format}
+                          {isVideoFormat(item.format) && item.status !== "idea" ? (stringList(item.mediaAssetIds).length ? " · video added" : " · needs a video") : ""}
                           {o ? ` · ${o.category}` : ""}
                         </span>
                         {item.hook && !writingNow && <span className="block truncate text-[13px] text-fg-2">{item.hook}</span>}
@@ -189,4 +213,14 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
       </div>
     </>
   );
+}
+
+/** The badge, name, handle and website shown on the videos, as in the Video maker. */
+async function planBrandMark(workspaceId: string, workspaceName: string) {
+  const [brand, accounts] = await Promise.all([
+    db.brandProfile.findUnique({ where: { workspaceId } }),
+    db.socialAccount.findMany({ where: { workspaceId, connectionStatus: "connected", isDemo: false }, orderBy: { createdAt: "asc" } }),
+  ]);
+  const handle = (accounts.find((a) => a.platform === "instagram") ?? accounts[0])?.username ?? "";
+  return brandMarkFrom({ businessName: brand?.businessName ?? "", workspaceName, website: brand?.website ?? "", colors: stringList(brand?.brandColors), handle });
 }

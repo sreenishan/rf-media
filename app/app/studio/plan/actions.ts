@@ -6,11 +6,18 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { logAudit, notify } from "@/lib/activity";
-import { assertCan } from "@/lib/billing/entitlements";
+import { assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { enqueue } from "@/lib/jobs/queue";
 import { runPlanDrafts } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
 import { createPlanFromInput, planSchema } from "@/lib/content-plan-create";
+import { loadBrandContext } from "@/lib/brand-context";
+import { structuredCall } from "@/lib/ai/structured";
+import { AiBusyError } from "@/lib/ai/generate";
+import { SLIDES_SYSTEM, buildSlidesPrompt, slidesSchema, toEditorSlides } from "@/lib/ai/slides";
+import { PLAN_VIDEO_SCENES, fallbackScenes, needsPlanVideo, planVideoTopic } from "@/lib/plan-video";
+import { stringList, toJson } from "@/lib/json";
+import { parsePlanSettings } from "@/lib/content-plan";
 
 const idSchema = z.object({ id: z.string().uuid() });
 
@@ -145,3 +152,72 @@ export const setPlanAutoContinue = workspaceAction("content.create", z.object({ 
   revalidatePath("/app/automation");
   return { ok: true, message: enabled ? "The next period will be planned automatically a few days before this one ends." : "Auto-continue is off for this plan." };
 });
+
+async function getPlanVideoPost(ctx: { workspace: { id: string } }, planId: string, contentId: string) {
+  const item = await db.contentItem.findFirst({ where: { id: contentId, contentPlanId: planId, workspaceId: ctx.workspace.id } });
+  if (!item) throw new UserError("This post is no longer in the plan.");
+  if (!needsPlanVideo({ format: item.format, status: item.status, mediaAssetIds: stringList(item.mediaAssetIds) })) {
+    throw new UserError("This post doesn't need a video any more (it has media, or it's approved, scheduled or published).");
+  }
+  return item;
+}
+
+const videoPostSchema = z.object({ planId: z.string().uuid(), contentId: z.string().uuid() });
+
+/** The words for a plan post's video: the AI writes the scenes from the post's own text, or they're taken from it. */
+export const writePlanVideo = workspaceAction("content.create", videoPostSchema, async ({ planId, contentId }, ctx) => {
+  const item = await getPlanVideoPost(ctx, planId, contentId);
+  const post = { title: item.title, hook: item.hook, caption: item.caption, cta: item.cta };
+  await assertCan(ctx.workspace.id, { write: true });
+  // Out of AI generations this month: the scenes are taken from the post's own text instead.
+  const aiAllowed = await assertCan(ctx.workspace.id, { meter: "ai_generation" }).then(
+    () => true,
+    (err) => {
+      if (err instanceof UserError) return false;
+      throw err;
+    },
+  );
+  const brand = await loadBrandContext(ctx.workspace.id);
+  const { language } = parsePlanSettings((await getPlan(ctx, planId)).settings);
+  let res = null;
+  try {
+    if (aiAllowed) res = await structuredCall(slidesSchema, SLIDES_SYSTEM, buildSlidesPrompt(brand, { topic: planVideoTopic(post), mode: "video", count: PLAN_VIDEO_SCENES, language }), {
+      maxTokens: 2000,
+      timeoutMs: 45_000,
+      label: "plan-video",
+    });
+  } catch (err) {
+    if (err instanceof AiBusyError) throw new UserError("The AI service is busy. Wait a minute, then make the videos again.");
+    throw err;
+  }
+  const slides = res ? toEditorSlides(res.data, "video", PLAN_VIDEO_SCENES) : [];
+  if (res && slides.length) {
+    await recordUsage(ctx.workspace.id, ctx.user.id, "ai_generation", { provider: res.provider, model: res.model, kind: "plan_video", contentPlanId: planId });
+    return { ok: true, data: { slides, ai: true } };
+  }
+  const fallback = fallbackScenes(post);
+  if (!fallback.length) throw new UserError("This post has no text to make a video from yet.");
+  return { ok: true, data: { slides: fallback, ai: false } };
+});
+
+/** Puts a video made on the plan page on its post. Only a post that still has no media gets it. */
+export const attachPlanVideo = workspaceAction(
+  "content.create",
+  videoPostSchema.extend({ mediaAssetId: z.string().uuid(), altText: z.string().max(1500).default("") }),
+  async ({ planId, contentId, mediaAssetId, altText }, ctx) => {
+    await assertCan(ctx.workspace.id, { write: true });
+    const item = await getPlanVideoPost(ctx, planId, contentId);
+    const asset = await db.mediaAsset.findFirst({ where: { id: mediaAssetId, workspaceId: ctx.workspace.id }, select: { mimeType: true } });
+    if (!asset?.mimeType.startsWith("video/")) throw new UserError("That video is no longer in your media library.");
+    // Only if nobody changed the post meanwhile (status and media as read).
+    const res = await db.contentItem.updateMany({
+      where: { id: item.id, status: item.status, mediaAssetIds: item.mediaAssetIds },
+      data: { mediaAssetIds: toJson([mediaAssetId]), altText: item.altText || altText },
+    });
+    if (res.count !== 1) throw new UserError("Someone changed this post just now, so the video wasn't added. Open the post to add it.");
+    await db.contentActivity.create({ data: { contentItemId: item.id, actorUserId: ctx.user.id, action: "edited", note: "Video made and added on the plan page." } });
+    revalidatePath(`/app/studio/plan/${planId}`);
+    revalidatePath(`/app/studio/${item.id}`);
+    return { ok: true };
+  },
+);

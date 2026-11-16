@@ -2,7 +2,7 @@
  * Multi-day content plans (pure). Decides when each post goes out, on which account, and in which
  * category, then supplies topics when the AI outline is missing or repeats itself.
  */
-import { getPlatform, type Format } from "@/lib/platforms";
+import { getPlatform, videoFormatFor, type Format } from "@/lib/platforms";
 import { similarity } from "@/lib/strategy";
 
 export const PLAN_LENGTHS = [7, 15, 30] as const;
@@ -86,6 +86,8 @@ export function planSlots(input: {
   postsPerDay: number;
   accounts: PlanAccount[];
   format: string; // "auto" or a format id
+  /** Make about one post in three (each account's 3rd, 6th, …) a Reel or video. */
+  videos?: boolean;
   categories: PlanCategory[];
   times: string[];
   best: BestSlot[];
@@ -107,7 +109,9 @@ export function planSlots(input: {
         const n = perAccount.get(account.id) ?? 0;
         perAccount.set(account.id, n + 1);
         const category = categories[(n + a) % categories.length]!;
-        out.push({ index: i, date, time, accountId: account.id, platform: account.platform, format: planFormat(account.platform, input.format === "auto" ? "" : input.format), category, timeReason: reason });
+        const format = planFormat(account.platform, input.format === "auto" ? "" : input.format);
+        const video = input.videos && n % 3 === 2 ? videoFormatFor(account.platform) : null;
+        out.push({ index: i, date, time, accountId: account.id, platform: account.platform, format: video ?? format, category, timeReason: reason });
       }
     }
   }
@@ -196,6 +200,7 @@ export type PlanSettings = {
   tone: string;
   language: string;
   format: string;
+  videos: boolean;
   length: "short" | "medium" | "long";
   hashtags: HashtagPref;
   cta: string;
@@ -219,6 +224,7 @@ export function parsePlanSettings(json: string): PlanSettings {
     tone: raw.tone ?? "friendly",
     language: raw.language ?? "English",
     format: raw.format ?? "auto",
+    videos: raw.videos === true,
     length: raw.length ?? "medium",
     hashtags: raw.hashtags ?? "recommended",
     cta: raw.cta ?? "",

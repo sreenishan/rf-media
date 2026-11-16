@@ -93,6 +93,7 @@ describe("end to end: plan → approval → schedule → scheduler → LinkedIn"
       tone: "friendly",
       language: "English",
       format: "auto",
+      videos: false,
       length: "short",
       hashtags: "few",
       cta: "",

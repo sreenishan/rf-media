@@ -175,6 +175,7 @@ export async function runAutoContinue(opts: { now?: Date; limit?: number } = {})
       tone: settings.tone,
       language: settings.language,
       format: settings.format,
+      videos: settings.videos,
       length: settings.length,
       hashtags: settings.hashtags,
       cta: settings.cta,

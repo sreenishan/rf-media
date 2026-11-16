@@ -114,3 +114,12 @@ export const platformList = PLATFORM_IDS.map((id) => PLATFORMS[id]);
 export function getPlatform(id: string): PlatformMeta {
   return PLATFORMS[(PLATFORM_IDS as readonly string[]).includes(id) ? (id as PlatformId) : "instagram"];
 }
+
+const VIDEO_FORMATS: Format[] = ["reel", "video"];
+export const isVideoFormat = (format: string) => (VIDEO_FORMATS as string[]).includes(format);
+
+/** The format a platform's videos use: one it can publish directly where there is one (Instagram Reels, Facebook videos). */
+export function videoFormatFor(platform: string): Format | null {
+  const p = getPlatform(platform);
+  return VIDEO_FORMATS.find((f) => p.apiPublishFormats.includes(f)) ?? VIDEO_FORMATS.find((f) => p.formats.includes(f)) ?? null;
+}

@@ -44,6 +44,7 @@ export function PlanForm({
   const [tone, setTone] = React.useState(defaults.tone);
   const [language, setLanguage] = React.useState(defaults.language);
   const [format, setFormat] = React.useState("auto");
+  const [videos, setVideos] = React.useState(true);
   const [length, setLength] = React.useState<"short" | "medium" | "long">("medium");
   const [hashtags, setHashtags] = React.useState<HashtagPref>("recommended");
   const [cta, setCta] = React.useState("");
@@ -91,6 +92,7 @@ export function PlanForm({
       tone,
       language,
       format: format as never,
+      videos,
       length,
       hashtags,
       cta,
@@ -246,6 +248,15 @@ export function PlanForm({
                 ))}
               </Select>
             </Field>
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border p-3 text-sm sm:col-span-2 xl:col-span-1 2xl:col-span-2">
+              <input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-primary)]" checked={videos} onChange={(e) => setVideos(e.target.checked)} />
+              <span>
+                <span className="block font-medium text-fg">Include videos</span>
+                <span className="mt-0.5 block text-xs text-muted">
+                  About 1 in 3 posts becomes a Reel or video. When the drafts are written, make the videos on the plan page with one click.
+                </span>
+              </span>
+            </label>
             <Field label="Tone" htmlFor="pl-tone">
               <Select id="pl-tone" value={tone} onChange={(e) => setTone(e.target.value)}>
                 {TONES.map((t) => (
