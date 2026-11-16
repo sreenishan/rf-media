@@ -39,9 +39,12 @@ const REMOVE_ON_PLATFORM: Partial<Record<string, string>> = {
  * Withdraws RF Media's access on the platform's side when an account is disconnected, where that ends only this
  * connection. Best-effort: a failure never blocks the disconnect (the stored tokens are deleted either way) and is logged.
  *
- * Only LinkedIn qualifies: its revoke (POST /oauth/v2/revoke) ends just the token it's given. A LinkedIn sign-in saves
- * the member and the Company Pages it found with one token, all in the workspace where Connect was clicked, so the token
- * is kept while another account in the workspace still uses it ("shared"). Any other sign-in has a token of its own.
+ * LinkedIn and X qualify: their revoke ends just the token it's given (LinkedIn: POST /oauth/v2/revoke; X: POST
+ * /2/oauth2/revoke). A LinkedIn sign-in saves the member and the Company Pages it found with one token, all in the
+ * workspace where Connect was clicked, so the token is kept while another account in the workspace still uses it
+ * ("shared"). An X sign-in saves one account, so the check never finds another, but it's applied the same way. For X,
+ * the refresh token is revoked when there is one: X access tokens last 2 hours, and revoking the refresh token also
+ * ends the access tokens issued with it, whereas revoking a spent access token would leave the refresh token working.
  */
 export async function revokeAccountAccess(account: SocialAccount, fetchImpl: typeof fetch = fetch): Promise<RevokeResult> {
   if (account.isDemo || !account.encryptedAccessToken) return "skipped";
@@ -53,7 +56,13 @@ export async function revokeAccountAccess(account: SocialAccount, fetchImpl: typ
     return "skipped";
   }
 
-  const request = revokeRequest(account.platform, token);
+  let refresh: string | undefined;
+  try {
+    refresh = account.encryptedRefreshToken ? decryptSecret(account.encryptedRefreshToken) : undefined;
+  } catch {
+    refresh = undefined;
+  }
+  const request = revokeRequest(account.platform, token, refresh);
   if (!request) return "skipped";
   if (await usedByAnotherAccount(account, token)) return "shared";
   try {
@@ -87,12 +96,20 @@ function form(values: Record<string, string>): RequestInit {
 }
 
 /**
- * The revoke RF Media calls on disconnect: LinkedIn's documented one, which withdraws just this token. Meta's and
- * Google's would end the whole grant, so there's none for them (see REMOVE_ON_PLATFORM).
+ * The revoke RF Media calls on disconnect: LinkedIn's and X's documented ones, which withdraw just this sign-in's
+ * token. X's client is confidential, so it authenticates with HTTP Basic. Meta's and Google's would end the whole
+ * grant, so there's none for them (see REMOVE_ON_PLATFORM).
  */
-export function revokeRequest(platform: string, token: string): { url: string; init: RequestInit } | null {
-  if (platform !== "linkedin" || !env.LINKEDIN_CLIENT_ID || !env.LINKEDIN_CLIENT_SECRET) return null;
-  return { url: "https://www.linkedin.com/oauth/v2/revoke", init: form({ client_id: env.LINKEDIN_CLIENT_ID, client_secret: env.LINKEDIN_CLIENT_SECRET, token }) };
+export function revokeRequest(platform: string, token: string, refreshToken?: string): { url: string; init: RequestInit } | null {
+  if (platform === "linkedin" && env.LINKEDIN_CLIENT_ID && env.LINKEDIN_CLIENT_SECRET) {
+    return { url: "https://www.linkedin.com/oauth/v2/revoke", init: form({ client_id: env.LINKEDIN_CLIENT_ID, client_secret: env.LINKEDIN_CLIENT_SECRET, token }) };
+  }
+  if (platform === "x" && env.X_CLIENT_ID && env.X_CLIENT_SECRET) {
+    const init = form(refreshToken ? { token: refreshToken, token_type_hint: "refresh_token" } : { token, token_type_hint: "access_token" });
+    const basic = Buffer.from(`${encodeURIComponent(env.X_CLIENT_ID)}:${encodeURIComponent(env.X_CLIENT_SECRET)}`).toString("base64");
+    return { url: "https://api.x.com/2/oauth2/revoke", init: { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Basic ${basic}` } } };
+  }
+  return null;
 }
 
 /** What the disconnect message adds about RF Media's access on the platform, if anything. */

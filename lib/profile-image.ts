@@ -7,6 +7,7 @@ const HOSTS: Record<string, string[]> = {
   facebook: ["fbcdn.net", "facebook.com", "fbsbx.com"],
   instagram: ["cdninstagram.com", "fbcdn.net"],
   youtube: ["ggpht.com", "googleusercontent.com", "ytimg.com"],
+  x: ["twimg.com"],
 };
 
 export function safeProfileImage(url: unknown, platform: string): string | null {

@@ -62,7 +62,7 @@ describe("withdrawing access on disconnect", () => {
     expect(li.init.method).toBe("POST");
     expect(new URLSearchParams(String(li.init.body)).get("token")).toBe("tok");
     expect(new URLSearchParams(String(li.init.body)).has("client_secret")).toBe(true);
-    for (const platform of ["instagram", "facebook", "youtube", "x"]) expect(revokeRequest(platform, "tok")).toBeNull();
+    for (const platform of ["instagram", "facebook", "youtube", "tiktok"]) expect(revokeRequest(platform, "tok")).toBeNull();
   });
 
   it("revokes a LinkedIn token at LinkedIn", async () => {

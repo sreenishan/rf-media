@@ -5,6 +5,9 @@ import { parseProducts, scopesForProducts } from "@/lib/integrations/linkedin-pa
 import { discoverAccounts } from "@/lib/integrations/linkedin";
 import { exchangeInstagramCode, fetchInstagramProfile } from "@/lib/integrations/instagram";
 import { exchangeFacebookCode, fetchFacebookPages } from "@/lib/integrations/facebook";
+import { fetchXProfile } from "@/lib/integrations/x";
+import { randomToken } from "@/lib/crypto";
+import { createHash } from "node:crypto";
 
 /**
  * Official OAuth 2.0 integrations. Each provider stays disabled until its client credentials
@@ -19,6 +22,10 @@ type ProviderConfig = {
   extraAuthParams?: Record<string, string>;
   /** The permissions come from a configuration on the provider's side (config_id), so no scope is sent. */
   configured?: boolean;
+  /** Proof Key for Code Exchange (RFC 7636, S256): the sign-in carries a code_challenge, the code exchange its code_verifier. */
+  pkce?: boolean;
+  /** Confidential client that authenticates to the token endpoint with HTTP Basic (client ID and secret), not in the body. */
+  basicAuth?: boolean;
 };
 
 function providerFor(platform: PlatformId): ProviderConfig | null {
@@ -71,6 +78,17 @@ function providerFor(platform: PlatformId): ProviderConfig | null {
         scopeSeparator: " ",
         extraAuthParams: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" },
       };
+    case "x":
+      // OAuth 2.0 Authorization Code with PKCE, as a confidential client ("Web App" in the X developer portal).
+      return {
+        authorizeUrl: "https://x.com/i/oauth2/authorize",
+        tokenUrl: "https://api.x.com/2/oauth2/token",
+        clientId: env.X_CLIENT_ID,
+        clientSecret: env.X_CLIENT_SECRET,
+        scopeSeparator: " ",
+        pkce: true,
+        basicAuth: true,
+      };
     default:
       return null;
   }
@@ -122,9 +140,22 @@ export function integrationStatus(platform: PlatformId): IntegrationStatus {
 
 export const redirectUri = (platform: PlatformId) => new URL(`/api/oauth/${platform}/callback`, env.APP_URL).toString();
 
-export function buildAuthorizeUrl(platform: PlatformId, state: string): string {
+/** Whether the platform's sign-in uses PKCE, so the start route must make (and remember) a code verifier. */
+export function usesPkce(platform: PlatformId): boolean {
+  return !!providerFor(platform)?.pkce;
+}
+
+/** A PKCE code verifier: 64 characters from the unreserved set (RFC 7636 allows 43–128). */
+export const newCodeVerifier = () => randomToken(48);
+
+/** The S256 code challenge for a verifier: base64url(SHA-256(verifier)). */
+export const codeChallenge = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+
+/** codeVerifier: required for PKCE providers (see usesPkce), ignored by the others. */
+export function buildAuthorizeUrl(platform: PlatformId, state: string, codeVerifier?: string): string {
   const p = providerFor(platform);
   if (!p?.clientId) throw new Error("Integration not configured");
+  if (p.pkce && !codeVerifier) throw new Error("PKCE code verifier missing");
   const url = new URL(p.authorizeUrl);
   url.searchParams.set("client_id", p.clientId);
   url.searchParams.set("redirect_uri", redirectUri(platform));
@@ -132,24 +163,39 @@ export function buildAuthorizeUrl(platform: PlatformId, state: string): string {
   url.searchParams.set("state", state);
   if (!p.configured) url.searchParams.set("scope", scopesFor(platform).join(p.scopeSeparator));
   for (const [k, v] of Object.entries(p.extraAuthParams ?? {})) url.searchParams.set(k, v);
+  if (p.pkce && codeVerifier) {
+    url.searchParams.set("code_challenge", codeChallenge(codeVerifier));
+    url.searchParams.set("code_challenge_method", "S256");
+  }
   return url.toString();
 }
 
+/** A token endpoint request: client credentials in the body, or as HTTP Basic for providers that want that. */
+function tokenRequest(p: ProviderConfig & { clientId: string; clientSecret: string }, params: Record<string, string>): RequestInit {
+  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
+  const body = new URLSearchParams(params);
+  if (p.basicAuth) headers.Authorization = `Basic ${Buffer.from(`${encodeURIComponent(p.clientId)}:${encodeURIComponent(p.clientSecret)}`).toString("base64")}`;
+  else {
+    body.set("client_id", p.clientId);
+    body.set("client_secret", p.clientSecret);
+  }
+  return { method: "POST", headers, body };
+}
+
+const hasCredentials = (p: ProviderConfig | null): p is ProviderConfig & { clientId: string; clientSecret: string } => !!p?.clientId && !!p.clientSecret;
+
 export type TokenSet = { accessToken: string; refreshToken?: string; expiresAt?: Date; scopes: string[] };
 
-export async function exchangeCode(platform: PlatformId, code: string): Promise<TokenSet> {
+/** codeVerifier: the PKCE verifier saved when the sign-in started (required for PKCE providers). */
+export async function exchangeCode(platform: PlatformId, code: string, codeVerifier?: string): Promise<TokenSet> {
   const p = providerFor(platform);
-  if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
+  if (!hasCredentials(p)) throw new Error("Integration not configured");
   if (platform === "instagram") return exchangeInstagramCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret, fallbackScopes: scopesFor(platform) });
   if (platform === "facebook") return exchangeFacebookCode({ code, redirectUri: redirectUri(platform), clientId: p.clientId, clientSecret: p.clientSecret, fallbackScopes: scopesFor(platform) });
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: redirectUri(platform),
-    client_id: p.clientId,
-    client_secret: p.clientSecret,
-  });
-  const res = await fetch(p.tokenUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+  if (p.pkce && !codeVerifier) throw new Error("PKCE code verifier missing");
+  const params: Record<string, string> = { grant_type: "authorization_code", code, redirect_uri: redirectUri(platform) };
+  if (p.pkce && codeVerifier) params.code_verifier = codeVerifier;
+  const res = await fetch(p.tokenUrl, tokenRequest(p, params));
   if (!res.ok) throw new Error(`Token exchange failed (${res.status})`);
   const json = (await res.json()) as { access_token: string; refresh_token?: string; expires_in?: number; scope?: string };
   return {
@@ -160,11 +206,14 @@ export async function exchangeCode(platform: PlatformId, code: string): Promise<
   };
 }
 
+/**
+ * Exchanges a refresh token for a new access token. Some providers (X) rotate refresh tokens: the old one
+ * stops working once used, so the caller must store the refresh token returned here.
+ */
 export async function refreshToken(platform: PlatformId, refresh: string): Promise<TokenSet> {
   const p = providerFor(platform);
-  if (!p?.clientId || !p.clientSecret) throw new Error("Integration not configured");
-  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: p.clientId, client_secret: p.clientSecret });
-  const res = await fetch(p.tokenUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+  if (!hasCredentials(p)) throw new Error("Integration not configured");
+  const res = await fetch(p.tokenUrl, tokenRequest(p, { grant_type: "refresh_token", refresh_token: refresh }));
   if (!res.ok) throw new Error(`Token refresh failed (${res.status})`);
   const json = (await res.json()) as { access_token: string; refresh_token?: string; expires_in?: number; scope?: string };
   return {
@@ -190,5 +239,6 @@ export async function fetchProfile(platform: PlatformId, accessToken: string, gr
   }
   if (platform === "instagram") return fetchInstagramProfile(accessToken);
   if (platform === "facebook") return fetchFacebookPages(accessToken);
+  if (platform === "x") return fetchXProfile(accessToken);
   throw new Error("Unsupported platform");
 }

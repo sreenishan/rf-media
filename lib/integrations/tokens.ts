@@ -42,6 +42,16 @@ export async function ensureAccessToken(account: SocialAccount): Promise<string>
         });
         return t.accessToken;
       } catch {
+        // Providers that rotate refresh tokens (X) accept each one once. If another job refreshed this
+        // account first, the token we sent is spent but the new one is already stored: use that.
+        const fresh = await db.socialAccount.findUnique({ where: { id: account.id } });
+        if (
+          fresh?.encryptedAccessToken &&
+          fresh.encryptedRefreshToken !== account.encryptedRefreshToken &&
+          (fresh.tokenExpiresAt?.getTime() ?? Infinity) - Date.now() >= 5 * 60_000
+        ) {
+          return decryptSecret(fresh.encryptedAccessToken);
+        }
         // fall through to expiry handling
       }
     }

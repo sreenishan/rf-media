@@ -13,6 +13,8 @@ import { InstagramError, publishToInstagram } from "@/lib/integrations/instagram
 import { parsePublishState, type IgPublishState } from "@/lib/integrations/instagram-parse";
 import { FacebookError, publishToFacebook } from "@/lib/integrations/facebook";
 import { FB_VIDEO_SCOPE, fbPostType, parseFbPublishState, type FbPublishState } from "@/lib/integrations/facebook-parse";
+import { XError, publishToX } from "@/lib/integrations/x";
+import { X_MEDIA_SCOPE } from "@/lib/integrations/x-parse";
 
 export class PublishError extends Error {
   constructor(message: string, public retryable: boolean, public code = "publish_failed", public retryAfterMs: number | null = null) {
@@ -41,7 +43,8 @@ export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" 
 
 /**
  * publishRoute, plus checks that depend on the post's media: a Facebook video needs Meta's video
- * permission, so without it a video post gets a reminder rather than a refused API call.
+ * permission, and an X post with a video (not built yet) or with photos but without media.write can't
+ * be published directly, so those posts get a reminder rather than a refused API call.
  */
 export function publishRouteFor(
   account: Parameters<typeof publishRoute>[0],
@@ -49,7 +52,17 @@ export function publishRouteFor(
   media: { mimeType: string }[],
 ) {
   const route = publishRoute(account, format);
-  if (route.mode !== "direct" || account.platform !== "facebook") return route;
+  if (route.mode !== "direct") return route;
+  if (account.platform === "x") {
+    if (media.some((m) => !m.mimeType.startsWith("image/"))) {
+      return { mode: "reminder" as const, reason: "Videos can't be published to X directly yet. You'll get a reminder with the post ready to paste." };
+    }
+    if (media.length && !stringList(account.grantedScopes).includes(X_MEDIA_SCOPE)) {
+      return { mode: "reminder" as const, reason: `Posting photos to X needs the ${X_MEDIA_SCOPE} permission, which wasn't granted. Reconnect the account to publish photos directly. You'll get a reminder instead.` };
+    }
+    return route;
+  }
+  if (account.platform !== "facebook") return route;
   const plan = fbPostType(format, media);
   if ("type" in plan && plan.type === "video" && !stringList(account.grantedScopes).includes(FB_VIDEO_SCOPE)) {
     return { mode: "reminder" as const, reason: `Posting videos to a Facebook Page needs the ${FB_VIDEO_SCOPE} permission, which wasn't granted. Reconnect and allow it to publish videos directly. You'll get a reminder instead.` };
@@ -78,9 +91,10 @@ async function savePublishState(contentId: string, key: "instagram" | "facebook"
  * start publishing a post at its scheduled time, but a retry after an error or a cut-off run calls this
  * again. The Instagram and Facebook adapters save their progress and check it first, so they don't post
  * twice; while a reel is processing, or a video upload Facebook didn't answer may still appear, they
- * make the job wait (JobDeferred) instead of uploading again. The LinkedIn adapter has no such check: a
- * retry after a cut-off run, or after the database write that follows a successful post, can post
- * twice there.
+ * make the job wait (JobDeferred) instead of uploading again. The LinkedIn and X adapters have no such
+ * check (neither platform has an idempotency key): a timeout after the post request was sent is reported
+ * as not retryable, but a retry after a cut-off run, or after the database write that follows a
+ * successful post, can post twice there.
  */
 export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string): Promise<PublishOutcome> {
   const route = publishRouteFor(account, item.format, await postMedia(item));
@@ -152,6 +166,23 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
         if (!(err instanceof FacebookError)) throw err;
         if (err.kind === "auth") await markExpired(account, "Facebook no longer accepts this connection. Reconnect the Page to keep publishing.");
         throw new PublishError(err.message, err.retryable, `facebook_${err.kind}`, err.retryAfterMs);
+      }
+    }
+    case "x": {
+      const media = (await postMedia(item)).map((a, i) => ({
+        storagePath: a.storagePath,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+        fileName: a.fileName,
+        altText: i === 0 ? item.altText || undefined : undefined,
+      }));
+      try {
+        const { id, url } = await publishToX({ account, token, text, media });
+        return { kind: "published", platformPostId: id, url, simulated: false };
+      } catch (err) {
+        if (!(err instanceof XError)) throw err;
+        if (err.kind === "auth") await markExpired(account, "X no longer accepts this connection. Reconnect the account to keep publishing.");
+        throw new PublishError(err.message, err.retryable, `x_${err.kind}`, err.retryAfterMs);
       }
     }
     default:

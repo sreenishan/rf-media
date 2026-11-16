@@ -22,7 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   const parsed = platformSchema.safeParse(raw);
   if (!parsed.success || !stored) return back("error=state");
   const platform = parsed.data;
-  const saved = JSON.parse(stored) as { state: string; platform: string; workspaceId: string };
+  const saved = JSON.parse(stored) as { state: string; platform: string; workspaceId: string; codeVerifier?: string };
   const state = url.searchParams.get("state") ?? "";
   if (saved.platform !== platform || !safeEqual(saved.state, state)) return back("error=state");
   if (url.searchParams.get("error")) return back("error=denied");
@@ -33,7 +33,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   if (!code) return back("error=denied");
 
   try {
-    const tokens = await exchangeCode(platform, code);
+    const tokens = await exchangeCode(platform, code, saved.codeVerifier);
     const profiles = await fetchProfile(platform, tokens.accessToken, tokens.scopes);
     if (!profiles.length) return back("error=no_accounts");
     // Respect the plan's account limit: reconnecting existing accounts is always allowed.

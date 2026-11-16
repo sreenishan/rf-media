@@ -32,7 +32,7 @@ export type PlatformMeta = {
   /** Formats the official API can publish directly (once the integration is verified). */
   apiPublishFormats: Format[];
   media: { maxImageMB: number; maxVideoMB: number; aspectRatios: string[]; videoMaxSeconds: number };
-  oauthProvider: "meta" | "instagram" | "linkedin" | "google" | null;
+  oauthProvider: "meta" | "instagram" | "linkedin" | "google" | "x" | null;
   scopes: { scope: string; reason: string }[];
   analyticsNotes: string;
   publishingNotes: string;
@@ -174,13 +174,21 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     hashtagLimit: 5,
     recommendedHashtags: [0, 2],
     formats: ["post", "thread", "video"],
-    apiPublishFormats: [],
+    apiPublishFormats: ["post"],
     media: { maxImageMB: 5, maxVideoMB: 512, aspectRatios: ["16:9", "1:1"], videoMaxSeconds: 140 },
-    oauthProvider: null,
-    scopes: [],
-    analyticsNotes: "Planned. API access tier determines available metrics.",
-    publishingNotes: "Planned; reminder workflow until API access is confirmed.",
-    docsUrl: "https://developer.x.com/",
+    // OAuth 2.0 with PKCE (see docs/x-setup.md). offline.access gives a refresh token: X access tokens last 2 hours.
+    oauthProvider: "x",
+    scopes: [
+      { scope: "tweet.read", reason: "Read posts (X requires it alongside reading your profile)" },
+      { scope: "users.read", reason: "Identify the account that connects" },
+      { scope: "tweet.write", reason: "Publish posts you schedule and approve" },
+      { scope: "media.write", reason: "Upload the photos in posts you schedule" },
+      { scope: "offline.access", reason: "Stay connected without signing in again every 2 hours" },
+    ],
+    analyticsNotes: "Analytics import for X isn't built yet: RF Media tracks posts it publishes, but doesn't import their views or engagement.",
+    publishingNotes:
+      "Text posts and posts with up to 4 photos publish directly (JPEG, PNG, GIF or WebP up to 5 MB; other photos are converted to JPEG). Threads and videos use the reminder workflow. Posting needs an X API access level that allows it.",
+    docsUrl: "https://docs.x.com/x-api",
   },
 };
 
