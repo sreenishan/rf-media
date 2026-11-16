@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, FlaskConical, MoreHorizontal, RefreshCw, Unplug, KeyRound, Globe, Trash2 } from "lucide-react";
+import { ExternalLink, MoreHorizontal, RefreshCw, Unplug, KeyRound, Globe, Trash2 } from "lucide-react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -10,7 +10,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { Field, Input } from "@/components/ui/input";
 import { PlatformIcon } from "@/components/domain";
 import { useAction } from "@/components/use-action";
-import { connectDemoAccount, disconnectAccount, syncAccount, updateAccountTimezone } from "./actions";
+import { disconnectAccount, syncAccount, updateAccountTimezone } from "./actions";
 
 type PlatformInfo = { id: string; name: string; analyticsNotes: string; publishingNotes: string; docsUrl: string; scopes: { scope: string; reason: string }[] };
 
@@ -36,23 +36,19 @@ export function ConnectPlatform({
   oauthConfigured,
   publishingVerified,
   reason,
-  demoAllowed,
   planned = false,
 }: {
   platform: PlatformInfo;
   oauthConfigured: boolean;
   publishingVerified: boolean;
   reason: string | null;
-  demoAllowed: boolean;
   /** No official integration exists yet (awaiting platform app review), so there is nothing to configure. */
   planned?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
-  const demo = useAction(connectDemoAccount);
   // Planned platforms have no Connect button at all; the badge and reason explain why.
   const showConnect = oauthConfigured || !planned;
-  // When Connect is unavailable, the demo account is the only working action, so it gets the stronger style.
-  const connectVariant = oauthConfigured ? "primary" : demoAllowed ? "ghost" : "secondary";
+  const connectVariant = oauthConfigured ? "primary" : "secondary";
   return (
     <Card className="flex flex-col p-4">
       <div className="flex items-start gap-3">
@@ -66,7 +62,7 @@ export function ConnectPlatform({
         </div>
       </div>
       <p className="mt-3 flex-1 text-xs leading-relaxed text-muted">{reason ?? platform.analyticsNotes}</p>
-      {(showConnect || demoAllowed) && (
+      {showConnect && (
         <div className="mt-4 flex flex-wrap gap-2">
           {showConnect && (
             <Dialog open={open} onOpenChange={setOpen}>
@@ -101,11 +97,6 @@ export function ConnectPlatform({
                 </a>
               </DialogContent>
             </Dialog>
-          )}
-          {demoAllowed && (
-            <Button size="sm" variant={oauthConfigured ? "ghost" : "secondary"} loading={demo.pending} onClick={() => demo.run({ platform: platform.id as never })}>
-              <FlaskConical /> Use demo account
-            </Button>
           )}
         </div>
       )}

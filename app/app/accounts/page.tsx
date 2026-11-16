@@ -1,7 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleMinus, FlaskConical, Plug, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
-import { demoAllowed } from "@/lib/env";
 import { integrationStatus, requestedScopes } from "@/lib/integrations/oauth";
 import { platformList, getPlatform } from "@/lib/platforms";
 import { getEntitlements } from "@/lib/billing/entitlements";
@@ -167,16 +166,10 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                   publishingVerified={status.publishingVerified}
                   reason={status.reason}
                   planned={p.oauthProvider === null || !!status.planned}
-                  demoAllowed={demoAllowed}
                 />
               );
             })}
           </div>
-          {demoAllowed && (
-            <p className="mt-4 text-xs text-muted">
-              Development environment: you can connect a demo account to explore the product with sample data. Demo data is always labelled and is never available in production.
-            </p>
-          )}
         </section>
       )}
     </>
