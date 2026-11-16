@@ -18,7 +18,7 @@ const PARTICLES: [number, number, number, number][] = [
 // Product events, not results: the floating chips never show numbers that could read as claims.
 const CHIPS = [
   { platform: "instagram", icon: ClipboardCheck, title: "Audit complete", sub: "Last 90 days analysed", pos: "left-[2.5%] top-[26%]", delay: 0 },
-  { platform: "youtube", icon: Clock, title: "Best time found", sub: "From your own posts", pos: "left-[6%] top-[58%]", delay: 1.4 },
+  { platform: "instagram", icon: Clock, title: "Best time found", sub: "From your own posts", pos: "left-[6%] top-[58%]", delay: 1.4 },
   { platform: "linkedin", icon: CalendarCheck, title: "Post scheduled", sub: "Thu · 7:00 PM", pos: "right-[2.5%] top-[22%]", delay: 0.7 },
   { platform: "facebook", icon: Flag, title: "Claim flagged", sub: "Checked before posting", pos: "right-[6%] top-[55%]", delay: 2.1 },
 ];
@@ -158,16 +158,13 @@ export function Hero() {
             <span className="mk-fade mr-1 text-[11px] font-semibold tracking-[0.12em] text-muted uppercase" style={d(940)}>
               Works with
             </span>
-            {["instagram", "facebook", "linkedin", "youtube"].map((p, i) => (
+            {["instagram", "facebook", "linkedin"].map((p, i) => (
               <span key={p} className="mk-pop" style={d(980 + i * 90)}>
                 <span className="mk-float block" style={d(i * 600)}>
                   <PlatformIcon platform={p} className="shadow-[0_6px_20px_-8px_rgb(0_0_0/0.5)] transition-transform duration-300 hover:scale-110" />
                 </span>
               </span>
             ))}
-            <span className="mk-fade ml-1 text-xs text-muted" style={d(1360)}>
-              + more planned
-            </span>
           </div>
         </div>
       </div>

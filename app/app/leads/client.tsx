@@ -19,10 +19,10 @@ export const LEAD_STATUS_OPTIONS = [
   { value: "won", label: "Won" },
   { value: "lost", label: "Lost" },
 ];
-const SOURCES = ["manual", "instagram", "facebook", "linkedin", "youtube", "whatsapp", "website", "phone", "referral", "other"];
+const SOURCES = ["manual", "instagram", "facebook", "linkedin", "whatsapp", "website", "phone", "referral", "other"];
 
 // Kept in sync with the copy in ./page.tsx (the server page can't call a helper exported from this "use client" module).
-const SOURCE_LABELS: Record<string, string> = { tracked_link: "Tracked link", whatsapp: "WhatsApp", linkedin: "LinkedIn", youtube: "YouTube" };
+const SOURCE_LABELS: Record<string, string> = { tracked_link: "Tracked link", whatsapp: "WhatsApp", linkedin: "LinkedIn" };
 function sourceLabel(source: string) {
   if (SOURCE_LABELS[source]) return SOURCE_LABELS[source];
   const s = source.replace(/_/g, " ");

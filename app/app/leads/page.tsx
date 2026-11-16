@@ -25,7 +25,7 @@ export const metadata = { title: "Leads & sales" };
 const RANGES = { "30": 30, "90": 90, "365": 365 } as const;
 
 // Kept in sync with the copy in ./client.tsx (a helper exported from a "use client" module can't run on the server).
-const SOURCE_LABELS: Record<string, string> = { tracked_link: "Tracked link", whatsapp: "WhatsApp", linkedin: "LinkedIn", youtube: "YouTube" };
+const SOURCE_LABELS: Record<string, string> = { tracked_link: "Tracked link", whatsapp: "WhatsApp", linkedin: "LinkedIn" };
 function sourceLabel(source: string) {
   if (SOURCE_LABELS[source]) return SOURCE_LABELS[source];
   const s = source.replace(/_/g, " ");

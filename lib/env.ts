@@ -58,11 +58,6 @@ const schema = z.object({
   /** LinkedIn developer products approved for the app: share (self-serve), member_analytics, community. */
   LINKEDIN_PRODUCTS: z.string().default("share"),
   LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/).default("202610"),
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
-  /** X (Twitter): the OAuth 2.0 client ID and secret of the X developer app (a confidential "Web App" client). */
-  X_CLIENT_ID: z.string().optional(),
-  X_CLIENT_SECRET: z.string().optional(),
   FEATURE_PUBLISHING_PLATFORMS: z.string().default(""),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),

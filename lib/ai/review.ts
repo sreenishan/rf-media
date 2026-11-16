@@ -1,7 +1,6 @@
 import { getPlatform } from "@/lib/platforms";
 import { countHashtags, countMentions, IG_LIMITS, instagramMediaIssues, type IgMediaFacts } from "@/lib/integrations/instagram-parse";
 import { facebookMediaIssues } from "@/lib/integrations/facebook-parse";
-import { xMediaIssues, xTextLength } from "@/lib/integrations/x-parse";
 
 /**
  * Deterministic safety/quality checks applied to every draft (AI-generated or not).
@@ -59,9 +58,7 @@ export function validateForPlatform(input: ReviewInput & { mediaCount: number; m
   const out: Validation[] = [];
   const full = composeCaption(input);
   if (!input.caption.trim() && !input.hook?.trim()) out.push({ level: "error", message: "Add a caption before scheduling." });
-  // X counts as twitter-text does: links 23 characters, emoji and CJK characters 2.
-  const length = p.id === "x" ? xTextLength(full) : full.length;
-  if (length > p.captionLimit) out.push({ level: "error", message: `Caption is ${length} characters${p.id === "x" ? " as X counts them" : ""}; ${p.name} allows ${p.captionLimit}.` });
+  if (full.length > p.captionLimit) out.push({ level: "error", message: `Caption is ${full.length} characters; ${p.name} allows ${p.captionLimit}.` });
   // Instagram counts hashtags written into the caption as well as the hashtag list.
   const tagCount = p.id === "instagram" ? Math.max(input.hashtags.length, countHashtags(full)) : input.hashtags.length;
   if (tagCount > p.hashtagLimit) out.push({ level: "error", message: `${p.name} allows up to ${p.hashtagLimit} hashtags${p.id === "instagram" ? `, including any in the caption (this post has ${tagCount})` : ""}.` });
@@ -72,9 +69,8 @@ export function validateForPlatform(input: ReviewInput & { mediaCount: number; m
     if (input.media) out.push(...instagramMediaIssues(input.format ?? "post", input.media, !!input.direct));
   }
   if (p.id === "facebook" && input.media) out.push(...facebookMediaIssues(input.format ?? "post", input.media, !!input.direct));
-  if (p.id === "x" && input.media) out.push(...xMediaIssues(input.media, !!input.direct));
   if (input.format && !p.formats.includes(input.format as never)) out.push({ level: "error", message: `${p.name} doesn't support the “${input.format}” format.` });
-  const needsMedia = ["instagram", "youtube", "tiktok", "pinterest"].includes(p.id) || ["carousel", "reel", "short", "video", "story", "pin"].includes(input.format ?? "");
+  const needsMedia = p.id === "instagram" || ["carousel", "reel", "video", "story"].includes(input.format ?? "");
   if (needsMedia && input.mediaCount === 0) out.push({ level: "error", message: `Add at least one image or video — ${p.name} requires media for this format.` });
   if (input.format === "carousel" && input.mediaCount > 0 && input.mediaCount < 2) out.push({ level: "error", message: "Carousels need at least 2 media items." });
   // AI drafts mark missing facts as [placeholders]; they must never reach a platform unfilled.

@@ -50,7 +50,7 @@ const groups = [
       { icon: CalendarDays, title: "Content calendar", text: "Month, week and list views with filters by platform, account, campaign and status. Your workspace timezone is always shown." },
       { icon: CheckCheck, title: "Approvals", text: "Require sign-off before anything is scheduled. Approvers can approve or request changes with a note." },
       { icon: Send, title: "Publishing queue", text: "Durable, retry-safe publishing through official APIs. Failed posts show what went wrong and how to retry; posts are only marked published when the platform confirms." },
-      { icon: Plug, title: "Official connections", text: "Instagram professional accounts, Facebook Pages, LinkedIn and YouTube via OAuth — no passwords. Unsupported formats use a reminder-and-export workflow instead." },
+      { icon: Plug, title: "Official connections", text: "Instagram professional accounts, Facebook Pages and LinkedIn via OAuth — no passwords. Unsupported formats use a reminder-and-export workflow instead." },
     ],
   },
   {

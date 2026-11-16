@@ -65,8 +65,8 @@ export default function DataDisclosuresPage() {
       <h2 id="data-deletion">Disconnecting and deleting your data</h2>
       <p>
         Disconnecting an account deletes its stored tokens immediately, so {BRAND.name} can no longer use that connection. For LinkedIn, it also
-        asks LinkedIn to withdraw the sign-in's access once no other connected account (such as a Company Page) still uses it. Instagram,
-        Facebook and YouTube can only withdraw access for everything connected with the same login or business, in every workspace at once, so we
+        asks LinkedIn to withdraw the sign-in's access once no other connected account (such as a Company Page) still uses it. Instagram
+        and Facebook can only withdraw access for everything connected with the same login or business, in every workspace at once, so we
         leave that step to you (see <em>On the platform</em> below). To delete your data:
       </p>
       <ol>
@@ -82,8 +82,8 @@ export default function DataDisclosuresPage() {
           <strong>On the platform:</strong> you can also remove {BRAND.name} there at any time. This ends its access for every account connected
           with that login or business. For Instagram, open Settings → Integrations → Connected apps in your business portfolio on{" "}
           <a href="https://business.facebook.com/">business.facebook.com</a> (or Facebook's Settings → Business integrations). For Facebook
-          Pages, use Facebook's Settings → Business integrations. For YouTube, use{" "}
-          <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
+          Pages, use Facebook's Settings → Business integrations. For LinkedIn, open Settings &amp; Privacy → Data privacy → Permitted
+          services on linkedin.com.
         </li>
         <li>
           <strong>Can't sign in?</strong> Email <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a> from the address on your

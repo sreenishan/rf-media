@@ -9,7 +9,7 @@ export const GENERAL_FAQ = [
   },
   {
     q: "Which platforms are supported?",
-    a: "Instagram professional accounts, Facebook Pages, LinkedIn and YouTube use official integrations, subject to each platform's approval and API limits. TikTok, Pinterest and X are planned. Where direct publishing isn't available, we send you a reminder with the caption and media ready to post yourself.",
+    a: "Instagram professional accounts, Facebook Pages and LinkedIn use official integrations, subject to each platform's approval and API limits. Where direct publishing isn't available, we send you a reminder with the caption and media ready to post yourself.",
   },
   {
     q: "Is the AI content just generic captions?",

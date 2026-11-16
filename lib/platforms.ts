@@ -2,22 +2,19 @@
  * Platform capability registry (safe for client and server — no secrets).
  * Limits are configuration, not hard-coded assumptions: review against current official docs before launch.
  */
-export const PLATFORM_IDS = ["instagram", "facebook", "linkedin", "youtube", "tiktok", "pinterest", "x"] as const;
+export const PLATFORM_IDS = ["instagram", "facebook", "linkedin"] as const;
 export type PlatformId = (typeof PLATFORM_IDS)[number];
 
-export const FORMATS = ["post", "carousel", "reel", "short", "video", "story", "article", "pin", "thread"] as const;
+export const FORMATS = ["post", "carousel", "reel", "video", "story", "article"] as const;
 export type Format = (typeof FORMATS)[number];
 
 export const FORMAT_LABELS: Record<Format, string> = {
   post: "Single post",
   carousel: "Carousel",
   reel: "Reel",
-  short: "Short",
   video: "Video",
   story: "Story",
   article: "Article",
-  pin: "Pin",
-  thread: "Thread",
 };
 
 export type PlatformMeta = {
@@ -32,7 +29,7 @@ export type PlatformMeta = {
   /** Formats the official API can publish directly (once the integration is verified). */
   apiPublishFormats: Format[];
   media: { maxImageMB: number; maxVideoMB: number; aspectRatios: string[]; videoMaxSeconds: number };
-  oauthProvider: "meta" | "instagram" | "linkedin" | "google" | "x" | null;
+  oauthProvider: "meta" | "instagram" | "linkedin" | null;
   scopes: { scope: string; reason: string }[];
   analyticsNotes: string;
   publishingNotes: string;
@@ -109,86 +106,6 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
     analyticsNotes: "Personal profiles: daily totals and per-post results for posts published here (needs r_member_postAnalytics). Company Pages: full post analytics and followers (needs Community Management API).",
     publishingNotes: "Text, single-image and multi-image posts publish directly. Video and article posts use the reminder workflow.",
     docsUrl: "https://learn.microsoft.com/linkedin/",
-  },
-  youtube: {
-    id: "youtube",
-    name: "YouTube",
-    monogram: "YT",
-    color: "#e62117",
-    captionLimit: 5000,
-    hashtagLimit: 15,
-    recommendedHashtags: [1, 3],
-    formats: ["short", "video"],
-    apiPublishFormats: ["short", "video"],
-    media: { maxImageMB: 2, maxVideoMB: 4096, aspectRatios: ["16:9", "9:16"], videoMaxSeconds: 43200 },
-    oauthProvider: "google",
-    scopes: [
-      { scope: "youtube.readonly", reason: "Read your channel and video list" },
-      { scope: "yt-analytics.readonly", reason: "Read views, watch time and audience activity" },
-      { scope: "youtube.upload", reason: "Upload videos you schedule and approve" },
-    ],
-    analyticsNotes: "Watch time and audience activity come from the YouTube Analytics API.",
-    publishingNotes: "Uploads from unverified API projects are restricted to private visibility by YouTube.",
-    docsUrl: "https://developers.google.com/youtube/v3",
-  },
-  tiktok: {
-    id: "tiktok",
-    name: "TikTok",
-    monogram: "TT",
-    color: "#111111",
-    captionLimit: 2200,
-    hashtagLimit: 20,
-    recommendedHashtags: [3, 5],
-    formats: ["short", "video"],
-    apiPublishFormats: [],
-    media: { maxImageMB: 20, maxVideoMB: 4096, aspectRatios: ["9:16"], videoMaxSeconds: 600 },
-    oauthProvider: null,
-    scopes: [],
-    analyticsNotes: "Planned. Requires TikTok developer app review.",
-    publishingNotes: "Content Posting API requires an audited app; reminder workflow until then.",
-    docsUrl: "https://developers.tiktok.com/",
-  },
-  pinterest: {
-    id: "pinterest",
-    name: "Pinterest",
-    monogram: "P",
-    color: "#bd081c",
-    captionLimit: 500,
-    hashtagLimit: 20,
-    recommendedHashtags: [0, 5],
-    formats: ["pin", "video"],
-    apiPublishFormats: [],
-    media: { maxImageMB: 20, maxVideoMB: 2048, aspectRatios: ["2:3", "1:1", "9:16"], videoMaxSeconds: 900 },
-    oauthProvider: null,
-    scopes: [],
-    analyticsNotes: "Planned.",
-    publishingNotes: "Planned; reminder workflow until the integration is reviewed.",
-    docsUrl: "https://developers.pinterest.com/",
-  },
-  x: {
-    id: "x",
-    name: "X",
-    monogram: "X",
-    color: "#18181b",
-    captionLimit: 280,
-    hashtagLimit: 5,
-    recommendedHashtags: [0, 2],
-    formats: ["post", "thread", "video"],
-    apiPublishFormats: ["post"],
-    media: { maxImageMB: 5, maxVideoMB: 512, aspectRatios: ["16:9", "1:1"], videoMaxSeconds: 140 },
-    // OAuth 2.0 with PKCE (see docs/x-setup.md). offline.access gives a refresh token: X access tokens last 2 hours.
-    oauthProvider: "x",
-    scopes: [
-      { scope: "tweet.read", reason: "Read posts (X requires it alongside reading your profile)" },
-      { scope: "users.read", reason: "Identify the account that connects" },
-      { scope: "tweet.write", reason: "Publish posts you schedule and approve" },
-      { scope: "media.write", reason: "Upload the photos in posts you schedule" },
-      { scope: "offline.access", reason: "Stay connected without signing in again every 2 hours" },
-    ],
-    analyticsNotes: "Analytics import for X isn't built yet: RF Media tracks posts it publishes, but doesn't import their views or engagement.",
-    publishingNotes:
-      "Text posts and posts with up to 4 photos publish directly (JPEG, PNG, GIF or WebP up to 5 MB; other photos are converted to JPEG). Threads and videos use the reminder workflow. Posting needs an X API access level that allows it.",
-    docsUrl: "https://docs.x.com/x-api",
   },
 };
 

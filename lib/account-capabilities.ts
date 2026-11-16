@@ -6,11 +6,10 @@
 import { capabilitiesFromScopes } from "@/lib/integrations/linkedin-parse";
 import { IG_INSIGHTS_SCOPE, IG_PUBLISH_SCOPE } from "@/lib/integrations/instagram-parse";
 import { FB_PUBLISH_SCOPE, FB_VIDEO_SCOPE } from "@/lib/integrations/facebook-parse";
-import { X_MEDIA_SCOPE, X_POST_SCOPE } from "@/lib/integrations/x-parse";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 
 /** Platforms whose publishing adapter is built (others always get reminders). */
-export const PUBLISH_ADAPTERS = new Set(["linkedin", "instagram", "facebook", "x"]);
+export const PUBLISH_ADAPTERS = new Set(["linkedin", "instagram", "facebook"]);
 /** Platforms whose analytics import is built. */
 export const ANALYTICS_ADAPTERS = new Set(["linkedin", "instagram"]);
 
@@ -26,7 +25,6 @@ export function postingPermission(a: { platform: string; accountType: string; gr
   }
   if (a.platform === "instagram") return a.grantedScopes.includes(IG_PUBLISH_SCOPE) ? { ok: true } : { ok: false, missing: IG_PUBLISH_SCOPE };
   if (a.platform === "facebook") return a.grantedScopes.includes(FB_PUBLISH_SCOPE) ? { ok: true } : { ok: false, missing: FB_PUBLISH_SCOPE };
-  if (a.platform === "x") return a.grantedScopes.includes(X_POST_SCOPE) ? { ok: true } : { ok: false, missing: X_POST_SCOPE };
   return { ok: true };
 }
 
@@ -86,15 +84,13 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
       label: "Publishing",
       level: reminderFormats.length ? "partial" : "yes",
       summary: "Direct",
-      reason: `${list(direct)} posts publish automatically and are marked published only after ${p.name} confirms.${reminderFormats.length ? ` ${list(reminderFormats)} posts get a reminder instead.` : ""}${a.platform === "instagram" ? " Instagram allows about 50 posts a day from apps." : ""}${a.platform === "facebook" ? facebookNote(a.grantedScopes, env.uploadsEnabled) : ""}${a.platform === "x" ? xNote(a.grantedScopes, env.uploadsEnabled) : ""}`,
+      reason: `${list(direct)} posts publish automatically and are marked published only after ${p.name} confirms.${reminderFormats.length ? ` ${list(reminderFormats)} posts get a reminder instead.` : ""}${a.platform === "instagram" ? " Instagram allows about 50 posts a day from apps." : ""}${a.platform === "facebook" ? facebookNote(a.grantedScopes, env.uploadsEnabled) : ""}`,
     };
   }
 
   // Analytics
   let analytics: Capability;
-  if (a.platform === "x") {
-    analytics = { key: "analytics", label: "Analytics", level: "no", summary: "Not yet", reason: "Importing X analytics isn't built yet. Posts published through RF Media are tracked, without their views or engagement." };
-  } else if (!ANALYTICS_ADAPTERS.has(a.platform)) {
+  if (!ANALYTICS_ADAPTERS.has(a.platform)) {
     analytics = { key: "analytics", label: "Analytics", level: "no", summary: "Not yet", reason: `Importing ${p.name} analytics isn't built yet (it needs ${p.name}'s app review). Only posts published through RF Media are tracked.` };
   } else if (a.platform === "instagram") {
     analytics = a.grantedScopes.includes(IG_INSIGHTS_SCOPE)
@@ -131,13 +127,6 @@ export function accountCapabilities(a: CapabilityAccount, env: { publishingVerif
 function facebookNote(scopes: string[], uploadsEnabled: boolean | undefined) {
   if (uploadsEnabled === false) return " Photos and videos need file storage, which isn't set up in this environment yet, so only text posts publish directly.";
   return scopes.includes(FB_VIDEO_SCOPE) ? "" : ` Videos get a reminder: the ${FB_VIDEO_SCOPE} permission wasn't granted.`;
-}
-
-/** What an X account can't post directly, given its permissions and file storage. */
-function xNote(scopes: string[], uploadsEnabled: boolean | undefined) {
-  if (uploadsEnabled === false) return " Photos need file storage, which isn't set up in this environment yet, so only text posts publish directly.";
-  if (!scopes.includes(X_MEDIA_SCOPE)) return ` Posts with photos get a reminder: the ${X_MEDIA_SCOPE} permission wasn't granted.`;
-  return " Posts can have up to 4 photos; videos get a reminder.";
 }
 
 /** A warning when access will lapse soon and can't be renewed automatically. */

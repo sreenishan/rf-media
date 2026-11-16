@@ -35,9 +35,6 @@ describe("account capabilities", () => {
   });
 
   it("never claims publishing or analytics for platforms without an adapter", () => {
-    const yt = cap({ platform: "youtube", accountType: "channel", grantedScopes: [] }, true);
-    expect(yt.publishing!.summary).toBe("Reminder only");
-    expect(yt.analytics!.summary).toBe("Not yet");
     // Facebook Pages publish directly, but their analytics import isn't built yet.
     const fb = cap({ platform: "facebook", accountType: "page", grantedScopes: ["pages_manage_posts", "publish_video"] }, true);
     expect(fb.publishing!.summary).toBe("Direct");
@@ -101,12 +98,11 @@ describe("profile images", () => {
   it("keeps only https URLs on the platform's own image hosts", () => {
     expect(safeProfileImage("https://media.licdn.com/dms/image/abc/profile.jpg", "linkedin")).toMatch(/^https:\/\/media\.licdn\.com/);
     expect(safeProfileImage("https://scontent.xx.fbcdn.net/v/t1/p.jpg", "instagram")).not.toBeNull();
-    expect(safeProfileImage("https://yt3.ggpht.com/abc=s88", "youtube")).not.toBeNull();
     expect(safeProfileImage("http://media.licdn.com/x.jpg", "linkedin")).toBeNull();
     expect(safeProfileImage("https://evil.example/licdn.com.jpg", "linkedin")).toBeNull();
     expect(safeProfileImage("https://licdn.com.evil.example/x.jpg", "linkedin")).toBeNull();
     expect(safeProfileImage("javascript:alert(1)", "linkedin")).toBeNull();
     expect(safeProfileImage(undefined, "linkedin")).toBeNull();
-    expect(safeProfileImage("https://media.licdn.com/x.jpg", "x")).toBeNull();
+    expect(safeProfileImage("https://media.licdn.com/x.jpg", "facebook")).toBeNull();
   });
 });

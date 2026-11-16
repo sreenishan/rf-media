@@ -23,10 +23,6 @@ const DEMO_HANDLES: Record<PlatformId, { username: string; displayName: string; 
   instagram: { username: "demo.studio", displayName: "Demo Studio", followers: 4200 },
   facebook: { username: "Demo Studio Page", displayName: "Demo Studio", followers: 2600 },
   linkedin: { username: "demo-studio", displayName: "Demo Studio", followers: 1300 },
-  youtube: { username: "@demostudio", displayName: "Demo Studio", followers: 900 },
-  tiktok: { username: "@demostudio", displayName: "Demo Studio", followers: 1800 },
-  pinterest: { username: "demostudio", displayName: "Demo Studio", followers: 700 },
-  x: { username: "@demostudio", displayName: "Demo Studio", followers: 1100 },
 };
 
 // Audience activity curve by hour (0-23) in account timezone; peaks at lunch and evening.
@@ -126,7 +122,7 @@ export async function generateDemoData(socialAccountId: string) {
 
   const formats = meta.formats.filter((f) => f !== "story") as Format[];
   // Formats differ in performance so the format comparison has something to show.
-  const formatBoost: Partial<Record<Format, number>> = { reel: 1.6, short: 1.5, carousel: 1.3, video: 1.2, post: 1, article: 0.9, pin: 1, thread: 1 };
+  const formatBoost: Partial<Record<Format, number>> = { reel: 1.6, carousel: 1.3, video: 1.2, post: 1, article: 0.9 };
   const pillarBoost = pillars.map((_, i) => [1.35, 1.1, 1.25, 0.95, 0.8, 1.0][i % 6]!);
   const posts = [];
   const postCount = 64;
@@ -142,7 +138,7 @@ export async function generateDemoData(socialAccountId: string) {
     const quality = (HOUR_WEIGHT[hour]! * DAY_WEIGHT[new Date(publishedAt.getTime() + 330 * 60_000).getUTCDay()]! * (formatBoost[format] ?? 1) * (pIndex >= 0 ? pillarBoost[pIndex]! : 1)) * (0.6 + rand() * 0.8);
     const reach = Math.round(followers * 0.25 * quality * (rand() < 0.04 ? 3.2 : 1));
     const likes = Math.round(reach * (0.035 + rand() * 0.03) * Math.sqrt(quality));
-    const isVideo = ["reel", "short", "video"].includes(format);
+    const isVideo = ["reel", "video"].includes(format);
     posts.push({
       workspaceId: account.workspaceId,
       socialAccountId,

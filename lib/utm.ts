@@ -41,10 +41,6 @@ const MEDIUM_BY_PLATFORM: Record<string, string> = {
   instagram: "social",
   facebook: "social",
   linkedin: "social",
-  x: "social",
-  tiktok: "social",
-  pinterest: "social",
-  youtube: "video",
 };
 
 /** Sensible defaults for a tracked link derived from campaign name, platform and placement. */

@@ -62,7 +62,7 @@ describe("withdrawing access on disconnect", () => {
     expect(li.init.method).toBe("POST");
     expect(new URLSearchParams(String(li.init.body)).get("token")).toBe("tok");
     expect(new URLSearchParams(String(li.init.body)).has("client_secret")).toBe(true);
-    for (const platform of ["instagram", "facebook", "youtube", "tiktok"]) expect(revokeRequest(platform, "tok")).toBeNull();
+    for (const platform of ["instagram", "facebook"]) expect(revokeRequest(platform, "tok")).toBeNull();
   });
 
   it("revokes a LinkedIn token at LinkedIn", async () => {
@@ -71,9 +71,9 @@ describe("withdrawing access on disconnect", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves Meta and Google access in place, since their revoke would end it for every sign-in and workspace", async () => {
+  it("leaves Meta access in place, since its revoke would end it for every sign-in and workspace", async () => {
     const fetchImpl = ok();
-    for (const platform of ["instagram", "facebook", "youtube"]) {
+    for (const platform of ["instagram", "facebook"]) {
       expect(await revokeAccountAccess(await account(platform, `${platform}-solo-token`), fetchImpl as unknown as typeof fetch)).toBe("manual");
     }
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -109,8 +109,7 @@ describe("withdrawing access on disconnect", () => {
     expect(platformAccessNote("instagram", "manual")).toContain("Settings → Integrations → Connected apps in your business portfolio on business.facebook.com");
     expect(platformAccessNote("instagram", "manual")).toContain("Facebook's Settings → Business integrations");
     expect(platformAccessNote("facebook", "manual")).toContain("open Facebook's Settings → Business integrations");
-    expect(platformAccessNote("youtube", "manual")).toContain("open myaccount.google.com/permissions");
-    for (const platform of ["instagram", "facebook", "youtube"]) expect(platformAccessNote(platform, "manual")).toContain("in all workspaces");
+    for (const platform of ["instagram", "facebook"]) expect(platformAccessNote(platform, "manual")).toContain("in all workspaces");
     expect(platformAccessNote("linkedin", "shared")).toBe("Access stays granted for the other accounts from the same sign-in until they're disconnected too.");
     expect(platformAccessNote("linkedin", "failed")).toBe("LinkedIn didn't confirm removing access; you can also remove RF Media in LinkedIn's settings.");
     expect(platformAccessNote("linkedin", "revoked")).toBe("");
@@ -122,10 +121,9 @@ describe("disconnecting an account", () => {
   it.each([
     ["facebook", "Facebook's Settings → Business integrations"],
     ["instagram", "Connected apps in your business portfolio on business.facebook.com"],
-    ["youtube", "myaccount.google.com/permissions"],
   ])("%s: asks the platform for nothing, so the same login keeps working in other workspaces and sign-ins", async (platform, where) => {
     // The same person or business, connected from separate sign-ins: in another workspace, and again in this one.
-    // Each holds its own token, but Meta's and Google's revoke would end all of them.
+    // Each holds its own token, but Meta's revoke would end all of them.
     const elsewhere = await account(platform, `${platform}-token-other-workspace`, { workspaceId: await workspace(`Client of ${platform}`) });
     const sameWorkspace = await account(platform, `${platform}-token-other-sign-in`);
     const gone = await account(platform, `${platform}-token-disconnected`);

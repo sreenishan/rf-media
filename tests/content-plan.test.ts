@@ -40,11 +40,11 @@ describe("content plan slots", () => {
   it("uses each platform's main format unless the chosen one is supported", () => {
     const slots = planSlots({ startDate: "2026-11-09", days: 1, postsPerDay: 1, accounts, format: "carousel", categories: cats("tip"), times: [], best: [] });
     expect(slots.map((s) => s.format)).toEqual(["carousel", planFormat("linkedin", "carousel")]);
-    expect(planFormat("youtube", "auto")).toBe("short");
+    expect(planFormat("facebook", "auto")).toBe("post");
   });
 
   it("caps a plan at the maximum number of posts", () => {
-    const four = [...accounts, { id: "c", platform: "facebook" }, { id: "d", platform: "x" }];
+    const four = [...accounts, { id: "c", platform: "facebook" }, { id: "d", platform: "linkedin" }];
     const slots = planSlots({ startDate: "2026-11-09", days: 30, postsPerDay: 3, accounts: four, format: "auto", categories: cats("tip"), times: [], best: [] });
     expect(slots).toHaveLength(MAX_PLAN_POSTS);
     expect(new Set(slots.map((s) => s.index)).size).toBe(MAX_PLAN_POSTS);

@@ -291,7 +291,7 @@ export function offlineTemplate(input: GenerateInput, brand: BrandContext, pilla
     .filter((w) => w.length > 3);
   const p = getPlatform(input.platform);
   const hashtags = [...new Set(words)].slice(0, Math.max(p.recommendedHashtags[1], 1)).map((w) => w.replace(/\s/g, ""));
-  const video = ["reel", "short", "video", "story"].includes(input.format);
+  const video = ["reel", "video", "story"].includes(input.format);
   return {
     hook: hooks[input.goal] ?? hooks.engagement!,
     caption: body.join("\n\n"),

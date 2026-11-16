@@ -88,11 +88,11 @@ export type StudioPrefill = { topic?: string; pillarId?: string; format?: string
 export type StudioAdded = { ids: string[]; made: "photo" | "video"; format: string; replace: boolean; alt: string };
 
 type Field = "hook" | "caption" | "script" | "cta" | "hashtags" | "altText";
-const VIDEO_FORMATS = ["reel", "short", "video", "story"];
+const VIDEO_FORMATS = ["reel", "video", "story"];
 
-/** The platform's format that fits a design: a Reel or Short for a video, a carousel for slides. */
+/** The platform's format that fits a design: a Reel or video for a video, a post for slides. */
 function formatForDesign(made: "photo" | "video", format: string, formats: readonly string[]): string | null {
-  const order = made === "video" ? [format, "reel", "short", "video"] : [format, "post", "pin"];
+  const order = made === "video" ? [format, "reel", "video"] : [format, "post"];
   return order.find((f) => formats.includes(f)) ?? null;
 }
 

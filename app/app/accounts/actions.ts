@@ -47,7 +47,7 @@ export const disconnectAccount = workspaceAction(
   async ({ id, purge }, ctx) => {
     const account = await db.socialAccount.findFirst({ where: { id, workspaceId: ctx.workspace.id } });
     if (!account) throw new UserError("Account not found.");
-    // Withdraw access on the platform's side too where that ends only this connection (LinkedIn). Meta's and Google's
+    // Withdraw access on the platform's side too where that ends only this connection (LinkedIn). Meta's
     // revoke would end it for every workspace using the same login, so the message says where to do that instead.
     // Best-effort; the tokens are deleted below either way.
     const revoke = await revokeAccountAccess(account);

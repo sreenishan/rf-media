@@ -7,14 +7,10 @@ import { cn } from "@/lib/utils";
 
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
-// Honest status: these four connect through official sign-in today; the rest are planned.
+// Honest status: these connect through official sign-in today.
 const PLATFORMS = [
   { id: "instagram", sub: "Professional accounts", live: true },
   { id: "linkedin", sub: "Profiles & Company Pages", live: true },
-  { id: "youtube", sub: "Channels", live: true },
-  { id: "x", sub: "Planned", live: false },
-  { id: "pinterest", sub: "Planned", live: false },
-  { id: "tiktok", sub: "Planned", live: false },
   { id: "facebook", sub: "Pages", live: true },
 ];
 

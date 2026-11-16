@@ -282,7 +282,7 @@ describe("UTM & tracked links", () => {
     expect(() => buildUtmUrl("javascript:alert(1)", { source: "x" })).toThrow();
   });
   it("suggests defaults and logs only coarse data", () => {
-    expect(suggestUtm({ campaignName: "Brunch Launch", platform: "youtube" })).toMatchObject({ source: "youtube", medium: "video", campaign: "brunch_launch" });
+    expect(suggestUtm({ campaignName: "Brunch Launch", platform: "instagram" })).toMatchObject({ source: "instagram", medium: "social", campaign: "brunch_launch" });
     expect(normalizeUtmValue("  Hello World! ")).toBe("hello_world");
     expect(deviceTypeFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)")).toBe("mobile");
     expect(referrerHost("https://l.instagram.com/?u=secret")).toBe("l.instagram.com");
@@ -328,8 +328,8 @@ describe("content safety & platform validation", () => {
     expect(validateForPlatform({ platform: "linkedin", format: "post", caption: "Our mango cake is here.", hashtags: [], mediaCount: 0 }).filter((x) => x.level === "error")).toEqual([]);
   });
   it("blocks over-limit captions, missing media and unsupported formats", () => {
-    const long = validateForPlatform({ platform: "x", format: "post", caption: "a".repeat(300), hashtags: [], mediaCount: 0 });
-    expect(long.some((v) => v.level === "error" && /280/.test(v.message))).toBe(true);
+    const long = validateForPlatform({ platform: "linkedin", format: "post", caption: "a".repeat(3100), hashtags: [], mediaCount: 0 });
+    expect(long.some((v) => v.level === "error" && /3000/.test(v.message))).toBe(true);
     const ig = validateForPlatform({ platform: "instagram", format: "post", caption: "hi", hashtags: [], mediaCount: 0 });
     expect(ig.some((v) => v.level === "error" && /media/.test(v.message))).toBe(true);
     const fmt = validateForPlatform({ platform: "linkedin", format: "reel", caption: "hi", hashtags: [], mediaCount: 1 });

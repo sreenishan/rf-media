@@ -5,7 +5,7 @@ export const MIN_SOURCE_CHARS = 200;
 export const MAX_SOURCE_CHARS = 12000;
 export const MAX_TARGETS = 4;
 
-/** The platform's main format: a text post where there is one, a short video script on video-first platforms. */
+/** The platform's main format (a text post on every supported platform). */
 export function repurposeFormat(platform: string): Format {
   return getPlatform(platform).formats[0]!;
 }

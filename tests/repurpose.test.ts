@@ -4,11 +4,10 @@ import { flagUnsupportedClaims, isRetryableModelSlip } from "@/lib/ai/generate";
 import { generateSchema } from "@/lib/validation";
 
 describe("content repurposing", () => {
-  it("picks each platform's main format: text where possible, short video on video platforms", () => {
+  it("picks each platform's main format", () => {
     expect(repurposeFormat("linkedin")).toBe("post");
     expect(repurposeFormat("instagram")).toBe("post");
-    expect(repurposeFormat("youtube")).toBe("short");
-    expect(repurposeFormat("pinterest")).toBe("pin");
+    expect(repurposeFormat("facebook")).toBe("post");
   });
 
   it("titles drafts from the first line, cut at a word", () => {

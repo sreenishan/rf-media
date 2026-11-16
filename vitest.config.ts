@@ -21,8 +21,6 @@ export default defineConfig({
       INSTAGRAM_CONFIG_ID: "987654321",
       // Facebook Pages connect through their own Facebook Login for Business configuration.
       FACEBOOK_CONFIG_ID: "555000111",
-      X_CLIENT_ID: "x-test-client",
-      X_CLIENT_SECRET: "x-test-secret",
     },
   },
   resolve: {

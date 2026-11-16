@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Heart, MessageCircle, Send, Bookmark, ThumbsUp, Repeat2, Share2, MoreHorizontal, Play, ImageIcon } from "lucide-react";
+import { Heart, MessageCircle, Send, Bookmark, ThumbsUp, Share2, MoreHorizontal, Play, ImageIcon } from "lucide-react";
 import { getPlatform } from "@/lib/platforms";
 import { composeCaption } from "@/lib/ai/review";
 import { MediaThumb } from "@/components/media";
@@ -31,7 +31,7 @@ function Media({ media, ratio, format }: { media: Props["media"]; ratio: string;
           <span className="text-[11px]">No media yet</span>
         </div>
       )}
-      {["reel", "short", "video"].includes(format) && first && (
+      {["reel", "video"].includes(format) && first && (
         <span className="absolute inset-0 flex items-center justify-center">
           <span className="rounded-full bg-black/50 p-3 text-white">
             <Play className="size-5 fill-current" />
@@ -106,62 +106,32 @@ export function PostPreview(props: Props) {
     );
   }
 
-  if (p.id === "youtube") {
-    return (
-      <div className="overflow-hidden rounded-xl border border-border bg-white text-[13px] text-zinc-900">
-        <Media media={props.media} ratio={props.format === "short" ? "aspect-[9/16] max-h-[460px]" : "aspect-video"} format={props.format} />
-        <div className="flex gap-2.5 p-3">
-          {avatar}
-          <div className="min-w-0">
-            <p className="line-clamp-2 font-semibold">{props.hook || "Video title"}</p>
-            <p className="mt-0.5 text-xs text-zinc-500">{props.accountName}</p>
-            <p className="mt-2 text-xs text-zinc-600">
-              <Truncated text={text} lines={3} />
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const isX = p.id === "x";
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-white text-[13px] text-zinc-900">
       <div className="flex items-center gap-2 px-3 pt-3">
         {avatar}
         <div className="min-w-0 leading-tight">
           <p className="truncate font-semibold">{props.accountName}</p>
-          <p className="truncate text-[11px] text-zinc-500">{isX ? props.username : p.id === "linkedin" ? "Just now · Public" : "Just now"}</p>
+          <p className="truncate text-[11px] text-zinc-500">{p.id === "linkedin" ? "Just now · Public" : "Just now"}</p>
         </div>
         <MoreHorizontal className="ml-auto size-4 text-zinc-500" />
       </div>
       <p className="px-3 py-2.5 leading-snug">
         <Truncated text={text} lines={p.id === "linkedin" ? 3 : 5} />
       </p>
-      {(props.media.length > 0 || ["video", "reel", "pin"].includes(props.format)) && (
-        <Media media={props.media} ratio={p.id === "pinterest" ? "aspect-[2/3]" : props.format === "reel" ? "aspect-[9/16] max-h-[460px]" : "aspect-[1.91/1]"} format={props.format} />
+      {(props.media.length > 0 || ["video", "reel"].includes(props.format)) && (
+        <Media media={props.media} ratio={props.format === "reel" ? "aspect-[9/16] max-h-[460px]" : "aspect-[1.91/1]"} format={props.format} />
       )}
       <div className="flex items-center justify-around border-t border-zinc-100 px-2 py-2 text-xs text-zinc-600">
-        {isX ? (
-          <>
-            <MessageCircle className="size-4" />
-            <Repeat2 className="size-4" />
-            <Heart className="size-4" />
-            <Share2 className="size-4" />
-          </>
-        ) : (
-          <>
-            <span className="flex items-center gap-1.5">
-              <ThumbsUp className="size-4" /> Like
-            </span>
-            <span className="flex items-center gap-1.5">
-              <MessageCircle className="size-4" /> Comment
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Share2 className="size-4" /> Share
-            </span>
-          </>
-        )}
+        <span className="flex items-center gap-1.5">
+          <ThumbsUp className="size-4" /> Like
+        </span>
+        <span className="flex items-center gap-1.5">
+          <MessageCircle className="size-4" /> Comment
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Share2 className="size-4" /> Share
+        </span>
       </div>
     </div>
   );
