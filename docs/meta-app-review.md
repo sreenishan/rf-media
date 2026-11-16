@@ -16,6 +16,20 @@ While the Meta app **RF Media Social** (App ID 1339024052638493) is in Developme
 - [ ] **A reviewer login**: an RF Media account (with a verified email) that reviewers can sign in with, and an Instagram professional account they can connect. Add the reviewer instructions in the submission's "App verification details".
 - [ ] **Tester check**: add someone from a *different* business as an Instagram Tester (App roles → Roles), have them accept, and confirm their account connects. This proves customers' accounts are found without `INSTAGRAM_FALLBACK_ACCOUNT_IDS`.
 
+### Reviewer instructions (paste into "App verification details")
+
+The reviewer login (email and password) is in `meta-reviewer-login.txt` in the project folder. It isn't in git; copy it from there.
+
+> Sign in at https://rf-media-staging.vercel.app/sign-in with the email and password below. You'll be in the "Insta" workspace as an Admin, with the business's Instagram account (rapdfly_private_limited) already connected.
+> - **Connected accounts** (left menu, Workspace → Connected accounts): the connected Instagram account, its permissions, and **Sync now** (imports insights). **Instagram → Connect** shows the Facebook Login for Business flow.
+> - **Results** (left menu, Track → Results): the imported insights for the account and each post.
+> - **Create post**: write a caption, add a photo, choose the Instagram account, then **Publish now** or **Schedule**. The post appears on Instagram, and **Post status** shows it as Published with its link.
+>
+> Email: meta-reviewer@rapdfly.com
+> Password: (from meta-reviewer-login.txt)
+
+Remove the reviewer from the workspace (Team page) once the review is finished.
+
 ## 2. Permissions to request (Advanced Access)
 
 Request each on **App Review → Permissions and features**. Each needs a use-case description and a screen recording.

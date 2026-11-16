@@ -16,3 +16,4 @@ prisma/test.db*
 # Local-only files
 docs/RF-Media-User-Guide.pdf
 .claude/worktrees/
+meta-reviewer-login.txt
