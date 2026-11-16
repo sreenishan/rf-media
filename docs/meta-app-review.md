@@ -61,15 +61,55 @@ Request each on **App Review → Permissions and features**. Each needs a use-ca
 ### Also check
 
 - **instagram_manage_comments** and **instagram_manage_messages** are not requested; RF Media doesn't use them.
-- Facebook Pages (`pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `publish_video`) are a separate submission, once the Facebook configuration is set up (docs/facebook-setup.md).
+## 2b. Facebook Pages permissions (Advanced Access)
 
-## 3. Recording tips
+Same submission, same reviewer login. The Facebook Page (Rapdfly Private Limited) is already connected in the "Insta" workspace.
+
+### pages_show_list
+
+> When a business connects Facebook through Facebook Login for Business, RF Media lists the Facebook Pages the person manages so they can choose which Pages to add to their workspace. Only the Pages they select are saved, and only their name, ID and profile picture are shown, to members of that business's own workspace.
+
+### pages_read_engagement
+
+> RF Media reads the connected Page's basic details (name, profile picture, follower count) and its posts' engagement (reactions, comments, shares) so the business can see on the Connected accounts and Post status pages that its posts went out and how they did. Nothing is shown outside the business's own workspace.
+
+### pages_manage_posts
+
+> Businesses write or generate a post in RF Media, add photos if they want, and schedule it or click Publish now. At that time RF Media publishes the text post or photo post to the business's own Facebook Page, and marks it published only after Facebook confirms, with a link to the post. Nothing is posted without the user scheduling it or clicking Publish now. RF Media never comments, edits or deletes Page content.
+
+### publish_video
+
+> Businesses make a short video in RF Media (or upload their own), add a caption, and schedule it for their Facebook Page. At the scheduled time RF Media uploads the video to the Page and marks it published once Facebook confirms. Nothing is published without the user scheduling it or clicking Publish now.
+
+## 3. The two recordings
+
+Meta lets you upload the same screencast for several permissions. Two videos cover everything:
+
+**Video A — Instagram** (upload for instagram_basic, instagram_manage_insights, instagram_content_publish, business_management)
+
+1. Show the browser at https://rf-media-staging.vercel.app/sign-in and sign in with the reviewer login.
+2. Left menu → **Connected accounts**. Point at the Instagram card (name, picture, permissions).
+3. On **Instagram**, click **Connect** → **Continue to Instagram**. Go through Facebook's screens: the business, the Instagram account, the permission list. Back in RF Media, the account card shows again.
+4. Click **Sync now** on the Instagram account, wait for "Last sync … ago".
+5. Left menu → **Results**: reach, engagement and the per-post table (insights).
+6. Left menu → **Create**: account **Instagram**, write a caption, **Add your own** → upload a photo (square or 4:5), then **Publish now** → confirm.
+7. Wait for **Published**, click the link to the post: it opens on Instagram.
+
+**Video B — Facebook Page** (upload for pages_show_list, pages_read_engagement, pages_manage_posts, publish_video)
+
+1. Signed in, **Connected accounts** → **Facebook Page** → **Connect** → **Continue to Facebook Page**. Go through Facebook's screens: choose the Page and allow the permissions. Back in RF Media, the Page card shows.
+2. **Create**: account **Facebook Page**, write a caption, **Publish now** → confirm → **Published** → open the link: the post on the Page.
+3. **Create → Make a video**: write a few words, **Save and add a caption**, choose the account **Facebook Page** and set Format to **Video** (Facebook publishes videos directly; Reels get a reminder), add a caption, **Publish now** → confirm → **Published** → open the link: the video on the Page.
+
+## 4. Recording tips
 
 - Record the whole flow in one take, in English, at a readable size (1280 × 720 or larger). No sound needed; add captions or on-screen notes if a step isn't obvious.
 - Show the Facebook/Instagram consent screens: reviewers check that each permission is used where you say.
 - Use the reviewer account you provide, so they can repeat it.
+- On Windows 11: **Snipping Tool → Record** (or Win + Shift + R), select the browser window, Start. Stop saves an MP4. Trim the start and end in Clipchamp if needed.
+- Posts made while the app is still in Development mode are visible only to people with a role on the app. That's expected; reviewers know it.
 
-## 4. After approval
+## 5. After approval
 
 1. App Review shows each permission as **Advanced Access** approved.
 2. Switch the app to **Live** (top of the app dashboard).
