@@ -80,9 +80,9 @@ Same submission, same reviewer login. The Facebook Page (Rapdfly Private Limited
 > Businesses write or generate a post in RF Media, add photos or a video if they want, and schedule it or click Publish now. At that time RF Media publishes the text, photo or video post to the business's own Facebook Page, and marks it published only after Facebook confirms, with a link to the post. Nothing is posted without the user scheduling it or clicking Publish now. RF Media never comments, edits or deletes Page content.
 
 
-## 3. The two recordings
+## 3. The recordings
 
-Meta lets you upload the same screencast for several permissions. Two videos cover everything:
+Meta lets you upload the same screencast for several permissions. Three short videos cover everything (recorded on 16 Nov 2026: `rf-media-review-v2-A-instagram.mp4`, `-B-facebook-page.mp4`, `-C-facebook-video.mp4`):
 
 **Video A — Instagram** (upload for instagram_basic, instagram_manage_insights, instagram_content_publish, business_management)
 
@@ -94,11 +94,14 @@ Meta lets you upload the same screencast for several permissions. Two videos cov
 6. Left menu → **Create**: account **Instagram**, write a caption, **Add your own** → upload a photo (square or 4:5), then **Publish now** → confirm.
 7. Wait for **Published**, click the link to the post: it opens on Instagram.
 
-**Video B — Facebook Page** (upload for pages_show_list, pages_read_engagement, pages_manage_posts)
+**Video B — Facebook Page** (upload for pages_show_list and pages_read_engagement)
 
 1. Signed in, **Connected accounts** → **Facebook Page** → **Connect** → **Continue to Facebook Page**. Go through Facebook's screens: choose the Page and allow the permissions. Back in RF Media, the Page card shows.
 2. **Create**: account **Facebook Page**, write a caption, **Publish now** → confirm → **Published** → open the link: the post on the Page.
-3. **Create → Make a video**: write a few words, **Save and add a caption**, choose the account **Facebook Page** and set Format to **Video** (Facebook publishes videos directly; Reels get a reminder), add a caption, **Publish now** → confirm → **Published** → open the link: the video on the Page.
+
+**Video C — a video on the Page** (upload for pages_manage_posts)
+
+1. **Create → Make a video**: write a few words, **Save and add a caption**, choose the account **Facebook Page** and set Format to **Video** (Facebook publishes videos directly; Reels get a reminder), add a caption, **Publish now** → confirm → **Published** → open the link: the video on the Page.
 
 ## 4. Recording tips
 
