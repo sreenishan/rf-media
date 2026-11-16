@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
-import { generateDemoData } from "@/lib/demo";
 import { gatherAccountFacts } from "@/lib/account-report-facts";
 import { templateReport, verifyReport, type RawReport } from "@/lib/account-report";
 import type { FactBlock } from "@/lib/assistant";
@@ -70,18 +69,38 @@ describe("account report facts", () => {
     const ws = await db.workspace.create({ data: { name: "Report WS", ownerUserId: user.id } });
     workspaceId = ws.id;
     await db.brandProfile.create({ data: { workspaceId, businessName: "Bloom Café", audienceDescription: "Families nearby", productsServices: toJson(["Brunch"]) } });
-    const acc = await db.socialAccount.create({ data: { workspaceId, platform: "instagram", platformAccountId: `demo-report-${Date.now()}`, username: "bloom", displayName: "Bloom", isDemo: true } });
+    const acc = await db.socialAccount.create({ data: { workspaceId, platform: "instagram", platformAccountId: `report-${Date.now()}`, username: "bloom", displayName: "Bloom", lastSyncAt: new Date() } });
     accountId = acc.id;
-    await generateDemoData(acc.id);
+    // Imported results: 12 posts and 30 days of account metrics.
+    const day = 86400_000;
+    await db.platformPost.createMany({
+      data: Array.from({ length: 12 }, (_, i) => ({
+        workspaceId,
+        socialAccountId: acc.id,
+        platformPostId: `p${i}`,
+        format: i % 3 === 0 ? "reel" : i % 3 === 1 ? "carousel" : "post",
+        caption: `Weekend brunch ${i} #brunch #cafe`,
+        publishedAt: new Date(Date.now() - (i * 5 + 1) * day + (i % 4) * 3 * 3600_000),
+        reach: 400 + i * 37,
+        impressions: 600 + i * 41,
+        likes: 30 + i * 3,
+        comments: 2 + (i % 5),
+        shares: i % 4,
+        saves: i % 6,
+      })),
+    });
+    await db.accountMetricDaily.createMany({
+      data: Array.from({ length: 30 }, (_, i) => ({ workspaceId, socialAccountId: acc.id, date: new Date(Math.floor(Date.now() / day) * day - i * day), followers: 1000 + i * 3, reach: 300 + i * 5 })),
+    });
   });
 
-  it("describes the account's measured data, says it's demo data, and saves nothing", async () => {
+  it("describes the account's measured data and saves nothing", async () => {
     const before = await Promise.all([db.auditReport.count({ where: { workspaceId } }), db.recommendation.count({ where: { workspaceId } })]);
     const facts = await gatherAccountFacts(workspaceId, accountId);
     const titles = facts.map((f) => f.title);
     expect(titles).toEqual(expect.arrayContaining(["Account", "Brand profile", "Results, last 90 days", "Formats", "Best times to post", "Hashtags", "Latest audit findings (rule-based)"]));
     expect(facts.map((f) => f.id)).toEqual(facts.map((_, i) => `F${i + 1}`));
-    expect(facts[0]!.lines.join(" ")).toMatch(/demo account/i);
+    expect(facts[0]!.lines.join(" ")).toMatch(/Analytics are imported from Instagram/);
     expect(facts.find((f) => f.title.startsWith("Results"))!.lines[0]).toMatch(/Posts published: \d+/);
     const after = await Promise.all([db.auditReport.count({ where: { workspaceId } }), db.recommendation.count({ where: { workspaceId } })]);
     expect(after).toEqual(before);

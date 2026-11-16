@@ -6,7 +6,7 @@ import { stringList } from "@/lib/json";
 import { dayKey } from "@/lib/time";
 import { getPlatform } from "@/lib/platforms";
 import { PageHeader } from "@/components/ui/misc";
-import { DataSource, DemoNotice } from "@/components/domain";
+import { DataSource} from "@/components/domain";
 import { StrategyClient } from "./client";
 
 export const metadata = { title: "What to post" };
@@ -50,8 +50,6 @@ export default async function StrategyPage() {
   const nextMonday = new Date(d.getTime() + (((8 - d.getUTCDay()) % 7) || 7) * 86400_000).toISOString().slice(0, 10);
 
   // Trust labelling: pillar rates are only as real as the accounts behind them.
-  const hasDemo = accounts.some((a) => a.isDemo) || posts.some((p) => p.socialAccount.isDemo);
-  const allDemo = accounts.length > 0 && accounts.every((a) => a.isDemo);
   const lastSync = accounts.reduce<Date | null>((m, a) => (a.lastSyncAt && (!m || a.lastSyncAt > m) ? a.lastSyncAt : m), null);
 
   return (
@@ -60,7 +58,6 @@ export default async function StrategyPage() {
         title="What to post"
         description="Your content themes (also called pillars) are the topics you keep coming back to. Balance them around your goals, then turn them into a weekly plan."
       />
-      {hasDemo && <DemoNotice />}
       <StrategyClient
         canEdit={ctx.can("content.create")}
         pillars={pillars.map((p) => {
@@ -72,7 +69,7 @@ export default async function StrategyPage() {
           // Rendered on the server so the relative "Last synced" text isn't recomputed during hydration.
           <DataSource
             className="border-t border-border px-5 py-3"
-            source={allDemo ? "Demo data (sample accounts)" : hasDemo ? "Demo data + connected platforms" : "Platform-reported post metrics"}
+            source="Platform-reported post metrics"
             syncedAt={lastSync}
             sample={`${posts.length} posts, last 90 days`}
           />

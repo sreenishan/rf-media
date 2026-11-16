@@ -2,12 +2,10 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
-import { parseJson } from "@/lib/json";
 import { formatDate, relativeTime } from "@/lib/utils";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { DemoBadge } from "@/components/domain";
 import { NewReport, ReportRowActions } from "./client";
 
 export const metadata = { title: "Reports" };
@@ -32,7 +30,6 @@ export default async function ReportsPage() {
         <Card className="overflow-hidden">
           <ul className="divide-y divide-border">
             {reports.map((r) => {
-              const hasDemo = parseJson<{ hasDemo?: boolean }>(r.dataJson, {}).hasDemo === true;
               return (
                 <li key={r.id} className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-subtle/60">
                   {/* The whole row (icon and text) is the link; delete stays a separate sibling control. */}
@@ -51,10 +48,9 @@ export default async function ReportsPage() {
                         <span aria-hidden>·</span>
                         <span className="whitespace-nowrap">{relativeTime(r.createdAt)}</span>
                       </p>
-                      {(hasDemo || r.type === "advanced") && (
+                      {r.type === "advanced" && (
                         <span className="mt-1.5 flex flex-wrap gap-1.5">
                           {r.type === "advanced" && <Badge tone="primary">Advanced</Badge>}
-                          {hasDemo && <DemoBadge />}
                         </span>
                       )}
                     </div>

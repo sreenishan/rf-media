@@ -11,7 +11,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Stat, Table, Th, Td } from "@/components/ui/misc";
 import { ButtonLink } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { DemoNotice, PlatformIcon } from "@/components/domain";
+import { PlatformIcon } from "@/components/domain";
 import { TrendChart, CompareBars } from "@/components/charts";
 import { BRAND } from "@/lib/brand";
 import { getEntitlements } from "@/lib/billing/entitlements";
@@ -82,7 +82,6 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         </div>
       </header>
 
-      {d.hasDemo && <DemoNotice>This report includes demo data from sample accounts. It is not a record of real results.</DemoNotice>}
       {d.notes && (
         <Card className="mb-6 p-5">
           <p className="mb-1 text-xs font-medium text-muted">Summary</p>
@@ -208,7 +207,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
 
       <footer className="border-t border-border pt-4 text-xs text-muted">
         <p>
-          Sources: {d.hasDemo ? "demo data and " : ""}platform-reported metrics{d.lastSync ? `, last synced ${formatDateTime(d.lastSync, tz)}` : ""}. Engagement rate = {FORMULAS.engagementRate}. Missing metrics are shown as “—” and never estimated.
+          Sources: platform-reported metrics{d.lastSync ? `, last synced ${formatDateTime(d.lastSync, tz)}` : ""}. Engagement rate = {FORMULAS.engagementRate}. Missing metrics are shown as “—” and never estimated.
         </p>
         <p className="mt-1">
           {branding.showPlatformCredit ? `Generated with ${BRAND.name}. ` : branding.name ? `Prepared by ${branding.name}. ` : ""}

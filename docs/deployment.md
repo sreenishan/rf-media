@@ -46,7 +46,7 @@ EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
 ```
 
 - **Never reuse** `ENCRYPTION_KEY` between staging and production. Never change it once real accounts are connected: stored LinkedIn/Meta tokens can't be decrypted with a new key, and users would need to reconnect.
-- In **staging**, demo accounts, simulated publishing and simulated checkout stay available (labelled). In **production** they are disabled.
+- In **staging**, simulated checkout stays available (labelled). In **production** it is disabled.
 
 ## Option A — Vercel + Neon + Vercel Blob (no Docker)
 
@@ -131,8 +131,7 @@ If your bucket has the older policy with only `PUT`, add `GET` and `HEAD` to it.
 - [ ] `/api/health` returns ok
 - [ ] Sign up, verify email (via Resend, or check the logs), and complete onboarding
 - [ ] Upload an image in the Media library, then reload — it should still be there (confirms file storage)
-- [ ] Optional demo data (staging only): `DATABASE_URL=... npm run db:pg:seed`
-- [ ] Schedule a post on a demo account 2 minutes ahead; it publishes (simulated) on time (confirms the scheduler)
+- [ ] Connect an account and schedule a post 2 minutes ahead; it publishes on time (confirms the scheduler)
 - [ ] Register `https://staging.yourdomain.com/api/oauth/<platform>/callback` with each OAuth app you use
 
 ## Changing the database schema

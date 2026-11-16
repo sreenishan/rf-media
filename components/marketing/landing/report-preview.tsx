@@ -35,14 +35,6 @@ export function ReportPreview() {
               </li>
             ))}
           </ul>
-          <div className="mt-9" data-reveal style={d(300)}>
-            <Link
-              href="/demo"
-              className="group mk-shine inline-flex h-12 items-center gap-2 rounded-full border border-[var(--mk-line-strong)] bg-[var(--mk-glass)] px-6 text-[15px] font-semibold text-fg backdrop-blur transition-colors hover:border-[var(--mk-accent)]"
-            >
-              Open the full sample report <ArrowRight className="mk-arrow size-4" />
-            </Link>
-          </div>
         </div>
 
         {/* The report "document" */}

@@ -8,7 +8,6 @@ import { stringList } from "@/lib/json";
 import { PageHeader, EmptyState, Notice } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { DemoBadge } from "@/components/domain";
 import { relativeTime } from "@/lib/utils";
 import { AccountActions, ConnectPlatform } from "./client";
 import { AccountAvatar } from "@/components/account-avatar";
@@ -103,7 +102,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                         <Badge tone={status.tone} dot>
                           {status.label}
                         </Badge>
-                        {a.isDemo && <DemoBadge />}
+                       
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted">
                         {meta.name} · {a.username} · {ACCOUNT_TYPES[a.accountType] ?? a.accountType} · Timezone {a.timezone}

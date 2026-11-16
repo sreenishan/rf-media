@@ -1,11 +1,10 @@
 import * as React from "react";
-import { FlaskConical, Database } from "lucide-react";
+import { Database } from "lucide-react";
 import { cn, relativeTime, formatDateTime } from "@/lib/utils";
 import { getPlatform } from "@/lib/platforms";
 import { statusMeta } from "@/lib/content";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/tooltip";
-import { Notice } from "@/components/ui/misc";
 
 /** Platform monogram. Brand logos are not bundled; colours identify platforms at a glance. */
 export function PlatformIcon({ platform, size = "md", className }: { platform: string; size?: "sm" | "md" | "lg"; className?: string }) {
@@ -34,28 +33,6 @@ export function StatusBadge({ status }: { status: string }) {
         </Badge>
       </span>
     </Tooltip>
-  );
-}
-
-export function DemoBadge({ className }: { className?: string }) {
-  return (
-    <Tooltip content="Sample data generated for development and staging. It is not from a real connected account.">
-      <span>
-        <Badge tone="warning" className={className}>
-          <FlaskConical className="size-3" />
-          Demo data
-        </Badge>
-      </span>
-    </Tooltip>
-  );
-}
-
-/** Banner shown above any screen whose numbers include demo data. */
-export function DemoNotice({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return (
-    <Notice tone="warning" icon={FlaskConical} title="Demo data." className={className}>
-      {children ?? "Numbers on this page come from a sample account, not real results. Connect an account to see your own data."}
-    </Notice>
   );
 }
 

@@ -9,7 +9,7 @@ import { cn, formatNumber, formatPercent } from "@/lib/utils";
 import { PageHeader, Stat, EmptyState, Table, Td, Th } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { DataSource, DemoNotice, PlatformIcon, DemoBadge } from "@/components/domain";
+import { DataSource, PlatformIcon} from "@/components/domain";
 import { TrendChart, CompareBars } from "@/components/charts";
 import { RangeLinks } from "@/components/range-links";
 import { NavLink } from "@/components/nav-progress";
@@ -97,7 +97,6 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           </>
         }
       />
-      {ov.hasDemo && <DemoNotice />}
 
       {!ov.hasData ? (
         <Card>
@@ -177,7 +176,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             <CardHeader title="Trends" description="Daily totals. Reach and followers are platform-reported; engagements are summed from posts published that day." />
             <CardBody>
               <TrendChart data={ov.trend} metrics={ov.trendMetrics} height={260} />
-              <DataSource className="mt-4" source={ov.hasDemo ? "Demo data" : "Platform-reported"} syncedAt={ov.lastSync} sample={`${ov.accounts.length} account${ov.accounts.length === 1 ? "" : "s"}, ${ov.totals.posts} posts`} />
+              <DataSource className="mt-4" source="Platform-reported" syncedAt={ov.lastSync} sample={`${ov.accounts.length} account${ov.accounts.length === 1 ? "" : "s"}, ${ov.totals.posts} posts`} />
             </CardBody>
           </Card>
 
@@ -229,7 +228,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                     <tr key={a.id}>
                       <Td>
                         <span className="flex items-center gap-2 whitespace-nowrap">
-                          <PlatformIcon platform={a.platform} size="sm" /> {a.displayName} {a.isDemo && <DemoBadge />}
+                          <PlatformIcon platform={a.platform} size="sm" /> {a.displayName}
                         </span>
                         <p className="mt-1 ml-7 max-w-md text-xs leading-relaxed text-muted">{getPlatform(a.platform).analyticsNotes}</p>
                       </Td>
@@ -248,7 +247,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                   <div className="flex min-w-0 items-center gap-2">
                     <PlatformIcon platform={a.platform} size="sm" />
                     <span className="truncate text-sm font-medium text-fg">{a.displayName}</span>
-                    {a.isDemo && <DemoBadge />}
+                   
                   </div>
                   <p className="mt-1 ml-7 text-xs leading-relaxed text-muted">{getPlatform(a.platform).analyticsNotes}</p>
                   <dl className="mt-2 ml-7 grid grid-cols-3 gap-2 text-xs">

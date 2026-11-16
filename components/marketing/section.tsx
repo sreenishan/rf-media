@@ -86,7 +86,7 @@ export function PageHero({ eyebrow, title, description, children }: { eyebrow?: 
   );
 }
 
-const CTA_SECONDARY = { href: "/demo", label: "See a sample report" };
+const CTA_SECONDARY = { href: "/features", label: "See all features" };
 
 /** Closing call to action. Always a deep night panel, in both themes, with slow moving light. */
 export function CtaBand({

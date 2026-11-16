@@ -5,8 +5,6 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { platformSchema } from "@/lib/validation";
-import { demoAllowed } from "@/lib/env";
-import { createDemoAccount } from "@/lib/demo";
 import { logAudit } from "@/lib/activity";
 import { enqueue } from "@/lib/jobs/queue";
 import { runDueJobs } from "@/lib/jobs/runner";
@@ -18,15 +16,6 @@ async function assertAccountLimit(workspaceId: string) {
   const count = await db.socialAccount.count({ where: { workspaceId, connectionStatus: { not: "disconnected" } } });
   if (count >= ent.plan.limits.accounts) throw new UserError(`Your ${ent.plan.name} plan includes ${ent.plan.limits.accounts} accounts. Upgrade to connect more.`);
 }
-
-export const connectDemoAccount = workspaceAction("accounts.manage", z.object({ platform: platformSchema }), async ({ platform }, ctx) => {
-  if (!demoAllowed) throw new UserError("Demo accounts are not available in production.");
-  await assertAccountLimit(ctx.workspace.id);
-  const account = await createDemoAccount(ctx.workspace.id, platform);
-  await logAudit(ctx.workspace.id, ctx.user.id, "social_account.demo_connected", "social_account", account.id, { platform });
-  revalidatePath("/app", "layout");
-  return { ok: true, message: "Demo account connected with sample data." };
-});
 
 const idSchema = z.object({ id: z.string().uuid() });
 

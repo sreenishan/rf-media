@@ -9,7 +9,6 @@ import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
 import { TrialFeatureNote, UpgradeCard } from "@/components/upgrade-card";
 import { InfoTip } from "@/components/ui/tooltip";
-import { DemoBadge } from "@/components/domain";
 import { RangeLinks } from "@/components/range-links";
 import { LeadDialog, LeadRowActions, LeadFilters, LeadStatusSelect } from "./client";
 import { conversion, totalConversion, type ConversionRow } from "@/lib/conversion";
@@ -47,12 +46,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     ...(sp.q && { OR: [{ name: searchText(sp.q) }, { contact: searchText(sp.q) }, { notes: searchText(sp.q) }] }),
   };
 
-  const [leadRows, campaigns, links, reachAgg, demoPosts, clicks, rangeLeads, clicksByLink, linkCampaigns, history] = await Promise.all([
+  const [leadRows, campaigns, links, reachAgg, clicks, rangeLeads, clicksByLink, linkCampaigns, history] = await Promise.all([
     db.lead.findMany({ where, orderBy: { createdAt: "desc" }, take: 200, include: { campaign: { select: { name: true } } } }),
     db.campaign.findMany({ where: { workspaceId: wsId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }),
     db.trackedLink.findMany({ where: { workspaceId: wsId }, select: { id: true, label: true }, orderBy: { createdAt: "desc" } }),
     db.platformPost.aggregate({ where: { workspaceId: wsId, publishedAt: { gte: since } }, _sum: { reach: true } }),
-    db.platformPost.count({ where: { workspaceId: wsId, publishedAt: { gte: since }, source: "demo" } }),
     db.linkClick.count({ where: { occurredAt: { gte: since }, trackedLink: { workspaceId: wsId } } }),
     db.lead.findMany({ where: { workspaceId: wsId, createdAt: { gte: since } }, select: { status: true, valueAmount: true, campaignId: true } }),
     db.linkClick.groupBy({ by: ["trackedLinkId"], where: { occurredAt: { gte: since }, trackedLink: { workspaceId: wsId } }, _count: { _all: true } }),
@@ -98,8 +96,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const revenue = won.reduce((s, l) => s + (l.valueAmount ?? 0), 0);
 
   // rateOf names the previous step, so each conversion line reads on its own ("8.5% of link clicks").
-  const steps: { label: string; value: number; hint: string; rateOf?: string; sub?: string; demo?: boolean }[] = [
-    { label: "Reach", value: reach, hint: "Accounts reached by posts (platform-reported)", demo: demoPosts > 0 },
+  const steps: { label: string; value: number; hint: string; rateOf?: string; sub?: string }[] = [
+    { label: "Reach", value: reach, hint: "Accounts reached by posts (platform-reported)" },
     { label: "Link clicks", value: clicks, hint: "Clicks on your tracked short links", rateOf: "of reach" },
     { label: "Leads", value: leadCount, hint: "Leads recorded in this period", rateOf: "of link clicks" },
     { label: "Qualified", value: qualified, hint: "Leads marked Qualified or Won", rateOf: "of leads" },
@@ -162,12 +160,6 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                         —
                       </p>
                     )
-                  )}
-                  {/* Reach has no conversion line, so the demo label sits right under the number it qualifies. */}
-                  {s.demo && (
-                    <div className="mt-1.5">
-                      <DemoBadge />
-                    </div>
                   )}
                 </li>
               );

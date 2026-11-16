@@ -1,6 +1,6 @@
 /**
- * Sample report data for a fictional business ("Crumb & Co. Bakery"). Shared by the /demo page and
- * the landing page preview so they always agree. Everything here is illustrative, not customer data.
+ * Sample report data for a fictional business ("Crumb & Co. Bakery"), shared by the landing page's
+ * report preview and analytics showcase so they always agree. Everything here is illustrative, not customer data.
  */
 export const components = [
   { name: "Profile completeness", score: 70, weight: 15, note: "Bio states the offer; no booking link in bio." },

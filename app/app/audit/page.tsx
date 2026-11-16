@@ -10,7 +10,7 @@ import { PageHeader, EmptyState, Progress } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { ConfidenceBadge, DemoNotice, EffortBadge, PriorityBadge, PlatformIcon } from "@/components/domain";
+import { ConfidenceBadge, EffortBadge, PriorityBadge, PlatformIcon } from "@/components/domain";
 import { UpgradeCard } from "@/components/upgrade-card";
 import { ParamSelect } from "@/components/param-select";
 import { RunAuditButton } from "./run-button";
@@ -73,7 +73,6 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     return (
       <>
         {header}
-        {account.isDemo && <DemoNotice />}
         {aiCard}
         <Card>
           <EmptyState
@@ -97,7 +96,6 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   return (
     <>
       {header}
-      {latest.source === "demo" && <DemoNotice>This audit was generated from a demo account's sample data.</DemoNotice>}
       {aiCard}
 
       {/* Score and opportunities first: the page answers "what should I do?" before the methodology. */}

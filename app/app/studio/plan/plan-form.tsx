@@ -127,7 +127,6 @@ export function PlanForm({
                       <span className="block truncate font-medium text-fg">{a.name}</span>
                       <span className="block text-xs text-muted">
                         {getPlatform(a.platform).name} · {FORMAT_LABELS[planFormat(a.platform, format === "auto" ? "" : format)]}
-                        {a.isDemo ? " · demo" : ""}
                       </span>
                     </span>
                   </label>

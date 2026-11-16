@@ -6,7 +6,6 @@ import {
   claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS, releaseJobs, releaseStrandedJobs, retryDelayMs, startJob,
 } from "@/lib/jobs/queue";
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
-import { generateDemoData } from "@/lib/demo";
 import { notify } from "@/lib/activity";
 import { getPlatform } from "@/lib/platforms";
 import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/tokens";
@@ -292,10 +291,7 @@ async function onPublishFailure(job: Job, message: string, retryAt: Date | null)
 async function handleSync(socialAccountId: string): Promise<string> {
   const account = await db.socialAccount.findUnique({ where: { id: socialAccountId } });
   if (!account) return "skipped: account removed";
-  if (account.isDemo) {
-    await generateDemoData(account.id);
-    return "demo data refreshed";
-  }
+  if (account.isDemo) return "skipped: demo account";
   if (account.connectionStatus !== "connected") return `skipped: ${account.connectionStatus}`;
   let token: string;
   try {

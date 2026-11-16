@@ -14,7 +14,6 @@ export const MARKETING_NAV = [
   { href: "/features", label: "Features" },
   { href: "/use-cases", label: "Use cases" },
   { href: "/pricing", label: "Pricing" },
-  { href: "/demo", label: "Sample report" },
   { href: "/faq", label: "FAQ" },
 ];
 

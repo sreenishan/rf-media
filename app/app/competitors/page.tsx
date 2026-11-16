@@ -11,7 +11,7 @@ import { PageHeader, EmptyState, Notice, Table, Td, Th } from "@/components/ui/m
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { DemoBadge, PlatformIcon } from "@/components/domain";
+import { PlatformIcon } from "@/components/domain";
 import { UpgradeCard } from "@/components/upgrade-card";
 import type { Observation } from "./actions";
 import { AddCompetitor, CompetitorActions } from "./client";
@@ -39,8 +39,7 @@ export default async function CompetitorsPage() {
     .slice(0, 6);
 
   // Display values shared by the table (xl) and the stacked list (below xl).
-  const ownDemo = ownPosts.some((p) => p.socialAccount.isDemo);
-  const ownSource = ownDemo ? "Demo data" : "Platform data";
+  const ownSource = "Platform data";
   const ownFormats = [...new Set(ownPosts.map((p) => FORMAT_LABELS[p.format as Format] ?? p.format))].join(", ") || "—";
   const ownThemes = pillars.map((p) => p.name).join(", ") || "—";
   const limit = ent.plan.limits.competitors;
@@ -121,7 +120,7 @@ export default async function CompetitorsPage() {
                 <tbody>
                   <tr className="bg-primary-soft/40">
                     <Td>
-                      <p className="flex flex-wrap items-center gap-2 font-medium text-fg">You {ownDemo && <DemoBadge />}</p>
+                      <p className="flex flex-wrap items-center gap-2 font-medium text-fg">You</p>
                       <p className="text-xs text-muted">Connected accounts</p>
                     </Td>
                     <Td className="text-right tabular">{ownPosts.length}</Td>
@@ -174,7 +173,7 @@ export default async function CompetitorsPage() {
             {/* Narrower screens: the same rows stacked, so Log and every column stay reachable without sideways scrolling. */}
             <ul className="divide-y divide-border border-t border-border xl:hidden">
               <li className="bg-primary-soft/40 px-5 py-4">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">You {ownDemo && <DemoBadge />}</p>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">You</p>
                 <p className="text-xs text-muted">Connected accounts · {ownSource}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                   <div>

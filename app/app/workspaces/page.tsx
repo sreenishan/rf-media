@@ -9,7 +9,6 @@ import { PageHeader, Stat } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { DemoBadge } from "@/components/domain";
 import { OpenInWorkspace } from "./client";
 
 export const metadata = { title: "All workspaces" };
@@ -108,7 +107,7 @@ export default async function WorkspacesPage() {
                 <tr key={s.id} className={cn("align-top", s.id === activeId && "bg-primary-soft/30")}>
                   <td className="px-5 py-3">
                     <p className="flex flex-wrap items-center gap-1.5 font-medium text-fg">
-                      {s.name} {s.id === activeId && <Badge tone="primary">Current</Badge>} {s.isDemo && <DemoBadge />}
+                      {s.name} {s.id === activeId && <Badge tone="primary">Current</Badge>}
                     </p>
                     <p className="mt-0.5 text-xs text-muted">
                       {ROLE_LABELS[s.role as Role]?.label ?? s.role} · {planLabel(s)} · {formatNumber(s.accounts)} account{s.accounts === 1 ? "" : "s"}
@@ -157,7 +156,7 @@ export default async function WorkspacesPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-1.5 font-medium text-fg">
-                    {s.name} {s.id === activeId && <Badge tone="primary">Current</Badge>} {s.isDemo && <DemoBadge />}
+                    {s.name} {s.id === activeId && <Badge tone="primary">Current</Badge>}
                   </p>
                   <p className="mt-0.5 text-xs text-muted">
                     {ROLE_LABELS[s.role as Role]?.label ?? s.role} · {planLabel(s)}

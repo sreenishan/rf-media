@@ -5,7 +5,6 @@ import { formatDateTime } from "@/lib/utils";
 import { AREA_LABELS, type AccountReportData, type ReportPoint } from "@/lib/account-report";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { DemoNotice } from "@/components/domain";
 import { AccountReportButton } from "./run-button";
 
 type Saved = { reportJson: string; generatedAt: Date; method: string; isDemo: boolean };
@@ -26,7 +25,6 @@ export function AiReportCard({ accountId, accountName, latest, timeZone, canRun 
       />
       {r && latest ? (
         <CardBody className="space-y-6">
-          {latest.isDemo && <DemoNotice className="mb-0">This report was written from a demo account's sample data.</DemoNotice>}
           {r.method === "template" && (
             <p className="flex items-start gap-2 text-[13px] text-fg-2">
               <Info className="mt-0.5 size-4 shrink-0 text-info" /> AI isn't set up in this environment, so this lists your measured data and audit findings without AI analysis.

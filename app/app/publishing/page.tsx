@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CheckCircle2, Clock, Send, XCircle, BellRing, FlaskConical, WandSparkles, CalendarDays } from "lucide-react";
+import { CheckCircle2, Clock, Send, XCircle, BellRing, WandSparkles, CalendarDays } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { formatInZone, timeZoneLabel } from "@/lib/time";
@@ -10,7 +10,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/tooltip";
-import { PlatformIcon, StatusBadge, DemoNotice } from "@/components/domain";
+import { PlatformIcon, StatusBadge} from "@/components/domain";
 import { RetryButton } from "./retry";
 import { PublishingLog } from "./log";
 import { parseLogFilter } from "@/lib/publish-log";
@@ -48,21 +48,15 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   const successRate = attempts ? Math.round((count("succeeded") / attempts) * 100) : null;
   const canPublish = ctx.can("content.publish");
   const canCreate = ctx.can("content.create");
-  // Simulated publishes are stored as succeeded attempts, so flag them when they feed the numbers below.
-  const hasDemo = queue.some((q) => q.socialAccount?.isDemo) || history.some((h) => h.platformPostId?.startsWith("demo_") && h.publishedAt && h.publishedAt >= since);
 
   const methodBadge = (q: (typeof queue)[number]) =>
-    q.socialAccount?.isDemo ? (
-      <Badge tone="warning"><FlaskConical className="size-3" /> Simulated</Badge>
-    ) : q.publishMode === "reminder" ? (
+    q.publishMode === "reminder" ? (
       <Badge tone="info"><BellRing className="size-3" /> Reminder</Badge>
     ) : (
       <Badge tone="primary">Direct</Badge>
     );
   const confirmation = (h: (typeof history)[number]) =>
-    h.platformPostId?.startsWith("demo_") ? (
-      <Badge tone="warning">Simulated (demo)</Badge>
-    ) : h.publishMode === "reminder" ? (
+    h.publishMode === "reminder" ? (
       <span className="text-muted">Marked manually{h.publishedUrl && <> · <a href={h.publishedUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">View</a></>}</span>
     ) : (
       <span className="text-muted">
@@ -78,9 +72,6 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
         description={`Your queue and publishing history. Posts are only marked published when the platform confirms it. Times in ${timeZoneLabel(tz)}.`}
       />
 
-      {hasDemo && (
-        <DemoNotice>Some posts here use demo accounts. Publishing to them is simulated, so nothing is sent to a platform, and they&apos;re included in the counts below.</DemoNotice>
-      )}
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="In queue" value={queue.length} icon={Clock} />

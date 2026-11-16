@@ -49,7 +49,6 @@ const AUDIT_LABELS: Record<string, string> = {
   "content.approved": "Approved a post",
   "content.deleted": "Deleted a post",
   "social_account.connected": "Connected an account",
-  "social_account.demo_connected": "Connected a demo account",
   "social_account.disconnected": "Disconnected an account",
   "member.invited": "Invited a teammate",
   "member.invite_revoked": "Revoked an invitation",

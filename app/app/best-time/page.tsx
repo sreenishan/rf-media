@@ -9,7 +9,7 @@ import { timeZoneLabel } from "@/lib/time";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { ConfidenceBadge, DataSource, DemoNotice } from "@/components/domain";
+import { ConfidenceBadge, DataSource} from "@/components/domain";
 import { Heatmap, CompareBars } from "@/components/charts";
 import { UpgradeCard } from "@/components/upgrade-card";
 import { ParamSelect } from "@/components/param-select";
@@ -83,7 +83,6 @@ export default async function BestTimePage({ searchParams }: { searchParams: Pro
           </>
         }
       />
-      {accounts.some((a) => a.isDemo) && <DemoNotice />}
 
       {!result ? (
         <Card>
@@ -151,7 +150,7 @@ export default async function BestTimePage({ searchParams }: { searchParams: Pro
                 highlight={result.recommendations.map((r) => ({ day: r.day, window: r.window }))}
                 metricLabel={metricLabel}
               />
-              <DataSource className="mt-4" source={accounts.some((a) => a.isDemo) ? "Demo data" : "Platform-reported post metrics"} syncedAt={lastSync} sample={`${result.totalPosts} posts, last 180 days`} />
+              <DataSource className="mt-4" source="Platform-reported post metrics" syncedAt={lastSync} sample={`${result.totalPosts} posts, last 180 days`} />
             </CardBody>
           </Card>
 

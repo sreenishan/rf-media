@@ -16,7 +16,7 @@ import { formatNumber, formatPercent } from "@/lib/utils";
 import { PageHeader, Stat, EmptyState, Progress, Notice } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { DataSource, DemoNotice, PlatformIcon, PriorityBadge, StatusBadge, ConfidenceBadge, EffortBadge } from "@/components/domain";
+import { DataSource, PlatformIcon, PriorityBadge, StatusBadge, ConfidenceBadge, EffortBadge } from "@/components/domain";
 import { TrendChart } from "@/components/charts";
 import { RangeLinks } from "@/components/range-links";
 import { CreateShortcuts } from "@/components/create-options";
@@ -71,7 +71,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     { done: contentCount > 0, label: "Create your first post", href: "/app/create" },
   ];
   const setupDone = setup.filter((s) => s.done).length;
-  const sourceLabel = ov.accounts.every((a) => a.isDemo) ? "Demo data (sample accounts)" : ov.hasDemo ? "Demo data + connected platforms" : "Connected platforms (platform-reported)";
+  const sourceLabel = "Connected platforms (platform-reported)";
 
   return (
     <>
@@ -93,7 +93,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           Ask a workspace admin if you need it.
         </Notice>
       )}
-      {ov.hasDemo && <DemoNotice />}
 
       {warnings.length > 0 && (
         // Flex gap rather than space-y, so each notice's mb-0 isn't fighting the stack's margins.
