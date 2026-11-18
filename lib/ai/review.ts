@@ -41,6 +41,25 @@ export function reviewContent(input: ReviewInput, brand: { avoidTerms: string[];
   return flags;
 }
 
+/**
+ * AI review flags that still apply to the post's current text. A flag about a [placeholder] or a
+ * quoted phrase (“limited time”) is dropped once that text is gone, and a general note about
+ * placeholders is dropped once no [placeholder] is left. Other flags are kept for a person to judge.
+ */
+export function currentFlags(flags: string[], text: string): string[] {
+  const lower = text.toLowerCase();
+  const hasPlaceholder = /\[[^\]\n]{2,80}\]/.test(text);
+  return flags.filter((flag) => {
+    // "[bracketed placeholders]" in a note is a description, not a placeholder from the post.
+    const brackets = flag.match(/\[[^\]\n]{2,80}\]/g)?.filter((b) => !/placeholder/i.test(b));
+    if (brackets?.length) return brackets.some((b) => lower.includes(b.toLowerCase()));
+    const quoted = flag.match(/“([^”]{1,80})”/);
+    if (quoted) return lower.includes(quoted[1]!.toLowerCase());
+    if (/placeholder/i.test(flag)) return hasPlaceholder;
+    return true;
+  });
+}
+
 export type Validation = { level: "error" | "warning"; message: string };
 
 /** The first unfilled AI [placeholder] in the text that would be posted, if any. */

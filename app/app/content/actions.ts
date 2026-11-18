@@ -9,7 +9,7 @@ import type { WorkspaceContext } from "@/lib/workspace";
 import { contentSchema, generateSchema, scheduleSchema } from "@/lib/validation";
 import { parseJson, toJson } from "@/lib/json";
 import { generateContent } from "@/lib/ai/generate";
-import { reviewContent } from "@/lib/ai/review";
+import { currentFlags, reviewContent } from "@/lib/ai/review";
 import { assertCan, recordUsage, usageThisMonth, aiLimit } from "@/lib/billing/entitlements";
 import { runDueJobs } from "@/lib/jobs/runner";
 import { logAudit, notify } from "@/lib/activity";
@@ -108,7 +108,10 @@ export const saveContent = workspaceAction("content.create", contentSchema, asyn
   const account = input.socialAccountId ? await db.socialAccount.findUnique({ where: { id: input.socialAccountId } }) : null;
   const brand = await brandContext(ctx.workspace.id);
   const autoFlags = reviewContent({ platform: account?.platform ?? "instagram", ...input }, brand);
-  const reviewFlags = [...new Set([...input.reviewFlags.filter((f) => !f.startsWith("Uses “")), ...autoFlags])];
+  // AI flags about text that has since been edited away no longer apply.
+  const postText = [input.title, input.hook, input.caption, input.script, input.cta, input.altText, input.hashtags.join(" ")].join("\n");
+  const kept = currentFlags(input.reviewFlags.filter((f) => !f.startsWith("Uses “")), postText);
+  const reviewFlags = [...new Set([...kept, ...autoFlags])];
 
   const fields = {
     socialAccountId: input.socialAccountId ?? null,
