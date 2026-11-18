@@ -180,7 +180,7 @@ export function DashboardShowcase() {
                           <p className="text-[12.5px] font-semibold text-fg">Reach</p>
                           <div className="flex items-center gap-3 text-[11px] text-muted">
                             <span className="flex items-center gap-1.5">
-                              <span className="h-0.5 w-3 rounded-full bg-[linear-gradient(90deg,#8b5cf6,#3b82f6)]" /> This period
+                              <span className="h-0.5 w-3 rounded-full bg-[linear-gradient(90deg,#8b5cf6,#ec4899)]" /> This period
                             </span>
                             <span className="flex items-center gap-1.5">
                               <span className="h-0 w-3 border-t border-dashed border-faint" /> Previous
@@ -191,8 +191,8 @@ export function DashboardShowcase() {
                           <defs>
                             <linearGradient id="mk-dash-line" x1="0" x2="1" y1="0" y2="0">
                               <stop offset="0%" stopColor="#8b5cf6" />
-                              <stop offset="55%" stopColor="#6366f1" />
-                              <stop offset="100%" stopColor="#3b82f6" />
+                              <stop offset="55%" stopColor="#c026d3" />
+                              <stop offset="100%" stopColor="#ec4899" />
                             </linearGradient>
                             <linearGradient id="mk-dash-area" x1="0" x2="0" y1="0" y2="1">
                               <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.28" />
@@ -206,8 +206,8 @@ export function DashboardShowcase() {
                           <path d={smoothPath(prev)} fill="none" stroke="var(--color-faint)" strokeWidth="1.5" strokeDasharray="4 5" className="mk-fade-in" style={d(500)} />
                           <path d={smoothPath(main)} pathLength={1} fill="none" stroke="url(#mk-dash-line)" strokeWidth="2.75" strokeLinecap="round" className="mk-draw" style={d(600)} />
                           <g className="mk-fade-in" style={d(2400)}>
-                            <circle cx={last[0]} cy={last[1]} r="10" fill="#6366f1" opacity="0.25" className="mk-pulse" />
-                            <circle cx={last[0]} cy={last[1]} r="4.5" fill="#fff" stroke="#6366f1" strokeWidth="2.5" />
+                            <circle cx={last[0]} cy={last[1]} r="10" fill="#c026d3" opacity="0.25" className="mk-pulse" />
+                            <circle cx={last[0]} cy={last[1]} r="4.5" fill="#fff" stroke="#c026d3" strokeWidth="2.5" />
                           </g>
                         </svg>
                         <div className="mt-2 flex justify-between text-[10.5px] text-muted">
@@ -261,7 +261,7 @@ export function DashboardShowcase() {
                                 <span
                                   key={`${r}-${c}`}
                                   className={cn("mk-stagger h-4 rounded-[4px]", best && "ring-2 ring-[var(--mk-accent)] ring-offset-1 ring-offset-surface")}
-                                  style={{ ...d(900 + (r * 7 + c) * 28), background: `color-mix(in srgb, #6366f1 ${Math.round(v * 85)}%, transparent)` }}
+                                  style={{ ...d(900 + (r * 7 + c) * 28), background: `color-mix(in srgb, #c026d3 ${Math.round(v * 85)}%, transparent)` }}
                                 />
                               );
                             }),

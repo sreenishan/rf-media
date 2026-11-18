@@ -62,7 +62,7 @@ export function ReportPreview() {
                       <defs>
                         <linearGradient id="mk-report-ring" x1="0" x2="1">
                           <stop offset="0%" stopColor="#8b5cf6" />
-                          <stop offset="100%" stopColor="#3b82f6" />
+                          <stop offset="100%" stopColor="#ec4899" />
                         </linearGradient>
                       </defs>
                       <circle cx="60" cy="60" r="52" fill="none" stroke="var(--mk-line)" strokeWidth="10" />

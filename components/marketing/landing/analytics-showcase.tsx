@@ -9,7 +9,7 @@ const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 function heatStyle(v: number | null): React.CSSProperties {
   if (v === null) return { background: "var(--mk-line)" };
   const strength = Math.max(0.12, Math.min(1, (v - 0.6) / 0.9));
-  return { background: `color-mix(in srgb, #6366f1 ${Math.round(strength * 100)}%, transparent)` };
+  return { background: `color-mix(in srgb, #c026d3 ${Math.round(strength * 100)}%, transparent)` };
 }
 
 export function AnalyticsShowcase() {
@@ -80,7 +80,7 @@ export function AnalyticsShowcase() {
                   </div>
                   <div className="mt-2.5 flex h-8 items-end gap-0.5">
                     {[40, 65, 50, 80, 70, 95].map((h, i) => (
-                      <span key={i} className="mk-grow-y flex-1 rounded-t-[2px] bg-[#6366f1]/70" style={{ ...d(450 + i * 60), height: `${h}%` }} />
+                      <span key={i} className="mk-grow-y flex-1 rounded-t-[2px] bg-[#c026d3]/70" style={{ ...d(450 + i * 60), height: `${h}%` }} />
                     ))}
                   </div>
                 </div>

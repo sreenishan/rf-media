@@ -17,6 +17,9 @@ import { SectionHeading, WIDE } from "@/components/marketing/section";
 import { cn } from "@/lib/utils";
 import { points, smoothPath } from "./chart";
 
+/** Pastel clay tint per feature card, in order (like the app's stat tiles). */
+const CLAY_TINTS = ["lavender", "pink", "sky", "mint", "peach", "lemon"];
+
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 const frame = "mt-6 rounded-2xl border border-[var(--mk-line)] bg-bg/60 p-4";
 
@@ -44,7 +47,7 @@ function AuditVisual() {
           <defs>
             <linearGradient id="mk-audit-ring" x1="0" x2="1">
               <stop offset="0%" stopColor="#8b5cf6" />
-              <stop offset="100%" stopColor="#3b82f6" />
+              <stop offset="100%" stopColor="#ec4899" />
             </linearGradient>
           </defs>
         </svg>
@@ -132,14 +135,14 @@ function AnalyticsVisual() {
         <defs>
           <linearGradient id="mk-feat-line" x1="0" x2="1">
             <stop offset="0%" stopColor="#8b5cf6" />
-            <stop offset="100%" stopColor="#3b82f6" />
+            <stop offset="100%" stopColor="#ec4899" />
           </linearGradient>
         </defs>
         <path d={smoothPath(pts)} pathLength={1} fill="none" stroke="url(#mk-feat-line)" strokeWidth="2.5" strokeLinecap="round" className="mk-draw" style={d(250)} />
       </svg>
       <div className="mt-3 flex h-10 items-end gap-1.5">
         {[40, 62, 48, 75, 58, 88, 70].map((h, i) => (
-          <div key={i} className="mk-grow-y flex-1 rounded-t-[3px] bg-[linear-gradient(180deg,#8b5cf6,#6366f1)] opacity-80" style={{ ...d(500 + i * 70), height: `${h}%` }} />
+          <div key={i} className="mk-grow-y flex-1 rounded-t-[3px] bg-[linear-gradient(180deg,#8b5cf6,#c026d3)] opacity-80" style={{ ...d(500 + i * 70), height: `${h}%` }} />
         ))}
       </div>
     </div>
@@ -178,7 +181,7 @@ function FunnelVisual() {
         <div key={label} className="flex items-center gap-3">
           <span className="w-16 shrink-0 text-[11px] font-medium text-muted">{label}</span>
           <div className="h-6 flex-1">
-            <div className="mk-grow-x flex h-full items-center rounded-md bg-[linear-gradient(90deg,#7c3aed,#4f46e5,#2563eb)] pl-2 text-[10px] font-semibold text-white/90" style={{ ...d(250 + i * 160), width: `${w}%` }} />
+            <div className="mk-grow-x flex h-full items-center rounded-md bg-[linear-gradient(90deg,#7c3aed,#a21caf,#db2777)] pl-2 text-[10px] font-semibold text-white/90" style={{ ...d(250 + i * 160), width: `${w}%` }} />
           </div>
         </div>
       ))}
@@ -279,11 +282,11 @@ export function Features() {
         <div className="mt-14 grid gap-4 md:grid-cols-2 lg:grid-cols-6">
           {FEATURES.map((f, i) => (
             <div key={f.title} data-reveal data-anim className={cn(f.span, i === 6 && "md:col-span-2 lg:col-span-2")} style={d((i % 3) * 90)}>
-              <article className="mk-card mk-spot mk-lift flex h-full flex-col rounded-3xl p-6 sm:p-7">
-                <div className="flex size-11 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgb(124_58_237/0.18),rgb(59_130_246/0.12))] text-[var(--mk-accent)] ring-1 ring-[var(--mk-line-strong)]">
+              <article className="mk-card mk-spot mk-lift flex h-full flex-col rounded-[28px] p-6 sm:p-7" style={{ backgroundColor: `var(--color-clay-${CLAY_TINTS[i % CLAY_TINTS.length]})` }}>
+                <div className="flex size-12 items-center justify-center rounded-2xl bg-surface text-[var(--mk-accent)] clay-sm">
                   <f.icon className="size-5" />
                 </div>
-                <h3 className="mt-5 text-[17px] font-semibold tracking-tight text-fg">{f.title}</h3>
+                <h3 className="mt-5 text-[18px] font-extrabold tracking-tight text-fg">{f.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{f.text}</p>
                 <div className="mt-auto">
                   <f.visual />

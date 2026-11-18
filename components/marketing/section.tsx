@@ -88,7 +88,7 @@ export function PageHero({ eyebrow, title, description, children }: { eyebrow?: 
 
 const CTA_SECONDARY = { href: "/features", label: "See all features" };
 
-/** Closing call to action. Always a deep night panel, in both themes, with slow moving light. */
+/** Closing call to action. Always a violet clay slab, in both themes, with slow moving light. */
 export function CtaBand({
   title = "See what's working on your accounts",
   description = "Start a 14-day trial. No card required. Connect an account, run an audit, and plan your first week of content.",
@@ -107,11 +107,11 @@ export function CtaBand({
       <div
         data-reveal="scale"
         data-live
-        className="relative isolate overflow-hidden rounded-[28px] border border-white/10 bg-[#09081a] px-6 py-16 text-center shadow-[0_50px_120px_-40px_rgb(76_29_149/0.7)] sm:px-12 sm:py-24"
+        className="relative isolate overflow-hidden rounded-[36px] bg-[linear-gradient(135deg,#6d28d9,#7e22ce_55%,#9d174d)] px-6 py-16 text-center shadow-[0_40px_90px_-30px_rgb(109_40_217/0.65),inset_0_3px_2px_rgb(255_255_255/0.28),inset_0_-10px_24px_rgb(40_10_90/0.45)] sm:px-12 sm:py-24"
       >
         <div aria-hidden className="mk-blob -top-40 -left-20 h-[26rem] w-[34rem]" style={{ "--c": "rgb(139 92 246 / 0.55)" } as React.CSSProperties} />
-        <div aria-hidden className="mk-blob -right-24 -bottom-48 h-[28rem] w-[36rem]" style={{ "--c": "rgb(59 130 246 / 0.4)", "--d": "-6s" } as React.CSSProperties} />
-        <div aria-hidden className="mk-blob top-1/3 left-1/2 h-[18rem] w-[26rem] -translate-x-1/2" style={{ "--c": "rgb(99 102 241 / 0.45)", "--d": "-12s" } as React.CSSProperties} />
+        <div aria-hidden className="mk-blob -right-24 -bottom-48 h-[28rem] w-[36rem]" style={{ "--c": "rgb(236 72 153 / 0.45)", "--d": "-6s" } as React.CSSProperties} />
+        <div aria-hidden className="mk-blob top-1/3 left-1/2 h-[18rem] w-[26rem] -translate-x-1/2" style={{ "--c": "rgb(192 38 211 / 0.4)", "--d": "-12s" } as React.CSSProperties} />
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_70%_70%_at_50%_50%,black,transparent)]"
@@ -125,7 +125,7 @@ export function CtaBand({
           </g>
           <g className="mk-spin" style={{ "--dur": "90s", transformOrigin: "300px 300px", animationDirection: "reverse" } as React.CSSProperties}>
             <circle cx="300" cy="300" r="290" fill="none" stroke="rgb(255 255 255/0.07)" />
-            <circle cx="300" cy="10" r="3" fill="#93c5fd" />
+            <circle cx="300" cy="10" r="3" fill="#f9a8d4" />
           </g>
         </svg>
         <div className="relative">

@@ -86,7 +86,7 @@ export function AiInsights() {
               </div>
               {/* Analysis progress */}
               <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[var(--mk-line)]">
-                <div className="mk-grow-x mk-shimmer h-full w-full rounded-full bg-[linear-gradient(90deg,#8b5cf6,#6366f1,#3b82f6)]" style={{ ...d(200), transitionDuration: "1.6s" }} />
+                <div className="mk-grow-x mk-shimmer h-full w-full rounded-full bg-[linear-gradient(90deg,#8b5cf6,#c026d3,#ec4899)]" style={{ ...d(200), transitionDuration: "1.6s" }} />
               </div>
               <div className="mt-2 flex justify-between text-[11px] text-muted">
                 <span className="mk-stagger" style={d(300)}>

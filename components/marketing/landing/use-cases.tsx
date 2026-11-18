@@ -24,7 +24,7 @@ function BusinessScene() {
             <span className="font-semibold text-fg tabular">{v}</span>
           </div>
           <div className="h-2.5 rounded-full bg-[var(--mk-line)]">
-            <div className={cn("h-full rounded-full bg-[linear-gradient(90deg,#7c3aed,#4f46e5,#2563eb)]", w)} />
+            <div className={cn("h-full rounded-full bg-[linear-gradient(90deg,#7c3aed,#a21caf,#db2777)]", w)} />
           </div>
         </div>
       ))}
@@ -69,7 +69,7 @@ function CreatorScene() {
         <div key={label} className="mk-panel-in flex items-center gap-3" style={{ animationDelay: `${120 + i * 120}ms` }}>
           <span className="w-24 shrink-0 text-[12px] text-fg-2">{label}</span>
           <div className="h-2.5 flex-1 rounded-full bg-[var(--mk-line)]">
-            <div className="h-full rounded-full bg-[linear-gradient(90deg,#7c3aed,#3b82f6)]" style={{ width: `${v}%` }} />
+            <div className="h-full rounded-full bg-[linear-gradient(90deg,#7c3aed,#ec4899)]" style={{ width: `${v}%` }} />
           </div>
         </div>
       ))}
@@ -145,7 +145,7 @@ export function UseCases() {
       <div role="tablist" aria-label="Who it's for" className="relative mx-auto grid max-w-md grid-cols-3 rounded-full border border-[var(--mk-line)] bg-[var(--mk-glass)] p-1 backdrop-blur" data-reveal>
         <span
           aria-hidden
-          className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-brand-gradient shadow-[0_8px_24px_-8px_rgb(99_102_241/0.7)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-brand-gradient shadow-[0_8px_24px_-8px_rgb(124_58_237/0.7)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
           style={{ transform: `translateX(${active * 100}%)` }}
         />
         {CASES.map((x, i) => (

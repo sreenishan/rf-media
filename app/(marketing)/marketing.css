@@ -10,89 +10,62 @@
 
 /* ------------------------------------------------------------------ palette */
 
+/* Claymorphism, like the app: pastel light, soft puffy surfaces, violet-to-pink accents. The app's
+   colour tokens (and their tested contrast) are used unchanged; these add the marketing extras. */
 .mk {
   --mk-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --mk-line: rgb(17 17 39 / 0.08);
-  --mk-line-strong: rgb(17 17 39 / 0.14);
-  --mk-grid: rgb(17 17 39 / 0.055);
-  --mk-glow-violet: rgb(124 58 237 / 0.16);
-  --mk-glow-indigo: rgb(79 70 229 / 0.13);
-  --mk-glow-blue: rgb(37 99 235 / 0.1);
-  --mk-text-grad: linear-gradient(90deg, #6d28d9, #4f46e5 33%, #2563eb 66%, #6d28d9);
-  --mk-accent: #6d28d9;
-  --mk-glass: rgb(255 255 255 / 0.72);
-  --mk-glass-border: rgb(17 17 39 / 0.08);
-  --mk-panel: rgb(255 255 255 / 0.86);
-  --mk-shadow-xl: 0 50px 120px -50px rgb(30 27 75 / 0.38), 0 18px 40px -24px rgb(30 27 75 / 0.22);
-  --mk-shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(17 17 39 / 0.04), 0 8px 24px -12px rgb(17 17 39 / 0.12);
-  --mk-particle: rgb(79 70 229 / 0.45);
+  --mk-line: rgb(110 72 190 / 0.1);
+  --mk-line-strong: rgb(110 72 190 / 0.18);
+  --mk-grid: rgb(110 72 190 / 0.06);
+  --mk-glow-violet: rgb(167 139 250 / 0.3);
+  --mk-glow-indigo: rgb(244 114 182 / 0.22);
+  --mk-glow-blue: rgb(125 211 252 / 0.24);
+  --mk-text-grad: linear-gradient(90deg, #7c3aed, #c026d3 33%, #db2777 66%, #7c3aed);
+  --mk-accent: #7c3aed;
+  --mk-glass: rgb(253 251 255 / 0.72);
+  --mk-glass-border: rgb(255 255 255 / 0.7);
+  --mk-panel: rgb(253 251 255 / 0.9);
+  --mk-shadow-xl: 0 40px 90px -40px rgb(110 72 190 / 0.45), 0 14px 30px -18px rgb(110 72 190 / 0.25), inset 0 2px 1px 0 rgb(255 255 255 / 0.9);
+  --mk-shadow-card: var(--shadow-card);
+  --mk-particle: rgb(167 139 250 / 0.55);
   /* Decorative layers (glows, a tilted product before it's revealed) must never widen the page.
      clip, unlike hidden, doesn't create a scroll container, so the sticky header still works. */
   overflow-x: clip;
 }
 
-/* Dark: deeper blacks than the app, with violet/indigo/blue light. Text tokens are unchanged, so the
-   app's tested contrast ratios still hold (they only improve on a darker background). */
+/* Dark: the app's deep plum clay, with brighter violet and pink light. */
 @media screen {
   :root[data-theme="dark"] .mk {
-    --color-bg: #07070a;
-    --color-surface: #0e0e13;
-    --color-subtle: #14141b;
-    --color-hover: #1b1b24;
-    --color-border: #22222c;
-    --color-border-strong: #32323e;
     --mk-line: rgb(255 255 255 / 0.07);
     --mk-line-strong: rgb(255 255 255 / 0.13);
     --mk-grid: rgb(255 255 255 / 0.045);
-    --mk-glow-violet: rgb(139 92 246 / 0.24);
-    --mk-glow-indigo: rgb(99 102 241 / 0.2);
-    --mk-glow-blue: rgb(59 130 246 / 0.16);
-    --mk-text-grad: linear-gradient(90deg, #c4b5fd, #a5b4fc 33%, #93c5fd 66%, #c4b5fd);
-    --mk-accent: #a78bfa;
-    --mk-glass: rgb(10 10 14 / 0.68);
+    --mk-glow-violet: rgb(139 92 246 / 0.26);
+    --mk-glow-indigo: rgb(236 72 153 / 0.18);
+    --mk-glow-blue: rgb(56 189 248 / 0.14);
+    --mk-text-grad: linear-gradient(90deg, #c4b5fd, #f0abfc 33%, #f9a8d4 66%, #c4b5fd);
+    --mk-accent: #c0a8ff;
+    --mk-glass: rgb(35 28 58 / 0.72);
     --mk-glass-border: rgb(255 255 255 / 0.08);
-    --mk-panel: rgb(14 14 19 / 0.82);
-    --mk-shadow-xl: 0 60px 140px -50px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(255 255 255 / 0.05);
-    --mk-shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px -16px rgb(0 0 0 / 0.7);
-    --mk-particle: rgb(167 139 250 / 0.55);
+    --mk-panel: rgb(35 28 58 / 0.88);
+    --mk-shadow-xl: 0 50px 110px -40px rgb(0 0 0 / 0.85), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08);
+    --mk-particle: rgb(192 168 255 / 0.55);
   }
 }
 @media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .mk {
-    --color-bg: #07070a;
-    --color-surface: #0e0e13;
-    --color-subtle: #14141b;
-    --color-hover: #1b1b24;
-    --color-border: #22222c;
-    --color-border-strong: #32323e;
     --mk-line: rgb(255 255 255 / 0.07);
     --mk-line-strong: rgb(255 255 255 / 0.13);
     --mk-grid: rgb(255 255 255 / 0.045);
-    --mk-glow-violet: rgb(139 92 246 / 0.24);
-    --mk-glow-indigo: rgb(99 102 241 / 0.2);
-    --mk-glow-blue: rgb(59 130 246 / 0.16);
-    --mk-text-grad: linear-gradient(90deg, #c4b5fd, #a5b4fc 33%, #93c5fd 66%, #c4b5fd);
-    --mk-accent: #a78bfa;
-    --mk-glass: rgb(10 10 14 / 0.68);
+    --mk-glow-violet: rgb(139 92 246 / 0.26);
+    --mk-glow-indigo: rgb(236 72 153 / 0.18);
+    --mk-glow-blue: rgb(56 189 248 / 0.14);
+    --mk-text-grad: linear-gradient(90deg, #c4b5fd, #f0abfc 33%, #f9a8d4 66%, #c4b5fd);
+    --mk-accent: #c0a8ff;
+    --mk-glass: rgb(35 28 58 / 0.72);
     --mk-glass-border: rgb(255 255 255 / 0.08);
-    --mk-panel: rgb(14 14 19 / 0.82);
-    --mk-shadow-xl: 0 60px 140px -50px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(255 255 255 / 0.05);
-    --mk-shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px -16px rgb(0 0 0 / 0.7);
-    --mk-particle: rgb(167 139 250 / 0.55);
-  }
-}
-/* Overscroll and the area behind the page match the marketing background. */
-:root:has(.mk) body {
-  background: #fbfbfa;
-}
-@media screen {
-  :root[data-theme="dark"]:has(.mk) body {
-    background: #07070a;
-  }
-}
-@media screen and (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):has(.mk) body {
-    background: #07070a;
+    --mk-panel: rgb(35 28 58 / 0.88);
+    --mk-shadow-xl: 0 50px 110px -40px rgb(0 0 0 / 0.85), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08);
+    --mk-particle: rgb(192 168 255 / 0.55);
   }
 }
 
@@ -113,12 +86,13 @@
 
 .mk-card {
   background: var(--color-surface);
-  border: 1px solid var(--mk-line);
-  box-shadow: var(--mk-shadow-card);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-card);
 }
 .mk-glass {
   background: var(--mk-glass);
   border: 1px solid var(--mk-glass-border);
+  box-shadow: var(--shadow-clay-sm);
   -webkit-backdrop-filter: saturate(160%) blur(16px);
   backdrop-filter: saturate(160%) blur(16px);
 }
@@ -139,11 +113,11 @@
   align-items: center;
   gap: 0.5rem;
   border-radius: 9999px;
-  border: 1px solid var(--mk-line-strong);
-  background: var(--mk-glass);
-  padding: 0.3rem 0.8rem;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-clay-sm);
+  padding: 0.35rem 0.9rem;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--mk-accent);
@@ -408,7 +382,7 @@ button:hover > .mk-arrow { transform: translateX(3px); }
 }
 .mk-lift:hover {
   transform: translate3d(0, -4px, 0);
-  border-color: var(--mk-line-strong);
+  box-shadow: var(--shadow-pop);
 }
 
 /* Featured card: a slowly rotating light along the border (transform only). */
@@ -423,7 +397,7 @@ button:hover > .mk-arrow { transform: translateX(3px); }
   position: absolute;
   inset: -60%;
   z-index: -1;
-  background: conic-gradient(from 0deg, transparent 0 25%, #8b5cf6 35%, #6366f1 42%, #3b82f6 50%, transparent 60% 100%);
+  background: conic-gradient(from 0deg, transparent 0 25%, #8b5cf6 35%, #c026d3 42%, #ec4899 50%, transparent 60% 100%);
   animation: mk-spin 7s linear infinite;
 }
 .mk-glow-border > * {
@@ -457,7 +431,7 @@ button:hover > .mk-arrow { transform: translateX(3px); }
   border-bottom-color: var(--mk-glass-border);
   -webkit-backdrop-filter: saturate(170%) blur(18px);
   backdrop-filter: saturate(170%) blur(18px);
-  box-shadow: 0 10px 30px -20px rgb(0 0 0 / 0.35);
+  box-shadow: 0 12px 30px -18px rgb(110 72 190 / 0.35);
 }
 .mk-nav-pill {
   transition: transform 0.35s var(--mk-ease), width 0.35s var(--mk-ease), opacity 0.25s ease;

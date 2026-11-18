@@ -20,7 +20,7 @@ export function PricingCards() {
         <div role="radiogroup" aria-label="Billing period" className="relative grid grid-cols-2 rounded-full border border-[var(--mk-line)] bg-[var(--mk-glass)] p-1 backdrop-blur">
           <span
             aria-hidden
-            className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-full bg-brand-gradient shadow-[0_8px_24px_-8px_rgb(99_102_241/0.7)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-full bg-brand-gradient shadow-[0_8px_24px_-8px_rgb(124_58_237/0.7)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
             style={{ transform: `translateX(${index * 100}%)` }}
           />
           {options.map((o) => (
@@ -70,7 +70,7 @@ export function PricingCards() {
               <ButtonLink
                 href="/sign-up"
                 variant={featured ? "primary" : "secondary"}
-                className={cn("mt-6 h-11 w-full rounded-full", featured && "mk-shine mk-shine-idle shadow-[0_12px_30px_-12px_rgb(99_102_241/0.8)]")}
+                className={cn("mt-6 h-11 w-full rounded-full", featured && "mk-shine mk-shine-idle shadow-[0_12px_30px_-12px_rgb(124_58_237/0.8)]")}
               >
                 Start free trial <ArrowRight className="mk-arrow" />
               </ButtonLink>
@@ -90,7 +90,7 @@ export function PricingCards() {
           return (
             <div key={plan.id} data-reveal style={{ "--d": `${i * 110}ms` } as React.CSSProperties} className={cn(featured && "md:-my-3")}>
               {featured ? (
-                <div className="mk-glow-border h-full rounded-3xl bg-[var(--mk-line-strong)] shadow-[0_30px_80px_-30px_rgb(99_102_241/0.6)]" style={{ "--r": "24px" } as React.CSSProperties}>
+                <div className="mk-glow-border h-full rounded-3xl bg-[var(--mk-line-strong)] shadow-[0_30px_80px_-30px_rgb(124_58_237/0.6)]" style={{ "--r": "24px" } as React.CSSProperties}>
                   {card}
                 </div>
               ) : (

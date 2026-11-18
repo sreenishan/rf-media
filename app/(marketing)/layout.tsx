@@ -36,7 +36,7 @@ const columns = [
 
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mk flex min-h-dvh flex-col bg-bg">
+    <div className="mk flex min-h-dvh flex-col">
       {/* Before anything paints: allow scroll-reveal styles (skipped for reduced motion). */}
       <script dangerouslySetInnerHTML={{ __html: MOTION_SCRIPT }} />
       <MotionScope />

@@ -126,12 +126,12 @@ export function HowItWorks() {
               {/* userSpaceOnUse: a horizontal line has a zero-height bounding box, which hides bounding-box gradients. */}
               <linearGradient id="mk-steps-line" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="1000" y2="4">
                 <stop offset="0%" stopColor="#8b5cf6" />
-                <stop offset="100%" stopColor="#3b82f6" />
+                <stop offset="100%" stopColor="#ec4899" />
               </linearGradient>
             </defs>
             <path d="M0,4 L1000,4" pathLength={1} stroke="url(#mk-steps-line)" strokeWidth="2" className="mk-draw" style={d(200)} />
           </svg>
-          <span aria-hidden className="mk-grow-y absolute top-6 bottom-6 left-[22px] w-px origin-top bg-[linear-gradient(180deg,#8b5cf6,#3b82f6)] lg:hidden" style={{ transformOrigin: "top" }} />
+          <span aria-hidden className="mk-grow-y absolute top-6 bottom-6 left-[22px] w-px origin-top bg-[linear-gradient(180deg,#8b5cf6,#ec4899)] lg:hidden" style={{ transformOrigin: "top" }} />
 
           <ol className="grid gap-10 lg:grid-cols-3 lg:gap-6">
             {STEPS.map((s, i) => (

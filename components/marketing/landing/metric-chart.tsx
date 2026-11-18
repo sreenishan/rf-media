@@ -92,11 +92,11 @@ export function MetricChart() {
             <defs>
               <linearGradient id={`mk-mc-line-${m.key}`} x1="0" x2="1">
                 <stop offset="0%" stopColor="#8b5cf6" />
-                <stop offset="100%" stopColor="#3b82f6" />
+                <stop offset="100%" stopColor="#ec4899" />
               </linearGradient>
               <linearGradient id={`mk-mc-area-${m.key}`} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor="#6366f1" stopOpacity="0.26" />
-                <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+                <stop offset="0%" stopColor="#c026d3" stopOpacity="0.26" />
+                <stop offset="100%" stopColor="#c026d3" stopOpacity="0" />
               </linearGradient>
             </defs>
             {[0.2, 0.45, 0.7, 0.95].map((y) => (
@@ -116,8 +116,8 @@ export function MetricChart() {
             {hp && (
               <g>
                 <line x1={hp[0]} x2={hp[0]} y1="0" y2={H} stroke="var(--mk-line-strong)" />
-                <circle cx={hp[0]} cy={hp[1]} r="11" fill="#6366f1" opacity="0.18" />
-                <circle cx={hp[0]} cy={hp[1]} r="5" fill="var(--color-surface)" stroke="#6366f1" strokeWidth="3" />
+                <circle cx={hp[0]} cy={hp[1]} r="11" fill="#c026d3" opacity="0.18" />
+                <circle cx={hp[0]} cy={hp[1]} r="5" fill="var(--color-surface)" stroke="#c026d3" strokeWidth="3" />
               </g>
             )}
           </svg>

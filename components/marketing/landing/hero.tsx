@@ -134,7 +134,7 @@ export function Hero() {
             <ButtonLink
               href="/sign-up"
               size="lg"
-              className="mk-shine mk-shine-idle h-12 rounded-full px-7 text-[15px] shadow-[0_14px_40px_-12px_rgb(99_102_241/0.75)] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[0_18px_50px_-12px_rgb(124_58_237/0.85)]"
+              className="mk-shine mk-shine-idle h-12 rounded-full px-7 text-[15px] shadow-[0_14px_40px_-12px_rgb(124_58_237/0.75)] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[0_18px_50px_-12px_rgb(124_58_237/0.85)]"
             >
               Start free trial <ArrowRight className="mk-arrow" />
             </ButtonLink>
