@@ -31,12 +31,14 @@ function draftInBackground() {
  * written in the background through the job queue (retried on failure, never published).
  */
 export const createContentPlan = workspaceAction("content.create", planSchema, async (input, ctx) => {
-  const { planId, posts } = await createPlanFromInput({ id: ctx.workspace.id, timezone: ctx.workspace.timezone }, ctx.user.id, input);
+  // Fully automatic mode: plans keep going on their own (the next period is planned before this one ends).
+  const automatic = ctx.workspace.automationMode === "automatic" && !ctx.workspace.requireApproval;
+  const { planId, posts } = await createPlanFromInput({ id: ctx.workspace.id, timezone: ctx.workspace.timezone }, ctx.user.id, input, { autoContinue: automatic });
   const ws = ctx.workspace.id;
   await logAudit(ws, ctx.user.id, "content_plan.created", "content_plan", planId, { posts, days: input.days });
   draftInBackground();
   revalidatePath("/app", "layout");
-  return { ok: true, message: `Plan created with ${posts} posts. Drafts are being written now.`, data: { id: planId } };
+  return { ok: true, message: automatic ? `Plan created with ${posts} posts. They're written, illustrated and scheduled automatically.` : `Plan created with ${posts} posts. Drafts are being written now.`, data: { id: planId } };
 });
 
 async function getPlan(ctx: { workspace: { id: string } }, id: string) {

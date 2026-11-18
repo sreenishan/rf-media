@@ -116,18 +116,16 @@ describe("drafts in auto-continued plans", () => {
     expect((await db.contentItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe("review");
   });
 
-  it("schedules clean drafts in fully automatic mode, and sends flagged ones for approval", async () => {
+  it("hands every plan post to the automatic finisher in fully automatic mode", async () => {
     await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "automatic" } });
-    const { next } = await plans();
-    const clean = await post("draft", later(), { contentPlanId: next.id });
-    const flagged = await post("draft", later(), { contentPlanId: next.id, reviewFlags: toJson(["Check this offer"]) });
-    const placeholder = await post("draft", later(), { contentPlanId: next.id, caption: "Our [add the flavour] cake is here." });
-    expect(await afterPlanDraft(clean.id)).toBe("scheduled");
-    expect(await afterPlanDraft(flagged.id)).toBe("review");
-    expect(await afterPlanDraft(placeholder.id)).toBe("review");
-    expect((await db.contentItem.findUniqueOrThrow({ where: { id: clean.id } })).status).toBe("scheduled");
-    const note = await db.contentActivity.findFirst({ where: { contentItemId: placeholder.id, action: "submitted" } });
-    expect(note?.note).toMatch(/placeholder/i);
+    const { first, next } = await plans();
+    const own = await post("draft", later(), { contentPlanId: first.id });
+    const continued = await post("draft", later(), { contentPlanId: next.id, reviewFlags: toJson(["Check this offer"]) });
+    expect(await afterPlanDraft(own.id)).toBe("automating");
+    expect(await afterPlanDraft(continued.id)).toBe("automating");
+    expect(await db.job.count({ where: { type: "automate_plan_post", idempotencyKey: { in: [`plan-auto:${own.id}:run`, `plan-auto:${continued.id}:run`] } } })).toBe(2);
+    // Nothing is scheduled yet: the job fixes, illustrates and schedules (tests/plan-automation.test.ts).
+    expect((await db.contentItem.findUniqueOrThrow({ where: { id: own.id } })).status).toBe("draft");
     await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "approval" } });
   });
 });

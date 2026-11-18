@@ -1,0 +1,208 @@
+import "server-only";
+import { z } from "zod/v4";
+import { db } from "@/lib/db";
+import { stringList, toJson } from "@/lib/json";
+import { UserError } from "@/lib/action";
+import { loadBrandContext } from "@/lib/brand-context";
+import { assertCan, recordUsage } from "@/lib/billing/entitlements";
+import { structuredCall } from "@/lib/ai/structured";
+import { AiBusyError, buildUserPrompt, flagUnsupportedClaims, type BrandContext, type Generated } from "@/lib/ai/generate";
+import { currentFlags, findPlaceholder, reviewContent } from "@/lib/ai/review";
+import { SLIDES_SYSTEM, buildSlidesPrompt, slidesSchema, toEditorSlides } from "@/lib/ai/slides";
+import { parsePlanSettings } from "@/lib/content-plan";
+import { scheduleAt } from "@/lib/content-schedule";
+import { enqueue, JobDeferred } from "@/lib/jobs/queue";
+import { isVideoFormat } from "@/lib/platforms";
+import { fallbackScenes, planVideoTopic } from "@/lib/plan-video";
+import { flaggedPhrases, removeUnsupported } from "@/lib/post-cleanup";
+import { saveDesignPhotos, workspaceBrandMark } from "@/lib/design-photo";
+import { designProblems } from "@/lib/design/slides";
+import type { Design, DesignMode, StyleId } from "@/lib/design/types";
+import type { GenerateInput } from "@/lib/validation";
+
+/**
+ * Fully automatic mode, for every content-plan post once its draft is written: fix what the AI flagged,
+ * give the post a branded photo when it has no media, and schedule it at its planned time. A post that
+ * still can't go out on its own goes to Approvals with the reason. Runs as the "automate_plan_post" job.
+ */
+
+/** Reel and video posts wait this long before their time for someone to make a video, then become photo posts. */
+export const VIDEO_WAIT_BEFORE_MS = 6 * 3600_000;
+/** The look of automatic photos: the same as the Neon Reels. */
+const AUTO_STYLE: StyleId = "neon";
+
+export const automationJobKey = (contentId: string, stage = "run") => `plan-auto:${contentId}:${stage}`;
+
+const fixSchema = z.object({ hook: z.string(), caption: z.string(), cta: z.string() });
+
+const FIX_SYSTEM = `You edit a small business's social media post so that everything in it is true and supported by the brand profile.
+- Remove or rewrite every statement listed under "Problems", and every [placeholder] in square brackets.
+- Never add facts: no prices, discounts, free offers, dates, deadlines, results, statistics, customer names, stories or quotes that aren't in the brand profile.
+- Keep the language, tone, emojis and roughly the same length. Keep everything that has no problem.
+- Return the full edited hook, caption and call to action.`;
+
+function brandLines(brand: BrandContext): string {
+  return [
+    `Business: ${brand.businessName || "(not set)"}${brand.category ? `, ${brand.category}` : ""}`,
+    brand.productsServices.length ? `Products/services: ${brand.productsServices.join("; ")}` : "",
+    brand.differentiators && `What makes it different: ${brand.differentiators}`,
+    brand.offers && `Current offers: ${brand.offers}`,
+    brand.ctaPreferences.length ? `Preferred calls to action: ${brand.ctaPreferences.join("; ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+type Post = { title: string; hook: string; caption: string; cta: string; script: string; altText: string; hashtags: string[]; format: string };
+
+/** May the workspace spend an AI generation now? Quota and billing problems mean "no", never an error. */
+async function aiAllowed(workspaceId: string): Promise<boolean> {
+  return assertCan(workspaceId, { meter: "ai_generation" }).then(
+    () => true,
+    (err) => {
+      if (err instanceof UserError) return false;
+      throw err;
+    },
+  );
+}
+
+/** The claim check's source text: the brand profile and the plan's own notes (as when the draft was written). */
+function claimSource(input: GenerateInput, brand: BrandContext, notes: string, cta: string) {
+  return [buildUserPrompt({ ...input, topic: "" }, brand, null, { forClaimCheck: true }), notes, cta].join("\n");
+}
+
+function recheck(post: Post, platform: string, brand: BrandContext, source: string): string[] {
+  const generated = { hook: post.hook, caption: post.caption, script: post.script, cta: post.cta, hashtags: post.hashtags, altText: post.altText, reviewFlags: [] } as unknown as Generated;
+  const claims = flagUnsupportedClaims(generated, source).reviewFlags;
+  const local = reviewContent({ platform, format: post.format, hook: post.hook, caption: post.caption, cta: post.cta, hashtags: post.hashtags }, brand);
+  return [...new Set([...claims, ...local])];
+}
+
+export async function automatePlanPost(contentId: string, now = new Date()): Promise<string> {
+  const item = await db.contentItem.findUnique({ where: { id: contentId }, include: { socialAccount: true } });
+  if (!item?.contentPlanId || !item.socialAccount) return "skipped: not a plan post";
+  if (item.status !== "draft") return `skipped: status ${item.status}`;
+  const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId } });
+  if (!plan) return "skipped: plan removed";
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { id: true, automationMode: true, requireApproval: true } });
+  if (ws.automationMode !== "automatic" || ws.requireApproval) return "skipped: not in fully automatic mode";
+  const settings = parsePlanSettings(plan.settings);
+  const platform = item.socialAccount.platform;
+  const brand = await loadBrandContext(item.workspaceId);
+  const input = {
+    platform, socialAccountId: item.socialAccount.id, format: item.format, goal: settings.goal, pillarId: item.contentPillarId, topic: "",
+    tone: settings.tone, language: settings.language, length: settings.length, cta: settings.cta, include: "", exclude: "",
+  } as GenerateInput;
+  const source = claimSource(input, brand, settings.notes, settings.cta);
+  const notes: string[] = [];
+
+  let post: Post = {
+    title: item.title, hook: item.hook, caption: item.caption, cta: item.cta, script: item.script, altText: item.altText,
+    hashtags: stringList(item.hashtags), format: item.format,
+  };
+  const text = (p: Post) => [p.title, p.hook, p.caption, p.cta, p.script, p.altText, p.hashtags.join(" ")].join("\n");
+  let flags = currentFlags(stringList(item.reviewFlags), text(post));
+
+  // 1. Fix what the AI flagged: an AI rewrite first, then remove any sentence still holding a problem.
+  if (flags.length || findPlaceholder(post)) {
+    if (await aiAllowed(item.workspaceId)) {
+      try {
+        const res = await structuredCall(
+          fixSchema,
+          FIX_SYSTEM,
+          [`<brand>`, brandLines(brand), `</brand>`, ``, `Problems:`, ...flags.map((f) => `- ${f}`), `- Any [placeholder] in square brackets`, ``, `Post:`, `Hook: ${post.hook}`, `Caption: ${post.caption}`, `Call to action: ${post.cta}`].join("\n"),
+          { maxTokens: 1500, timeoutMs: 40_000, label: "plan-fix" },
+        );
+        if (res && res.data.caption.trim()) {
+          post = { ...post, hook: res.data.hook.trim(), caption: res.data.caption.trim(), cta: res.data.cta.trim() };
+          await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: res.provider, model: res.model, kind: "plan_fix", contentPlanId: plan.id });
+        }
+      } catch (err) {
+        if (err instanceof AiBusyError) throw new JobDeferred("The AI service is busy, so this post's automatic fix is waiting its turn.", 60_000);
+        throw err;
+      }
+    }
+    const phrases = flaggedPhrases([...flags, ...recheck(post, platform, brand, source)]);
+    post = { ...post, hook: removeUnsupported(post.hook, phrases), caption: removeUnsupported(post.caption, phrases), cta: removeUnsupported(post.cta, phrases), script: removeUnsupported(post.script, phrases) };
+    flags = recheck(post, platform, brand, source);
+    notes.push("Removed claims the AI couldn't confirm.");
+  }
+
+  // 2. Media: a branded photo for posts without one. Reels and videos wait for someone to make a video first.
+  let mediaIds = stringList(item.mediaAssetIds);
+  let altText = post.altText;
+  if (!mediaIds.length && post.caption.trim()) {
+    const due = item.scheduledAt?.getTime() ?? now.getTime();
+    if (isVideoFormat(post.format) && due - now.getTime() > VIDEO_WAIT_BEFORE_MS) {
+      // Saved fixes stay; the job runs again shortly before the post's time.
+      await saveFields(item.id, post, flags, mediaIds, altText);
+      await enqueue("automate_plan_post", automationJobKey(item.id, "after-video-wait"), { contentId: item.id }, { workspaceId: item.workspaceId, runAt: new Date(due - VIDEO_WAIT_BEFORE_MS), maxAttempts: 3 });
+      return "waiting for a video";
+    }
+    if (isVideoFormat(post.format)) {
+      post = { ...post, format: "post", script: "" };
+      notes.push("Nobody made a video in time, so it's posted as a photo.");
+    }
+    const mode: DesignMode = post.format === "carousel" ? "carousel" : "single";
+    const count = mode === "carousel" ? 5 : 1;
+    const slides = await designWords(item.workspaceId, plan.createdById, plan.id, post, brand, settings.language, mode, count, source);
+    const design: Design = { style: AUTO_STYLE, mode, size: post.format === "story" ? "story" : "portrait", slides, brand: await workspaceBrandMark(item.workspaceId) };
+    if (designProblems(design).length) return held(item.id, "The photo for this post couldn't be made from its text.");
+    const saved = await saveDesignPhotos(item.workspaceId, plan.createdById, design);
+    mediaIds = saved.ids;
+    altText = altText || saved.altText;
+    notes.push(mode === "carousel" ? "Made a carousel for it." : "Made a photo for it.");
+  }
+  const changed = await saveFields(item.id, post, flags, mediaIds, altText);
+  if (!changed) return "skipped: changed while automating";
+  if (notes.length) await db.contentActivity.create({ data: { contentItemId: item.id, action: "edited", note: `Automatic mode: ${notes.join(" ")}`.slice(0, 1000) } });
+
+  // 3. Schedule it at its planned time, with the same checks as scheduling by hand.
+  if (flags.length) return held(item.id, `It still has ${flags.length} item${flags.length === 1 ? "" : "s"} to check after the automatic fix.`);
+  if (!item.scheduledAt || item.scheduledAt.getTime() < now.getTime() + 5 * 60_000) return held(item.id, "Its planned time has passed.");
+  const member = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: plan.createdById, status: "active" }, include: { user: { select: { id: true, emailVerifiedAt: true } } } });
+  if (!member) return held(item.id, "The person who set up this plan is no longer in the workspace.");
+  try {
+    await scheduleAt({ user: member.user, workspace: ws }, item.id, item.scheduledAt, { note: "Scheduled automatically (fully automatic mode)" });
+    return "scheduled";
+  } catch (err) {
+    if (!(err instanceof UserError)) throw err;
+    return held(item.id, err.message);
+  }
+}
+
+/** The words for an automatic photo: AI slides from the post, or the post's own sentences when they'd add a claim. */
+async function designWords(workspaceId: string, userId: string, planId: string, post: Post, brand: BrandContext, language: string, mode: DesignMode, count: number, source: string) {
+  const own = { title: post.title, hook: post.hook, caption: post.caption, cta: post.cta };
+  const fallback = () => {
+    const scenes = fallbackScenes(own);
+    return mode === "single" ? [{ ...scenes[0]!, kind: "cover" as const }] : scenes.slice(0, count);
+  };
+  if (!(await aiAllowed(workspaceId))) return fallback();
+  const res = await structuredCall(slidesSchema, SLIDES_SYSTEM, buildSlidesPrompt(brand, { topic: planVideoTopic(own), mode, count, language }), { maxTokens: 2000, timeoutMs: 40_000, label: "plan-photo" }).catch((err) => {
+    if (err instanceof AiBusyError) throw new JobDeferred("The AI service is busy, so this post's photo is waiting its turn.", 60_000);
+    throw err;
+  });
+  if (!res) return fallback();
+  await recordUsage(workspaceId, userId, "ai_generation", { provider: res.provider, model: res.model, kind: "plan_photo", contentPlanId: planId });
+  const slides = toEditorSlides(res.data, mode, count);
+  // The photo may only say what the post says: a slide that adds an offer or result falls back to the post's words.
+  const words = slides.map((s) => [s.kicker, s.title, s.sub, ...s.items.map((i) => `${i.text} ${i.detail}`), ...s.tags].join(" ")).join("\n");
+  const added = flagUnsupportedClaims({ hook: "", caption: words, script: "", cta: "", hashtags: [], altText: "", reviewFlags: [] } as unknown as Generated, [source, own.hook, own.caption, own.cta].join("\n")).reviewFlags;
+  return slides.length && !added.length ? slides : fallback();
+}
+
+async function saveFields(id: string, post: Post, flags: string[], mediaIds: string[], altText: string) {
+  const res = await db.contentItem.updateMany({
+    where: { id, status: "draft" },
+    data: { hook: post.hook, caption: post.caption, cta: post.cta, script: post.script, format: post.format, reviewFlags: toJson(flags), mediaAssetIds: toJson(mediaIds), altText },
+  });
+  return res.count === 1;
+}
+
+/** Sends the post to Approvals with the reason, for a person to finish. */
+async function held(id: string, reason: string): Promise<string> {
+  const moved = await db.contentItem.updateMany({ where: { id, status: "draft" }, data: { status: "review" } });
+  if (moved.count) await db.contentActivity.create({ data: { contentItemId: id, action: "submitted", note: `Sent for approval: fully automatic mode couldn't finish it. ${reason}`.slice(0, 1000) } });
+  return "review";
+}

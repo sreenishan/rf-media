@@ -2,9 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/action";
 import { logAudit, notify } from "@/lib/activity";
-import { stringList } from "@/lib/json";
 import { enqueue } from "@/lib/jobs/queue";
-import { scheduleAt } from "@/lib/content-schedule";
 import { createPlanFromInput, planSchema } from "@/lib/content-plan-create";
 import { addDays, parsePlanSettings } from "@/lib/content-plan";
 import { dayKey, formatInZone } from "@/lib/time";
@@ -98,36 +96,24 @@ export async function setAutomationMode(workspaceId: string, user: { id: string;
 // ---------------------------------------------------------------- after a plan draft is written
 
 /**
- * Called when a content-plan draft has been written. Only plans that auto-continue created are
- * handled: in approval mode the draft goes for approval; in fully automatic mode it is scheduled at
- * its planned time if it passes every check and has nothing to review, otherwise it goes for approval.
+ * Called when a content-plan draft has been written. In fully automatic mode every plan post is handed
+ * to the "automate_plan_post" job (lib/plan-automation): it fixes flagged claims, makes a photo when the
+ * post has none, and schedules it. In approval mode, drafts of plans that auto-continue created go for
+ * approval; plans you made yourself stay as drafts.
  */
-export async function afterPlanDraft(contentId: string, now = new Date()): Promise<"manual" | "review" | "scheduled"> {
-  const item = await db.contentItem.findUnique({ where: { id: contentId }, select: { id: true, status: true, workspaceId: true, contentPlanId: true, reviewFlags: true, scheduledAt: true, createdById: true } });
+export async function afterPlanDraft(contentId: string): Promise<"manual" | "review" | "automating"> {
+  const item = await db.contentItem.findUnique({ where: { id: contentId }, select: { id: true, status: true, workspaceId: true, contentPlanId: true } });
   if (!item?.contentPlanId || item.status !== "draft") return "manual";
-  const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId }, select: { continuedFromId: true, createdById: true } });
-  if (!plan?.continuedFromId) return "manual";
-  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { id: true, automationMode: true, requireApproval: true } });
-
-  let reason = "Approval mode: automation never schedules posts on its own.";
+  const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId }, select: { continuedFromId: true } });
+  if (!plan) return "manual";
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { automationMode: true, requireApproval: true } });
   if (ws.automationMode === "automatic" && !ws.requireApproval) {
-    const flags = stringList(item.reviewFlags);
-    const member = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: plan.createdById, status: "active" }, include: { user: { select: { id: true, emailVerifiedAt: true } } } });
-    if (flags.length) reason = `It has ${flags.length} item${flags.length === 1 ? "" : "s"} to check before publishing.`;
-    else if (!item.scheduledAt || item.scheduledAt.getTime() < now.getTime() + 5 * 60_000) reason = "Its planned time has passed.";
-    else if (!member) reason = "The person who set up this plan is no longer in the workspace.";
-    else {
-      try {
-        await scheduleAt({ user: member.user, workspace: ws }, item.id, item.scheduledAt, { note: "Scheduled automatically (fully automatic mode)" });
-        return "scheduled";
-      } catch (err) {
-        if (!(err instanceof UserError)) throw err;
-        reason = err.message;
-      }
-    }
+    await enqueue("automate_plan_post", `plan-auto:${item.id}:run`, { contentId: item.id }, { workspaceId: item.workspaceId, maxAttempts: 3 });
+    return "automating";
   }
+  if (!plan.continuedFromId) return "manual";
   const moved = await db.contentItem.updateMany({ where: { id: item.id, status: "draft" }, data: { status: "review" } });
-  if (moved.count) await db.contentActivity.create({ data: { contentItemId: item.id, action: "submitted", note: `Sent for approval automatically. ${reason}`.slice(0, 1000) } });
+  if (moved.count) await db.contentActivity.create({ data: { contentItemId: item.id, action: "submitted", note: "Sent for approval automatically. Approval mode: automation never schedules posts on its own." } });
   return "review";
 }
 

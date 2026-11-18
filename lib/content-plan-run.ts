@@ -101,7 +101,7 @@ export async function draftPlanPost(contentId: string): Promise<string> {
   await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: gen.provider, model: gen.model, promptVersion: gen.promptVersion, contentPlanId: plan.id });
   // Plans created by auto-continue: send for approval, or schedule in fully automatic mode.
   const next = await afterPlanDraft(item.id);
-  return next === "manual" ? "drafted" : `drafted, ${next === "scheduled" ? "scheduled" : "sent for approval"}`;
+  return next === "manual" ? "drafted" : `drafted, ${next === "automating" ? "finishing automatically" : "sent for approval"}`;
 }
 
 /** Shows the reason on the placeholder; after the last attempt it stays an idea the team can retry. */

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 import {
   claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS, releaseJobs, releaseStrandedJobs, retryDelayMs, startJob,
+  type JobType,
 } from "@/lib/jobs/queue";
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
 import { notify } from "@/lib/activity";
@@ -13,6 +14,7 @@ import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin"
 import { InstagramError, syncInstagramAccount } from "@/lib/integrations/instagram";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
+import { automatePlanPost } from "@/lib/plan-automation";
 import { findPlaceholder } from "@/lib/ai/review";
 import { runMediaCleanup } from "@/lib/media-cleanup";
 import { withoutReminder } from "@/lib/content-schedule";
@@ -44,6 +46,9 @@ function withoutPublishing(filter: JobFilter): JobFilter | null {
   return { excludeTypes: [...(filter.excludeTypes ?? []), "publish_content"] };
 }
 
+/** Content-plan work (AI drafts, then fully automatic finishing): slow AI calls, run by runPlanDrafts, never inline. */
+export const PLAN_JOB_TYPES: JobType[] = ["generate_plan_post", "automate_plan_post"];
+
 /**
  * Processes due jobs. Safe to run concurrently from several workers. Jobs are claimed a few at a
  * time and none is started once `budgetMs` has passed (publish jobs only within `publishWindowMs`),
@@ -53,7 +58,7 @@ function withoutPublishing(filter: JobFilter): JobFilter | null {
  */
 export async function runDueJobs(
   limit = 20,
-  filter: JobFilter = { excludeTypes: ["generate_plan_post"] },
+  filter: JobFilter = { excludeTypes: PLAN_JOB_TYPES },
   opts: { budgetMs?: number; batchSize?: number; publishWindowMs?: number } = {},
 ) {
   const started = Date.now();
@@ -160,7 +165,7 @@ export async function runPlanDrafts(opts: { budgetMs?: number; concurrency?: num
   await giveUpOnCutOffJobs(workerId);
   const results: JobResult[] = [];
   while (Date.now() - started < budget) {
-    const jobs = await claimDueJobs(workerId, concurrency, { types: ["generate_plan_post"] });
+    const jobs = await claimDueJobs(workerId, concurrency, { types: PLAN_JOB_TYPES });
     if (!jobs.length) break;
     const batch = await Promise.all(jobs.map((job) => processJob(job, workerId)));
     results.push(...batch);
@@ -176,6 +181,7 @@ async function handle(job: Job): Promise<string> {
   if (job.type === "sync_account") return handleSync(payload.socialAccountId!);
   if (job.type === "deliver_webhook") return deliverWebhook(payload.deliveryId!);
   if (job.type === "generate_plan_post") return draftPlanPost(payload.contentId!);
+  if (job.type === "automate_plan_post") return automatePlanPost(payload.contentId!);
   if (job.type === "cleanup_media") return runMediaCleanup(job);
   throw new PublishError(`Unknown job type ${job.type}`, false);
 }

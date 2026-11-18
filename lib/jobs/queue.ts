@@ -3,7 +3,7 @@ import type { Job } from "@prisma/client";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 
-export type JobType = "publish_content" | "sync_account" | "deliver_webhook" | "generate_plan_post" | "cleanup_media";
+export type JobType = "publish_content" | "sync_account" | "deliver_webhook" | "generate_plan_post" | "automate_plan_post" | "cleanup_media";
 
 /** Exponential backoff: 1, 4, 16, 64 … minutes, capped at 6 hours. */
 export function backoffMs(attempt: number) {

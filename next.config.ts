@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle for Docker images (ignored by Vercel).
   output: "standalone",
   experimental: { serverActions: { bodySizeLimit: "25mb" } },
+  // Server-side design rendering (lib/design/server-render.ts): the native canvas library stays out of
+  // the bundle, and its fonts (in public/, normally served by the CDN only) ship with the functions.
+  serverExternalPackages: ["@napi-rs/canvas"],
+  outputFileTracingIncludes: { "/**": ["./public/fonts/**/*"] },
   async headers() {
     return [
       {

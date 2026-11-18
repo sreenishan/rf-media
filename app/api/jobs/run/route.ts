@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
-import { JOB_RUN_BUDGET_MS, runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
+import { JOB_RUN_BUDGET_MS, PLAN_JOB_TYPES, runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { runAutoContinue } from "@/lib/automation";
@@ -31,7 +31,7 @@ async function run(req: Request) {
   });
   const scheduled = await scheduleDailySyncs();
   // Publishing first: it's time-critical. No new job starts after JOB_RUN_BUDGET_MS (maxDuration is 60 s).
-  const results = await runDueJobs(25, { excludeTypes: ["generate_plan_post"] }, { budgetMs: JOB_RUN_BUDGET_MS - elapsed() });
+  const results = await runDueJobs(25, { excludeTypes: PLAN_JOB_TYPES }, { budgetMs: JOB_RUN_BUDGET_MS - elapsed() });
   // Auto-continue makes one AI call per plan, so at most one plan per run, and drafting gets less time when it ran.
   const continued = await runAutoContinue({ limit: 1 }).catch((err) => {
     console.error("[automation] auto-continue failed", err instanceof Error ? err.message : err);

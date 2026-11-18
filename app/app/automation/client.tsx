@@ -61,7 +61,7 @@ export function ModeChooser({ mode, requireApproval, canEdit }: { mode: "approva
 
   const options = [
     { value: "approval" as const, icon: ShieldCheck, title: "Approval required", badge: "Recommended", text: "Automation writes drafts and sends them for approval. Nothing is scheduled until a person approves and schedules it." },
-    { value: "automatic" as const, icon: Zap, title: "Fully automatic", badge: null, text: "Automation may schedule its own drafts at their planned times, if they pass every check and have nothing flagged for review." },
+    { value: "automatic" as const, icon: Zap, title: "Fully automatic", badge: null, text: "Content plans run on their own: the AI writes each post, removes claims it can't confirm, makes a branded photo, and schedules it at its planned time. Plans continue every period." },
   ];
   return (
     <>
@@ -111,8 +111,9 @@ export function ModeChooser({ mode, requireApproval, canEdit }: { mode: "approva
           }
         >
           <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-fg-2">
-            <li>Posts created by auto-continued content plans can be published without anyone reading them first.</li>
-            <li>AI can still make mistakes. Drafts with anything flagged for review, unfilled [placeholders] or failed platform checks always go to Approvals instead.</li>
+            <li>Every content plan post can be published without anyone reading it first, with a photo made for it automatically. New plans continue automatically.</li>
+            <li>AI can still make mistakes. It rewrites or removes claims it can't confirm and never posts [placeholders]; a post that still fails a check goes to Approvals instead.</li>
+            <li>Reels and videos wait until 6 hours before their time for someone to make the video; otherwise they're posted as a photo.</li>
             <li>Posts are only published to accounts where direct publishing is available; others get a reminder.</li>
             <li>You can pause or stop all publishing at any time on this page. This change is recorded in the audit log.</li>
           </ul>

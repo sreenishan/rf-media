@@ -71,7 +71,7 @@ export default async function AutomationPage() {
       <Card className="mb-6">
         <CardHeader
           title="Automation mode"
-          description="Applies to posts that automation creates (auto-continued content plans). Posts you create or plan yourself always follow your normal workflow."
+          description="Applies to content plan posts. Posts you write one at a time always follow your normal workflow."
         />
         <CardBody>
           <ModeChooser mode={mode} requireApproval={workspace.requireApproval} canEdit={ctx.can("workspace.manage")} />
