@@ -623,7 +623,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
             <CardBody className="space-y-4">
               <div role="status" aria-live="polite" className="empty:mb-0">
                 {drafting && (
-                  <p className="flex items-center gap-2 rounded-lg border border-border bg-subtle px-3 py-2 text-[13px] text-fg-2">
+                  <p className="flex items-center gap-2 rounded-2xl border border-border bg-subtle px-3 py-2 text-[13px] text-fg-2">
                     <Loader2 className="size-4 animate-spin text-primary" /> Writing your post…
                   </p>
                 )}
@@ -707,7 +707,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
               </fieldset>
 
               {c.reviewFlags.length > 0 && (
-                <div id="review-flags" className="scroll-mt-20 rounded-lg border border-border bg-surface p-3.5">
+                <div id="review-flags" className="scroll-mt-20 rounded-2xl border border-border bg-surface p-3.5">
                   <p className="flex items-center gap-2 text-sm font-medium text-fg">
                     <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-warning-soft text-warning">
                       <ShieldAlert className="size-3.5" />
@@ -725,7 +725,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
                 </div>
               )}
               {rationale && (
-                <div className="rounded-lg border border-border bg-subtle p-3.5 text-[13px] text-fg-2">
+                <div className="rounded-2xl border border-border bg-subtle p-3.5 text-[13px] text-fg-2">
                   <p className="font-medium text-fg">Why this angle</p>
                   <p className="mt-1">{rationale.rationale}</p>
                   {rationale.platformNotes && <p className="mt-2 text-muted">Tip: {rationale.platformNotes}</p>}
@@ -857,7 +857,7 @@ function Banner({
   children: React.ReactNode;
 }) {
   return (
-    <div role={role} className="mb-5 flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
+    <div role={role} className="mb-5 flex items-start gap-3 rounded-[24px] bg-surface clay px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
       <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", tone === "warning" ? "bg-warning-soft text-warning" : "bg-danger-soft text-danger")}>
         <Icon className="size-3.5" />
       </span>
@@ -980,7 +980,7 @@ function MediaCard({
       <CardBody>
         {selected.length === 0 ? (
           readOnly ? (
-            <p className="rounded-lg border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted">No media attached.</p>
+            <p className="rounded-2xl border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted">No media attached.</p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-3">
               {[
@@ -993,7 +993,7 @@ function MediaCard({
                   type="button"
                   onClick={o.onClick}
                   disabled={!!opening}
-                  className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong px-3 py-5 text-center transition-colors hover:border-primary hover:bg-subtle disabled:opacity-60"
+                  className="flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-border-strong px-3 py-5 text-center transition-colors hover:border-primary hover:bg-subtle disabled:opacity-60"
                 >
                   <span className="flex size-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
                     {opening === o.key ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <o.icon className="size-4" aria-hidden />}
@@ -1007,7 +1007,7 @@ function MediaCard({
         ) : (
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {selected.map((m, i) => (
-              <li key={m.id} className="group relative overflow-hidden rounded-lg border border-border">
+              <li key={m.id} className="group relative overflow-hidden rounded-2xl border border-border">
                 <MediaThumb asset={m} className="aspect-square" />
                 {i === 0 && <span className="absolute top-1.5 left-1.5 rounded bg-zinc-900/75 px-1.5 py-0.5 text-[10px] font-medium text-white">Cover</span>}
                 {!readOnly && (
@@ -1051,7 +1051,7 @@ function MediaCard({
                     <button
                       type="button"
                       onClick={() => setPicked((p) => (idx >= 0 ? p.filter((x) => x !== m.id) : [...p, m.id]))}
-                      className={cn("relative block w-full overflow-hidden rounded-lg border-2 text-left", idx >= 0 ? "border-primary" : "border-transparent")}
+                      className={cn("relative block w-full overflow-hidden rounded-2xl border-2 text-left", idx >= 0 ? "border-primary" : "border-transparent")}
                       aria-pressed={idx >= 0}
                       title={`${m.fileName} · ${mediaMeta(m)}`}
                     >
@@ -1170,7 +1170,7 @@ function PublishPanel({
         ) : (
           <>
             {status === "scheduled" && item?.publishMode === "reminder" && item.reminder.reminderSentAt && (
-              <div className="space-y-2 rounded-lg border border-info/20 bg-info-soft p-3">
+              <div className="space-y-2 rounded-2xl border border-info/20 bg-info-soft p-3">
                 <p className="text-sm font-medium text-info">Ready to post manually</p>
                 <div className="flex gap-2">
                   <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(text); toast.success("Copied caption and hashtags."); }}>

@@ -64,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <main className="relative isolate mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 lg:px-8 lg:py-8">
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-[radial-gradient(60%_100%_at_30%_0%,rgb(79_70_229/0.11),rgb(124_58_237/0.04)_45%,transparent_75%)] print:hidden"
+            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-[radial-gradient(60%_100%_at_30%_0%,rgb(124_58_237/0.10),rgb(236_72_153/0.05)_45%,transparent_75%)] print:hidden"
           />
           {children}
         </main>

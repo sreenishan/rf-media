@@ -221,7 +221,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
 
 function FindingCard({ f }: { f: Finding }) {
   return (
-    <div className="rounded-lg border border-border p-4">
+    <div className="rounded-2xl border border-border p-4">
       <div className="mb-2 flex flex-wrap gap-1.5">
         {f.kind === "opportunity" && <PriorityBadge level={f.priority} />}
         {f.kind === "opportunity" && <EffortBadge level={f.effort} />}

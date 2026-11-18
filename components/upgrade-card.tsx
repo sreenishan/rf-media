@@ -8,7 +8,7 @@ export function TrialFeatureNote({ feature, trialPlanId }: { feature: Feature; t
   const plan = PLANS[info.plan];
   if (PLANS[trialPlanId as keyof typeof PLANS]?.features.includes(feature)) return null;
   return (
-    <div className="mb-6 flex items-start gap-3 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-sm">
+    <div className="mb-6 flex items-start gap-3 rounded-2xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-sm">
       <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
       <p className="text-muted">
         <span className="font-semibold text-fg">Included in your free trial.</span> After the trial, {info.label.toLowerCase()} is part of the{" "}
@@ -24,7 +24,7 @@ export function UpgradeCard({ feature, description }: { feature: Feature; descri
   const plan = PLANS[info.plan];
   return (
     // Phones: icon stays beside the title and the button takes its own full-width row.
-    <div className="mb-6 flex flex-wrap items-start gap-x-4 gap-y-3 rounded-xl border border-primary/20 bg-primary-soft/60 p-5 sm:flex-nowrap sm:items-center">
+    <div className="mb-6 flex flex-wrap items-start gap-x-4 gap-y-3 rounded-2xl border border-primary/20 bg-primary-soft/60 p-5 sm:flex-nowrap sm:items-center">
       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface text-primary shadow-[var(--shadow-card)]">
         <Sparkles className="size-5" />
       </div>

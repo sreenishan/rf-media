@@ -84,7 +84,7 @@ export function MediaUploader({ folder, onUploaded, compact, disabled }: { folde
   const percent = progress === null ? "" : ` ${Math.min(99, Math.round(progress * 100))}%`;
   if (disabled) {
     return (
-      <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-border-strong bg-subtle text-center", compact ? "px-4 py-5" : "px-6 py-10")}>
+      <div className={cn("flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-strong bg-subtle text-center", compact ? "px-4 py-5" : "px-6 py-10")}>
         <UploadCloud className="size-6 text-faint" />
         <p className="mt-2 text-sm font-medium text-fg">File uploads aren&apos;t set up in this environment yet</p>
         <p className="mt-0.5 max-w-sm text-xs text-muted">An administrator needs to connect file storage. You can still create, schedule and publish text posts.</p>
@@ -104,7 +104,7 @@ export function MediaUploader({ folder, onUploaded, compact, disabled }: { folde
         if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
       }}
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border border-dashed text-center transition-colors",
+        "flex flex-col items-center justify-center rounded-2xl border border-dashed text-center transition-colors",
         compact ? "px-4 py-5" : "px-6 py-10",
         dragging ? "border-primary bg-primary-soft" : "border-border-strong bg-surface hover:bg-subtle",
       )}

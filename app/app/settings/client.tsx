@@ -122,7 +122,7 @@ export function ReportBrandingForm({
               aria-label="Pick brand colour"
               value={color ?? "#4f46e5"}
               onChange={(e) => setF({ ...f, color: e.target.value })}
-              className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-border bg-surface p-1"
+              className="h-10 w-12 shrink-0 cursor-pointer rounded-2xl border border-border bg-surface p-1"
             />
             <Input id="rb-color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} placeholder="#4f46e5" maxLength={7} />
           </div>
@@ -152,7 +152,7 @@ export function ReportBrandingForm({
       </label>
 
       {/* Live preview of the report header. */}
-      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="overflow-hidden rounded-2xl border border-border bg-surface">
         <div className="h-1.5" style={{ background: color ?? "var(--color-brand)" }} aria-hidden />
         <div className="flex items-center gap-3 px-4 py-3">
           {logo && logoOk && (

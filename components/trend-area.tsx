@@ -37,7 +37,7 @@ export function TrendArea({
           cursor={{ stroke: "var(--color-chart-cursor)", strokeWidth: 1 }}
           content={({ active, payload, label }) =>
             active && payload?.length ? (
-              <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-[var(--shadow-pop)]">
+              <div className="rounded-2xl border border-border bg-surface px-3 py-2 text-xs shadow-[var(--shadow-pop)]">
                 <p className="text-muted">{shortDate(String(label))}</p>
                 <p className="mt-0.5 flex items-center gap-1.5 font-medium text-fg tabular">
                   <span className="size-2 rounded-full" style={{ background: PRIMARY }} />

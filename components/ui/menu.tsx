@@ -22,7 +22,7 @@ export function MenuContent({
         align={align}
         sideOffset={6}
         className={cn(
-          "z-50 min-w-48 rounded-lg border border-border bg-surface p-1 shadow-[var(--shadow-pop)] animate-fade-in",
+          "z-50 min-w-48 rounded-2xl bg-surface p-1.5 shadow-[var(--shadow-pop)] animate-fade-in",
           className,
         )}
       >
@@ -51,7 +51,7 @@ export function MenuItem({
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none [&_svg]:size-4 [&_svg]:text-muted",
+        "flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-semibold outline-none select-none [&_svg]:size-4 [&_svg]:text-muted",
         "data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         destructive ? "text-danger data-[highlighted]:bg-danger-soft [&_svg]:text-danger" : "text-fg",
       )}

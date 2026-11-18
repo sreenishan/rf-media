@@ -92,14 +92,14 @@ export function Topbar({
   React.useEffect(() => setMobileOpen(false), [pathname, activeWorkspaceId, setMobileOpen]);
 
   return (
-    <header className="sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-3 border-b border-border bg-bg/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:px-6 print:hidden">
+    <header className="sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-3 border-b border-transparent bg-bg/70 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:px-6 print:hidden">
       {/* Full navigation drawer for phones and tablets */}
       <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-zinc-950/30 animate-fade-in lg:hidden" />
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#2b2142]/30 animate-fade-in lg:hidden" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-border bg-surface shadow-[var(--shadow-pop)] animate-slide-in-left motion-reduce:animate-none lg:hidden"
+            className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col rounded-r-[28px] bg-surface shadow-[var(--shadow-pop)] animate-slide-in-left motion-reduce:animate-none lg:hidden"
           >
             <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
             <div className="flex h-14 shrink-0 items-center gap-2 pr-2 pl-3">
@@ -142,7 +142,7 @@ export function Topbar({
         type="button"
         onClick={() => setSearchOpen(true)}
         aria-keyshortcuts="Control+K Meta+K"
-        className="group ml-auto hidden h-9 w-full max-w-sm items-center gap-2 rounded-lg border border-border bg-surface px-3 text-[13px] text-muted shadow-[var(--shadow-card)] transition-colors hover:border-border-strong hover:text-fg-2 sm:flex lg:ml-0"
+        className="group ml-auto hidden h-9 w-full max-w-sm items-center gap-2 rounded-2xl border border-border bg-surface px-3 text-[13px] text-muted shadow-[var(--shadow-card)] transition-colors hover:border-border-strong hover:text-fg-2 sm:flex lg:ml-0"
       >
         <Search className="size-4 text-faint" />
         <span className="flex-1 text-left">Search or jump to…</span>
@@ -226,7 +226,7 @@ function Notifications({ items, unread }: { items: NotificationItem[]; unread: n
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-[min(360px,calc(100vw-1.5rem))] rounded-xl border border-border bg-surface shadow-[var(--shadow-pop)] animate-fade-in"
+          className="z-50 w-[min(360px,calc(100vw-1.5rem))] rounded-[24px] bg-surface clay shadow-[var(--shadow-pop)] animate-fade-in"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border py-2.5 pr-2 pl-4">
             <p className="py-0.5 text-sm font-semibold">Notifications</p>
@@ -407,7 +407,7 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-zinc-950/30 backdrop-blur-[2px] animate-fade-in" />
-        <DialogPrimitive.Content className="fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--shadow-pop)] animate-fade-in">
+        <DialogPrimitive.Content className="fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-[24px] bg-surface clay shadow-[var(--shadow-pop)] animate-fade-in">
           <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">Search pages, content, campaigns and leads</DialogPrimitive.Description>
           <div className="flex items-center gap-2.5 border-b border-border px-4">

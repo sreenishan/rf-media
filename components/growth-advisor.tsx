@@ -37,7 +37,7 @@ export function GrowthAdvisorCard({ advice, days }: { advice: AdvisorResult; day
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
             {advice.insights.map((i) => (
               <li key={i.kind}>
-                <Link href={i.href} className="group flex h-full flex-col rounded-lg border border-border p-3 transition-colors hover:border-border-strong hover:bg-subtle">
+                <Link href={i.href} className="group flex h-full flex-col rounded-2xl border border-border p-3 transition-colors hover:border-border-strong hover:bg-subtle">
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-medium text-fg">{i.title}</p>
                     <ConfidenceBadge level={i.confidence} />

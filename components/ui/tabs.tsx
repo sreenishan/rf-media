@@ -11,7 +11,7 @@ export const TabsContent = TabsPrimitive.Content;
 export function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
-      className={cn("inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5", className)}
+      className={cn("inline-flex items-center gap-1 rounded-full bg-subtle p-1 clay-inset", className)}
       {...props}
     />
   );
@@ -21,8 +21,8 @@ export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-muted transition-colors hover:text-fg [&_svg]:size-3.5",
-        "data-[state=active]:bg-surface data-[state=active]:text-fg data-[state=active]:shadow-[var(--shadow-card)]",
+        "inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold text-muted transition-colors hover:text-fg [&_svg]:size-3.5",
+        "data-[state=active]:bg-surface data-[state=active]:text-primary data-[state=active]:shadow-[var(--shadow-clay-sm)]",
         className,
       )}
       {...props}
@@ -73,7 +73,7 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-label={label}
       aria-labelledby={labelledBy}
-      className={cn("inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5", className)}
+      className={cn("inline-flex items-center gap-1 rounded-full bg-subtle p-1 clay-inset", className)}
     >
       {options.map((o, i) => (
         <button
@@ -89,9 +89,9 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           onKeyDown={(e) => onKeyDown(e, i)}
           className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full font-bold whitespace-nowrap transition-colors [&_svg]:size-3.5",
             size === "sm" ? "h-8 px-3 text-xs sm:h-[26px] sm:px-2.5" : "h-[38px] px-3.5 text-sm sm:h-[30px] sm:px-3 sm:text-[13px]",
-            value === o.value ? "bg-surface text-fg shadow-[var(--shadow-card)]" : "text-muted hover:text-fg",
+            value === o.value ? "bg-surface text-primary clay-sm" : "text-muted hover:text-fg",
           )}
         >
           {o.label}
@@ -105,12 +105,12 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   return (
     <SwitchPrimitive.Root
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-border-strong transition-colors data-[state=checked]:bg-primary disabled:opacity-50",
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-border-strong clay-inset transition-colors data-[state=checked]:bg-primary disabled:opacity-50",
         className,
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="block size-4 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
+      <SwitchPrimitive.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white clay-sm transition-transform data-[state=checked]:translate-x-[22px]" />
     </SwitchPrimitive.Root>
   );
 }

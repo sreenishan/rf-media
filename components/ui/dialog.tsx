@@ -28,33 +28,33 @@ export function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-zinc-950/30 backdrop-blur-[2px] animate-fade-in" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#2b2142]/30 backdrop-blur-[3px] animate-fade-in" />
       <DialogPrimitive.Content
         onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           // Phones: a bottom sheet within thumb reach. sm and up: a centred modal.
-          "fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl border border-b-0 border-border bg-surface pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-pop)] animate-sheet-up focus:outline-none motion-reduce:animate-none",
-          "sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:mx-0 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:border-b sm:pb-0 sm:animate-scale-in",
+          "fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-[28px] border-0 bg-surface pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-pop)] animate-sheet-up focus:outline-none motion-reduce:animate-none",
+          "sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:mx-0 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[28px] sm:pb-0 sm:animate-scale-in",
           className,
         )}
       >
         <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-border-strong sm:hidden" />
         <div className="flex items-start justify-between gap-4 px-5 pt-3 sm:pt-5">
           <div>
-            <DialogPrimitive.Title className="text-base font-semibold text-fg">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="text-lg font-extrabold text-fg">{title}</DialogPrimitive.Title>
             {description ? (
               <DialogPrimitive.Description className="mt-1 text-sm text-muted">{description}</DialogPrimitive.Description>
             ) : (
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
           </div>
-          <DialogPrimitive.Close className="-mt-1 -mr-2 rounded-md p-2 text-muted hover:bg-hover hover:text-fg sm:mt-0 sm:-mr-1 sm:p-1" aria-label="Close">
+          <DialogPrimitive.Close className="-mt-1 -mr-2 rounded-full p-2 text-muted hover:bg-hover hover:text-fg sm:mt-0 sm:-mr-1 sm:p-1.5" aria-label="Close">
             <X className="size-4" />
           </DialogPrimitive.Close>
         </div>
         {children && <div className="overflow-y-auto px-5 pt-4 pb-5 scrollbar-thin">{children}</div>}
         {/* Full-width actions on phones, easier to hit with a thumb. */}
-        {footer && <div className="flex justify-end gap-2 border-t border-border px-5 py-3 max-sm:[&>*]:flex-1">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 border-t border-border/70 px-5 py-4 max-sm:[&>*]:flex-1">{footer}</div>}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

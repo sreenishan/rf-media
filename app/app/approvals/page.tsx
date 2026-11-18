@@ -91,7 +91,7 @@ export default async function ApprovalsPage() {
                       )}
                       <CaptionPreview text={text} href={`/app/studio/${p.id}`} />
                       {flags.length > 0 && (
-                        <div className="mt-3 rounded-lg border border-warning/25 bg-warning-soft px-3 py-2 text-xs text-fg-2">
+                        <div className="mt-3 rounded-2xl border border-warning/25 bg-warning-soft px-3 py-2 text-xs text-fg-2">
                           <p className="mb-1 flex items-center gap-1.5 font-medium text-warning">
                             <ShieldAlert className="size-3.5" /> {flags.length} item{flags.length > 1 ? "s" : ""} to check
                           </p>

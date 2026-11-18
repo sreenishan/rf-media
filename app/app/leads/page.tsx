@@ -143,7 +143,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
               const prev = i > 0 ? steps[i - 1]!.value : null;
               const rate = prev ? (s.value / prev) * 100 : null;
               return (
-                <li key={s.label} className="min-w-0 rounded-lg border border-border bg-subtle/50 p-3 max-sm:last:col-span-2">
+                <li key={s.label} className="min-w-0 rounded-2xl border border-border bg-subtle/50 p-3 max-sm:last:col-span-2">
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-medium text-muted">
                     {s.label}
                     <InfoTip>{s.hint}</InfoTip>

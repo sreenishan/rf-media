@@ -9,7 +9,7 @@ export function RangeLinks({ current, options = [7, 30, 90], size = "md" }: { cu
   const pathname = usePathname();
   const params = useSearchParams();
   return (
-    <div role="group" aria-label="Date range" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5">
+    <div role="group" aria-label="Date range" className="inline-flex items-center gap-0.5 rounded-2xl border border-border bg-subtle p-0.5">
       {options.map((d) => {
         const next = new URLSearchParams(params.toString());
         next.set("range", String(d));

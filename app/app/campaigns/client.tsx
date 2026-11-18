@@ -295,14 +295,14 @@ export function LinkBuilderDialog({
             <div>
               <p className="mb-1.5 text-[13px] font-medium">Short link</p>
               <div className="flex items-center gap-2">
-                <code className="h-8 min-w-0 flex-1 truncate rounded-lg border border-border bg-subtle px-3 py-0 text-sm leading-[30px]">{shortUrl}</code>
+                <code className="h-8 min-w-0 flex-1 truncate rounded-2xl border border-border bg-subtle px-3 py-0 text-sm leading-[30px]">{shortUrl}</code>
                 <CopyButton value={shortUrl} />
               </div>
             </div>
             <div>
               <p className="mb-1.5 text-[13px] font-medium">Full URL with UTM parameters</p>
               <div className="flex items-start gap-2">
-                <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-subtle px-3 py-2 text-xs">{preview}</code>
+                <code className="min-w-0 flex-1 break-all rounded-2xl border border-border bg-subtle px-3 py-2 text-xs">{preview}</code>
                 <CopyButton value={preview} />
               </div>
             </div>
@@ -338,7 +338,7 @@ export function LinkBuilderDialog({
                 <option value="whatsapp">WhatsApp</option>
               </Select>
             </Field>
-            <div className="rounded-lg border border-border">
+            <div className="rounded-2xl border border-border">
               <button
                 type="button"
                 aria-expanded={utmVisible}

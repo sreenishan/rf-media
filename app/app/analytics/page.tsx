@@ -158,7 +158,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           </div>
 
           {notes.length > 0 && (
-            <div className="mb-6 flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
+            <div className="mb-6 flex items-start gap-3 rounded-[24px] bg-surface clay px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
               <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-info-soft text-info" aria-hidden>
                 <Info className="size-3.5" />
               </span>
@@ -274,7 +274,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
               title="Posts"
               description={`${posts.length} posts in this period. Rates in green are more than 30% above your overall engagement rate.`}
               action={
-                <div role="group" aria-label="Sort posts" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5">
+                <div role="group" aria-label="Sort posts" className="inline-flex items-center gap-0.5 rounded-2xl border border-border bg-subtle p-0.5">
                   {SORTS.map(([k, l]) => (
                     <NavLink
                       key={k}

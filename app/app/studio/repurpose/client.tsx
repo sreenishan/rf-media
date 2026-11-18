@@ -95,7 +95,7 @@ export function RepurposeForm({
                 <label
                   key={a.id}
                   className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-lg border p-2.5 text-sm transition-colors",
+                    "flex cursor-pointer items-center gap-3 rounded-2xl border p-2.5 text-sm transition-colors",
                     on ? "border-primary/40 bg-primary-soft/50" : "border-border hover:bg-subtle",
                     disabled && "cursor-not-allowed opacity-50",
                   )}

@@ -36,7 +36,7 @@ function Art({ kind }: { kind: Option["art"] }) {
   if (kind === "caption")
     return (
       <div className="flex h-full items-center justify-center">
-        <div className="w-[78%] rounded-lg border border-border bg-surface p-3 shadow-[var(--shadow-card)] transition-transform duration-300 group-hover:-translate-y-0.5">
+        <div className="w-[78%] rounded-2xl border border-border bg-surface p-3 shadow-[var(--shadow-card)] transition-transform duration-300 group-hover:-translate-y-0.5">
           <div className="flex items-center gap-2">
             <span className="size-5 rounded-full bg-gradient-to-br from-primary to-fuchsia-500" />
             <span className="h-2 w-16 rounded-full bg-fg/15" />
@@ -123,7 +123,7 @@ export function CreateShortcuts({ className }: { className?: string }) {
         <li key={o.href}>
           <Link
             href={o.href}
-            className="group flex h-full items-center gap-3 rounded-xl border border-border bg-surface px-3.5 py-3 shadow-[var(--shadow-card)] transition-colors hover:border-primary/40 hover:bg-subtle focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
+            className="group flex h-full items-center gap-3 rounded-[24px] bg-surface clay px-3.5 py-3 shadow-[var(--shadow-card)] transition-colors hover:border-primary/40 hover:bg-subtle focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
           >
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
               <o.icon className="size-[18px]" aria-hidden />

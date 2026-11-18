@@ -4,11 +4,11 @@ import { InfoTip } from "@/components/ui/tooltip";
 
 const fieldBase =
   // 16px text below sm: iOS zooms the page when a focused field's text is smaller.
-  "w-full rounded-lg border border-border bg-surface px-3 text-base text-fg sm:text-sm placeholder:text-faint shadow-[var(--shadow-card)] transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15 disabled:bg-subtle disabled:text-muted aria-invalid:border-danger aria-invalid:ring-danger/10 aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/15";
+  "w-full rounded-2xl border border-transparent bg-subtle px-3.5 text-base text-fg sm:text-sm placeholder:text-faint clay-inset transition-colors focus:border-primary/50 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/15 disabled:text-muted disabled:opacity-70 aria-invalid:border-danger aria-invalid:ring-danger/10 aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/15";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {
-    return <input ref={ref} className={cn(fieldBase, "h-11 sm:h-9", className)} {...props} />;
+    return <input ref={ref} className={cn(fieldBase, "h-11 sm:h-10", className)} {...props} />;
   },
 );
 
@@ -24,7 +24,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
       <select
         ref={ref}
         // select-chevron is a background image; forced-colors modes drop those, so fall back to the native arrow there.
-        className={cn(fieldBase, "h-11 sm:h-9 cursor-pointer appearance-none select-chevron pr-8 disabled:cursor-not-allowed forced-colors:appearance-auto", className)}
+        className={cn(fieldBase, "h-11 sm:h-10 cursor-pointer appearance-none select-chevron pr-9 disabled:cursor-not-allowed forced-colors:appearance-auto", className)}
         {...props}
       >
         {children}
@@ -34,7 +34,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
 );
 
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
-  return <label className={cn("text-[13px] font-medium text-fg", className)} {...props} />;
+  return <label className={cn("text-[13px] font-bold text-fg", className)} {...props} />;
 }
 
 type ControlProps = { id?: string; "aria-describedby"?: string; "aria-invalid"?: React.AriaAttributes["aria-invalid"] };

@@ -124,11 +124,11 @@ export function CalendarView(props: {
   return (
     <div className="space-y-4">
       {/* Toolbar: navigation + view on one row, filters on a quiet second row. */}
-      <div className="rounded-xl border border-border bg-surface shadow-[var(--shadow-card)]">
+      <div className="rounded-[24px] bg-surface clay shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           {props.view !== "list" ? (
             <div className="flex items-center gap-2">
-              <div className="flex h-9 items-stretch rounded-lg border border-border">
+              <div className="flex h-9 items-stretch rounded-2xl border border-border">
                 <ButtonLink href={prevNext(-1)} variant="ghost" size="icon-sm" className="h-full w-9 rounded-r-none" aria-label={`Previous ${props.view}`}>
                   <ChevronLeft />
                 </ButtonLink>
@@ -146,7 +146,7 @@ export function CalendarView(props: {
           )}
           <div className="flex items-center gap-3">
           <span className="hidden text-xs text-muted sm:inline">Times in {timeZoneLabel(props.timezone)}</span>
-          <div role="group" aria-label="View" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5">
+          <div role="group" aria-label="View" className="inline-flex items-center gap-0.5 rounded-2xl border border-border bg-subtle p-0.5">
             {([["month", CalendarDays, "Month"], ["week", CalendarRange, "Week"], ["list", List, "List"]] as const).map(([v, Icon, label]) => (
               <Link
                 key={v}
@@ -186,7 +186,7 @@ export function CalendarView(props: {
       </div>
 
       {props.gap && props.view !== "list" && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
+        <div className="flex flex-wrap items-center gap-3 rounded-[24px] bg-surface clay px-4 py-3 text-[13px] shadow-[var(--shadow-card)]">
           <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-warning-soft text-warning">
             <AlertTriangle className="size-3.5" />
           </span>

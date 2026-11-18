@@ -95,14 +95,13 @@ export function SidebarNav({
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "group relative flex items-center rounded-lg px-2.5 font-medium transition-colors",
-                        drawer ? "h-10 gap-3 text-[15px]" : "h-8 gap-2.5 text-[13.5px]",
-                        active ? "bg-gradient-to-r from-primary-soft to-primary-soft/40 text-primary" : "text-fg-2 hover:bg-subtle hover:text-fg",
+                        "group relative flex items-center rounded-2xl px-3 font-bold transition-[color,background-color,box-shadow]",
+                        drawer ? "h-11 gap-3 text-[15px]" : "h-9 gap-2.5 text-[13.5px]",
+                        active ? "bg-primary-soft text-primary clay-sm" : "text-fg-2 hover:bg-subtle hover:text-fg",
                         collapsed && "justify-center px-0",
                       )}
                     >
-                      {active && !collapsed && <span className={cn("absolute -left-3 w-[3px] rounded-r-full bg-primary", drawer ? "top-2 bottom-2" : "top-1.5 bottom-1.5")} aria-hidden />}
-                      <item.icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted group-hover:text-fg-2")} />
+                                            <item.icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted group-hover:text-fg-2")} />
                       {collapsed ? (
                         <>
                           <span className="sr-only">
@@ -182,7 +181,7 @@ export function PlanStatus({
           href="/app/billing"
           onClick={onNavigate}
           aria-label={`${title}. ${action}.`}
-          className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors", toneCls, className)}
+          className={cn("flex size-8 shrink-0 items-center justify-center rounded-2xl border transition-colors", toneCls, className)}
         >
           <Icon className={cn("size-4", iconCls)} />
         </Link>
@@ -194,7 +193,7 @@ export function PlanStatus({
     <Link
       href="/app/billing"
       onClick={onNavigate}
-      className={cn("flex min-w-0 flex-1 items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs leading-snug transition-colors", toneCls, className)}
+      className={cn("flex min-w-0 flex-1 items-start gap-2 rounded-2xl border px-2.5 py-1.5 text-xs leading-snug transition-colors", toneCls, className)}
     >
       <Icon className={cn("mt-px size-3.5 shrink-0", iconCls)} />
       <span className="min-w-0">
@@ -237,16 +236,16 @@ export function Sidebar({ workspaces, activeWorkspaceId, trial, readOnly, badges
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-surface lg:flex print:hidden",
+        "sticky top-3 my-3 ml-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-[28px] bg-surface clay lg:flex print:hidden",
         ready && "transition-[width] duration-200 motion-reduce:transition-none",
-        collapsed ? "w-[60px]" : "w-[248px]",
+        collapsed ? "w-[68px]" : "w-[252px]",
       )}
     >
       <div className={cn("flex h-14 shrink-0 items-center gap-2 px-3", collapsed && "justify-center")}>
         <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} compact={collapsed} />
       </div>
       <SidebarNav collapsed={collapsed} badges={badges} />
-      <div className={cn("flex shrink-0 items-center gap-1.5 border-t border-border p-2", collapsed && "flex-col")}>
+      <div className={cn("flex shrink-0 items-center gap-1.5 border-t border-border/70 p-2.5", collapsed && "flex-col")}>
         <PlanStatus trial={trial} readOnly={readOnly} collapsed={collapsed} />
         <Tooltip side="right" content={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
           <Button variant="ghost" size="icon-sm" onClick={toggle} className="shrink-0 text-muted" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>

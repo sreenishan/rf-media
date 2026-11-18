@@ -146,7 +146,7 @@ export function BrandForm({ initial, readOnly }: { initial: BrandInput; readOnly
       {/* The save bar only floats while there is something to save, so it never covers fields otherwise. */}
       {!readOnly && (
         <div className={cn("z-10 flex justify-end", dirty && "sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4")}>
-          <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-surface/95 px-4 py-2.5 shadow-[var(--shadow-pop)] backdrop-blur sm:w-auto">
+          <div className="flex w-full items-center justify-between gap-3 rounded-[24px] bg-surface clay/95 px-4 py-2.5 shadow-[var(--shadow-pop)] backdrop-blur sm:w-auto">
             <span className={cn("flex items-center gap-1.5 text-xs", dirty ? "font-medium text-fg" : "text-muted")}>
               {dirty && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
               {dirty ? "Unsaved changes" : "All changes saved"}

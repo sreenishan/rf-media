@@ -59,7 +59,7 @@ export function TrendChart({ data, height = 240, metrics: metricsProp }: { data:
       </div>
       <p className="mb-2 hidden text-xs text-muted print:block">{METRIC_LABEL[metric]} per day</p>
       {table ? (
-        <div className="max-h-[260px] overflow-y-auto rounded-lg border border-border scrollbar-thin">
+        <div className="max-h-[260px] overflow-y-auto rounded-2xl border border-border scrollbar-thin">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-subtle">
               <tr>

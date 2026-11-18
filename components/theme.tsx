@@ -45,7 +45,7 @@ export function ThemeSwitcher({ compact, className }: { compact?: boolean; class
   const [choice, setChoice] = React.useState<ThemeChoice>("system");
   React.useEffect(() => setChoice(readChoice()), []);
   return (
-    <div role="radiogroup" aria-label="Theme" className={cn("inline-flex rounded-lg border border-border bg-subtle p-0.5", className)}>
+    <div role="radiogroup" aria-label="Theme" className={cn("inline-flex rounded-2xl border border-border bg-subtle p-0.5", className)}>
       {OPTIONS.map((o) => {
         const on = choice === o.value;
         return (

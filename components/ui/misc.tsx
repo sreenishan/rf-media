@@ -20,7 +20,7 @@ export function PageHeader({
     <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="min-w-0 grow basis-80">
         {eyebrow && <div className="mb-2">{eyebrow}</div>}
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] break-words text-fg sm:text-[26px]">{title}</h1>
+        <h1 className="text-[24px] leading-tight font-extrabold tracking-[-0.01em] break-words text-fg sm:text-[30px]">{title}</h1>
         {description && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-muted">{description}</p>}
       </div>
       {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
@@ -46,12 +46,12 @@ export function EmptyState({
       {Icon && (
         <div className="relative mb-4">
           <div className="absolute inset-0 -m-3 rounded-full bg-primary/5 blur-md" aria-hidden />
-          <div className="relative flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-soft to-surface text-primary shadow-[var(--shadow-card)] ring-1 ring-primary/15">
+          <div className="relative flex size-14 items-center justify-center rounded-[20px] bg-clay-lavender text-primary clay">
             <Icon className="size-5" />
           </div>
         </div>
       )}
-      <h3 className="text-sm font-semibold text-fg">{title}</h3>
+      <h3 className="text-base font-extrabold text-fg">{title}</h3>
       {description && <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>}
       {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
@@ -100,12 +100,12 @@ export function Notice({
       className={cn(
         "flex items-start gap-3 text-[13px]",
         compact
-          ? "rounded-lg border border-border bg-subtle px-3 py-2"
-          : "mb-6 rounded-xl border border-border bg-surface px-4 py-3 shadow-[var(--shadow-card)]",
+          ? "rounded-2xl bg-subtle px-3 py-2 clay-inset"
+          : "mb-6 rounded-[22px] bg-surface px-4 py-3 clay",
         className,
       )}
     >
-      <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", t.chip)} aria-hidden>
+      <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-xl clay-sm", t.chip)} aria-hidden>
         <Icon className="size-3.5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -122,6 +122,14 @@ export function Notice({
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cn("animate-pulse rounded-md bg-hover", className)} />;
+}
+
+/** Each stat tile gets a pastel clay tint, picked from its label so a tile keeps its colour. */
+const STAT_TONES = ["bg-clay-lavender", "bg-clay-pink", "bg-clay-sky", "bg-clay-mint", "bg-clay-peach", "bg-clay-lemon"];
+function toneIndex(label: string): number {
+  let h = 0;
+  for (const ch of label) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % STAT_TONES.length;
 }
 
 export function Stat({
@@ -146,10 +154,10 @@ export function Stat({
   const hasDelta = delta && Number.isFinite(delta.value);
   const note = hint ?? delta?.label;
   return (
-    <div className="group min-w-0 rounded-xl border border-border bg-surface p-4 shadow-[var(--shadow-card)]">
+    <div className={cn("group min-w-0 rounded-[24px] p-4 clay", STAT_TONES[toneIndex(label)])}>
       <div className="flex items-center gap-2">
         {Icon && (
-          <span className="hidden size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-soft to-surface text-primary ring-1 ring-primary/10 sm:flex">
+          <span className="hidden size-8 shrink-0 items-center justify-center rounded-xl bg-surface text-primary clay-sm sm:flex">
             <Icon className="size-3.5" />
           </span>
         )}
@@ -158,7 +166,7 @@ export function Stat({
         </span>
         {tip && <InfoTip className="shrink-0">{tip}</InfoTip>}
       </div>
-      <div className="mt-3 text-[22px] leading-none font-semibold tracking-[-0.02em] text-fg tabular sm:text-[26px]">{value}</div>
+      <div className="mt-3 text-[24px] leading-none font-extrabold tracking-[-0.01em] text-fg tabular sm:text-[28px]">{value}</div>
       {/* Wraps instead of truncating: hints carry data-source and comparison caveats. */}
       <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
         {hasDelta && (
@@ -210,7 +218,7 @@ export function Th({ className, ...props }: React.ThHTMLAttributes<HTMLTableCell
   return (
     <th
       className={cn(
-        "border-b border-border bg-subtle/60 px-4 py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted first:pl-5 last:pr-5",
+        "border-b border-border/70 bg-subtle/60 px-4 py-2.5 text-left text-xs font-bold whitespace-nowrap text-muted first:pl-5 last:pr-5",
         className,
       )}
       {...props}
@@ -219,7 +227,7 @@ export function Th({ className, ...props }: React.ThHTMLAttributes<HTMLTableCell
 }
 
 export function Td({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("border-b border-border px-4 py-3 align-middle text-fg-2 first:pl-5 last:pr-5", className)} {...props} />;
+  return <td className={cn("border-b border-border/60 px-4 py-3 align-middle text-fg-2 first:pl-5 last:pr-5", className)} {...props} />;
 }
 
 export function Progress({
@@ -237,10 +245,10 @@ export function Progress({
   /** Spoken value instead of the bare percentage, e.g. "1 of 500 AI generations". */
   valueText?: string;
 }) {
-  const color = { primary: "bg-primary", warning: "bg-warning", danger: "bg-danger", success: "bg-success" }[tone];
+  const color = { primary: "bg-brand-gradient", warning: "bg-warning", danger: "bg-danger", success: "bg-success" }[tone];
   return (
     <div
-      className={cn("h-1.5 w-full overflow-hidden rounded-full bg-hover", className)}
+      className={cn("h-2.5 w-full overflow-hidden rounded-full bg-subtle clay-inset", className)}
       role="progressbar"
       aria-label={label}
       aria-valuetext={valueText}
@@ -254,5 +262,5 @@ export function Progress({
 }
 
 export function Kbd({ children }: { children: React.ReactNode }) {
-  return <kbd className="rounded border border-border bg-subtle px-1.5 py-0.5 font-sans text-[11px] text-muted">{children}</kbd>;
+  return <kbd className="rounded-md bg-surface px-1.5 py-0.5 font-sans text-[11px] font-bold text-muted clay-sm">{children}</kbd>;
 }

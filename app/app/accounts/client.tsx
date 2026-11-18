@@ -85,7 +85,7 @@ export function ConnectPlatform({
               >
                 <ul className="space-y-2.5">
                   {platform.scopes.map((s) => (
-                    <li key={s.scope} className="rounded-lg border border-border bg-subtle px-3 py-2">
+                    <li key={s.scope} className="rounded-2xl border border-border bg-subtle px-3 py-2">
                       <p className="text-sm text-fg">{s.reason}</p>
                       <p className="mt-0.5 font-mono text-[11px] text-muted">{s.scope}</p>
                     </li>

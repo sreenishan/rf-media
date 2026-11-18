@@ -67,7 +67,7 @@ export function PlanPicker({
             <div
               key={p.id}
               className={cn(
-                "flex flex-col rounded-xl border bg-surface p-5 shadow-[var(--shadow-card)]",
+                "flex flex-col rounded-2xl border bg-surface p-5 shadow-[var(--shadow-card)]",
                 p.id === "growth" ? "border-primary/40 ring-1 ring-primary/20" : "border-border",
               )}
             >

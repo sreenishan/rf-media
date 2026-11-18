@@ -105,7 +105,7 @@ export default function UseCasesPage() {
       <Section>
         <div className="grid gap-4 md:grid-cols-2">
           {cases.map((c) => (
-            <div key={c.title} className="rounded-xl border border-border bg-surface p-6 shadow-[var(--shadow-card)]">
+            <div key={c.title} className="rounded-[24px] bg-surface clay p-6 shadow-[var(--shadow-card)]">
               <div className="flex items-center gap-3">
                 <div className="flex size-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
                   <c.icon className="size-5" />

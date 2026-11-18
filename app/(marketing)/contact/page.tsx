@@ -12,7 +12,7 @@ export default function ContactPage() {
       <PageHero eyebrow="Contact" title="Talk to us" description="Questions about the product, pricing or your data? Send a message and a person will reply." />
       <Section className="pt-12 sm:pt-16">
         <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
-          <div className="rounded-xl border border-border bg-surface p-6 shadow-[var(--shadow-card)] sm:p-8">
+          <div className="rounded-[24px] bg-surface clay p-6 shadow-[var(--shadow-card)] sm:p-8">
             <ContactForm />
           </div>
           <div className="space-y-3">
@@ -21,7 +21,7 @@ export default function ContactPage() {
               { icon: BookOpen, title: "Already a customer?", body: <>Sign in and open <span className="font-medium text-fg">Help & support</span> for guides and in-app help. <Link href="/sign-in" className="font-medium text-primary hover:underline">Sign in</Link></> },
               { icon: ShieldCheck, title: "Privacy requests", body: <>For data export or deletion, choose “Privacy & data requests” as the topic. See our <Link href="/data-disclosures" className="font-medium text-primary hover:underline">data disclosures</Link>.</> },
             ].map((c) => (
-              <div key={c.title} className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
+              <div key={c.title} className="rounded-[24px] bg-surface clay p-5 shadow-[var(--shadow-card)]">
                 <div className="flex items-center gap-2.5">
                   <c.icon className="size-4 text-primary" />
                   <p className="text-sm font-semibold">{c.title}</p>

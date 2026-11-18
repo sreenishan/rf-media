@@ -519,7 +519,7 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
                         aria-checked={on}
                         onClick={() => changeShape(s.value)}
                         className={cn(
-                          "flex items-start gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none",
+                          "flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none",
                           on ? "border-primary bg-primary-soft" : "border-border bg-surface hover:bg-subtle",
                         )}
                       >
@@ -561,7 +561,7 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
             />
             <CardBody className="space-y-5">
               {options.aiWriter && (
-                <div className="rounded-xl border border-primary/20 bg-primary-soft/50 p-3.5">
+                <div className="rounded-2xl border border-primary/20 bg-primary-soft/50 p-3.5">
                   <Label htmlFor="design-topic" className="flex items-center gap-1.5">
                     <WandSparkles className="size-4 text-primary" aria-hidden /> Let AI write it
                   </Label>
@@ -662,7 +662,7 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
                 </div>
               )}
 
-              <div className={cn(mode !== "single" && "rounded-xl border border-border p-4")}>
+              <div className={cn(mode !== "single" && "rounded-2xl border border-border p-4")}>
                 {mode !== "single" && (
                   <p className="mb-3 text-sm font-semibold text-fg">
                     {word} {current + 1} of {shownSlides.length}
@@ -788,7 +788,7 @@ export function Maker({ kind, options, initialShape = "post" }: { kind: "photo" 
             <CardHeader title="Finish" description={options.post ? undefined : "Nothing is posted until you schedule it."} />
             <CardBody className="space-y-3">
               {showProblems && problems.length > 0 && (
-                <div role="alert" className="rounded-lg border border-border bg-subtle px-3 py-2.5 text-[13px]">
+                <div role="alert" className="rounded-2xl border border-border bg-subtle px-3 py-2.5 text-[13px]">
                   <p className="font-medium text-fg">Almost there:</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-fg-2">
                     {problems.map((p) => (

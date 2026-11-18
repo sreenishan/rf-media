@@ -58,7 +58,7 @@ export function AiReportCard({ accountId, accountName, latest, timeZone, canRun 
               )}
               <ul className="space-y-3">
                 {r.recommendations.map((p, i) => (
-                  <li key={i} className="rounded-lg border border-border p-3">
+                  <li key={i} className="rounded-2xl border border-border p-3">
                     <p className="text-xs font-medium tracking-wide text-muted uppercase">{AREA_LABELS[p.area]}</p>
                     <p className="mt-1 text-sm text-fg">{p.text}</p>
                     <Sources sources={p.sources} />

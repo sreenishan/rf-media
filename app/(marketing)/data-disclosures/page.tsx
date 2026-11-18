@@ -26,7 +26,7 @@ export default function DataDisclosuresPage() {
       {/* div/dl rows rather than p/li, so the .prose-legal paragraph and list styles don't apply. */}
       <div className="mt-3 space-y-3">
         {integrated.map((p) => (
-          <div key={p.id} className="rounded-xl border border-border bg-surface p-4 shadow-[var(--shadow-card)]">
+          <div key={p.id} className="rounded-[24px] bg-surface clay p-4 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-2">
               <PlatformIcon platform={p.id} size="sm" />
               <span className="text-sm font-semibold text-fg">{p.name}</span>

@@ -135,7 +135,7 @@ export function MediaLibrary({ initial, canManage, usage, uploadsEnabled = true 
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filtered.map((a) => (
             <li key={a.id}>
-              <button onClick={() => setSelected(a)} className="group block w-full overflow-hidden rounded-xl border border-border bg-surface text-left shadow-[var(--shadow-card)] transition hover:border-border-strong">
+              <button onClick={() => setSelected(a)} className="group block w-full overflow-hidden rounded-[24px] bg-surface clay text-left shadow-[var(--shadow-card)] transition hover:border-border-strong">
                 <MediaThumb asset={a} className="aspect-square" />
                 <div className="px-3 py-2">
                   <p className="truncate text-[13px] font-medium text-fg">{a.fileName}</p>
@@ -185,7 +185,7 @@ function AssetDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={asset.fileName} description={`${mediaMeta(asset)} · Uploaded ${formatDate(asset.createdAt)}`} className="max-w-3xl">
         <div className="grid gap-5 md:grid-cols-[1fr_280px]">
-          <div className="overflow-hidden rounded-lg border border-border bg-subtle">
+          <div className="overflow-hidden rounded-2xl border border-border bg-subtle">
             {asset.mimeType.startsWith("video/") ? (
               <video src={`/api/media/${asset.id}`} controls className="max-h-[420px] w-full bg-black" />
             ) : (

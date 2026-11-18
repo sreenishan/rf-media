@@ -1,47 +1,60 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-app), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  --color-bg: #f8f8f7;
-  --color-surface: #ffffff;
-  --color-subtle: #f3f3f1;
-  --color-hover: #efefec;
-  --color-border: #e6e6e2;
-  --color-border-strong: #d4d4cf;
-  --color-fg: #18181b;
-  --color-fg-2: #3f3f46;
-  --color-muted: #6b6b73;
-  --color-faint: #84848c;
+  /* Claymorphism: pastel lavender canvas, soft "puffy" surfaces lit from the top left. */
+  --color-bg: #f1ebfb;
+  --color-surface: #fdfbff;
+  --color-subtle: #f6f1fd;
+  --color-hover: #ede5fb;
+  --color-border: #e7ddf7;
+  --color-border-strong: #d5c6ef;
+  --color-fg: #2b2142;
+  --color-fg-2: #463a63;
+  --color-muted: #675c80;
+  --color-faint: #8a7da6;
 
-  --color-primary: #4f46e5;
-  --color-primary-hover: #4338ca;
-  --color-primary-soft: #eef0ff;
+  --color-primary: #7c3aed;
+  --color-primary-hover: #6d28d9;
+  --color-primary-soft: #f1e9ff;
   --color-primary-fg: #ffffff;
   /* Second stop of the brand gradient (primary -> accent). Decorative only, never for text. */
-  --color-accent: #7c3aed;
+  --color-accent: #ec4899;
   /* Brand fill for primary buttons and gradients: the same in light and dark, always with white text. */
-  --color-brand: #4f46e5;
-  --color-brand-hover: #4338ca;
+  --color-brand: #7c3aed;
+  --color-brand-hover: #6d28d9;
+
+  /* Pastel clay tints for cards and tiles (decorative backgrounds; text on them uses fg and fg-2). */
+  --color-clay-lavender: #eee6ff;
+  --color-clay-pink: #ffe4f0;
+  --color-clay-peach: #ffe9d8;
+  --color-clay-lemon: #fff4cc;
+  --color-clay-mint: #dcf6e9;
+  --color-clay-sky: #dfeeff;
 
   /* Charts */
-  --color-chart-line: #4f46e5;
-  --color-chart-grid: #efefec;
-  --color-chart-axis: #6b6b73;
-  --color-chart-cursor: #d4d4cf;
+  --color-chart-line: #7c3aed;
+  --color-chart-grid: #ece4f8;
+  --color-chart-axis: #675c80;
+  --color-chart-cursor: #d5c6ef;
 
-  --color-success: #15803d;
-  --color-success-soft: #ecfdf3;
-  --color-warning: #b45309;
-  --color-warning-soft: #fff8eb;
-  --color-danger: #cc2222; /* 4.95:1 on subtle backgrounds (WCAG AA) */
-  --color-danger-soft: #fef2f2;
-  --color-info: #0369a1;
-  --color-info-soft: #eff8ff;
+  --color-success: #12712f;
+  --color-success-soft: #e3f7eb;
+  --color-warning: #a6480a;
+  --color-warning-soft: #fff2df;
+  --color-danger: #c81e3a; /* 4.5:1+ on every light background (WCAG AA) */
+  --color-danger-soft: #ffecef;
+  --color-info: #0365a0;
+  --color-info-soft: #e5f2ff;
 
-  --shadow-card: 0 1px 2px 0 rgb(24 24 27 / 0.04), 0 2px 8px -2px rgb(24 24 27 / 0.05);
-  --shadow-primary: 0 1px 2px 0 rgb(49 46 129 / 0.25), 0 4px 12px -4px rgb(79 70 229 / 0.45), inset 0 1px 0 0 rgb(255 255 255 / 0.16);
-  --shadow-pop: 0 10px 30px -10px rgb(24 24 27 / 0.18), 0 2px 6px -2px rgb(24 24 27 / 0.08);
+  /* Clay surfaces: a soft coloured drop shadow, a bright top edge and a gentle inner shade at the bottom. */
+  --shadow-card: 0 12px 28px -12px rgb(110 72 190 / 0.28), 0 3px 8px -2px rgb(110 72 190 / 0.1), inset 0 2px 1px 0 rgb(255 255 255 / 0.95), inset 0 -5px 10px -2px rgb(110 72 190 / 0.09);
+  --shadow-clay-sm: 0 6px 14px -6px rgb(110 72 190 / 0.3), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.9), inset 0 -3px 6px -1px rgb(110 72 190 / 0.1);
+  /* Pressed-in wells: fields, tracks and segmented controls. */
+  --shadow-inset: inset 2px 3px 6px 0 rgb(110 72 190 / 0.13), inset -2px -2px 5px 0 rgb(255 255 255 / 0.9);
+  --shadow-primary: 0 10px 20px -8px rgb(124 58 237 / 0.6), 0 3px 6px -2px rgb(124 58 237 / 0.25), inset 0 2px 1px 0 rgb(255 255 255 / 0.35), inset 0 -4px 8px -1px rgb(55 15 130 / 0.35);
+  --shadow-pop: 0 24px 50px -16px rgb(80 50 150 / 0.35), 0 4px 12px -4px rgb(80 50 150 / 0.15), inset 0 2px 1px 0 rgb(255 255 255 / 0.9);
 
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-scale-in: scale-in 160ms ease-out;
@@ -81,68 +94,84 @@
   @media screen {
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --color-bg: #0e0e11;
-    --color-surface: #17171b;
-    --color-subtle: #1e1e23;
-    --color-hover: #25252b;
-    --color-border: #2a2a31;
-    --color-border-strong: #3a3a43;
-    --color-fg: #f4f4f5;
-    --color-fg-2: #d4d4d8;
-    --color-muted: #a1a1aa;
-    --color-faint: #8b8b95;
-    --color-primary: #8b93ff;
-    --color-primary-hover: #a5abff;
-    --color-primary-soft: #22234a;
-    --color-primary-fg: #0e0e1c;
-    --color-success: #4ade80;
-    --color-success-soft: #10261a;
-    --color-warning: #fbbf24;
-    --color-warning-soft: #2a2010;
-    --color-danger: #f87171;
-    --color-danger-soft: #2c1515;
-    --color-info: #38bdf8;
-    --color-info-soft: #0e2231;
-    --color-chart-line: #8b93ff;
-    --color-chart-grid: #26262c;
-    --color-chart-axis: #a1a1aa;
-    --color-chart-cursor: #3a3a43;
-    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 2px 8px -2px rgb(0 0 0 / 0.35);
-    --shadow-pop: 0 10px 30px -10px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+    --color-bg: #17122a;
+    --color-surface: #231c3a;
+    --color-subtle: #2a2245;
+    --color-hover: #322950;
+    --color-border: #3a3159;
+    --color-border-strong: #4b4172;
+    --color-fg: #f6f2ff;
+    --color-fg-2: #ddd4f6;
+    --color-muted: #b2a8cf;
+    --color-faint: #8e84b0;
+    --color-primary: #c0a8ff;
+    --color-primary-hover: #d3c2ff;
+    --color-primary-soft: #33285a;
+    --color-primary-fg: #1b1033;
+    --color-clay-lavender: #2e2550;
+    --color-clay-pink: #3b2240;
+    --color-clay-peach: #3c2a27;
+    --color-clay-lemon: #36321f;
+    --color-clay-mint: #1f3631;
+    --color-clay-sky: #1f2d45;
+    --color-success: #5fe39c;
+    --color-success-soft: #13301f;
+    --color-warning: #ffc461;
+    --color-warning-soft: #302412;
+    --color-danger: #ff8fa0;
+    --color-danger-soft: #3a1823;
+    --color-info: #74ccff;
+    --color-info-soft: #112a3d;
+    --color-chart-line: #c0a8ff;
+    --color-chart-grid: #2e2649;
+    --color-chart-axis: #b2a8cf;
+    --color-chart-cursor: #4b4172;
+    --shadow-card: 0 14px 30px -12px rgb(0 0 0 / 0.6), 0 3px 8px -2px rgb(0 0 0 / 0.35), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08), inset 0 -5px 10px -2px rgb(0 0 0 / 0.3);
+    --shadow-clay-sm: 0 6px 14px -6px rgb(0 0 0 / 0.55), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08), inset 0 -3px 6px -1px rgb(0 0 0 / 0.3);
+    --shadow-inset: inset 2px 3px 6px 0 rgb(0 0 0 / 0.45), inset -1px -1px 3px 0 rgb(255 255 255 / 0.05);
+    --shadow-pop: 0 24px 50px -16px rgb(0 0 0 / 0.75), 0 4px 12px -4px rgb(0 0 0 / 0.45), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08);
   }
   }
   @media screen and (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      color-scheme: dark;
-      --color-bg: #0e0e11;
-      --color-surface: #17171b;
-      --color-subtle: #1e1e23;
-      --color-hover: #25252b;
-      --color-border: #2a2a31;
-      --color-border-strong: #3a3a43;
-      --color-fg: #f4f4f5;
-      --color-fg-2: #d4d4d8;
-      --color-muted: #a1a1aa;
-      --color-faint: #8b8b95;
-      --color-primary: #8b93ff;
-      --color-primary-hover: #a5abff;
-      --color-primary-soft: #22234a;
-      --color-primary-fg: #0e0e1c;
-      --color-success: #4ade80;
-      --color-success-soft: #10261a;
-      --color-warning: #fbbf24;
-      --color-warning-soft: #2a2010;
-      --color-danger: #f87171;
-      --color-danger-soft: #2c1515;
-      --color-info: #38bdf8;
-      --color-info-soft: #0e2231;
-      --color-chart-line: #8b93ff;
-      --color-chart-grid: #26262c;
-      --color-chart-axis: #a1a1aa;
-      --color-chart-cursor: #3a3a43;
-      --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 2px 8px -2px rgb(0 0 0 / 0.35);
-      --shadow-pop: 0 10px 30px -10px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
-    }
+    color-scheme: dark;
+    --color-bg: #17122a;
+    --color-surface: #231c3a;
+    --color-subtle: #2a2245;
+    --color-hover: #322950;
+    --color-border: #3a3159;
+    --color-border-strong: #4b4172;
+    --color-fg: #f6f2ff;
+    --color-fg-2: #ddd4f6;
+    --color-muted: #b2a8cf;
+    --color-faint: #8e84b0;
+    --color-primary: #c0a8ff;
+    --color-primary-hover: #d3c2ff;
+    --color-primary-soft: #33285a;
+    --color-primary-fg: #1b1033;
+    --color-clay-lavender: #2e2550;
+    --color-clay-pink: #3b2240;
+    --color-clay-peach: #3c2a27;
+    --color-clay-lemon: #36321f;
+    --color-clay-mint: #1f3631;
+    --color-clay-sky: #1f2d45;
+    --color-success: #5fe39c;
+    --color-success-soft: #13301f;
+    --color-warning: #ffc461;
+    --color-warning-soft: #302412;
+    --color-danger: #ff8fa0;
+    --color-danger-soft: #3a1823;
+    --color-info: #74ccff;
+    --color-info-soft: #112a3d;
+    --color-chart-line: #c0a8ff;
+    --color-chart-grid: #2e2649;
+    --color-chart-axis: #b2a8cf;
+    --color-chart-cursor: #4b4172;
+    --shadow-card: 0 14px 30px -12px rgb(0 0 0 / 0.6), 0 3px 8px -2px rgb(0 0 0 / 0.35), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08), inset 0 -5px 10px -2px rgb(0 0 0 / 0.3);
+    --shadow-clay-sm: 0 6px 14px -6px rgb(0 0 0 / 0.55), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08), inset 0 -3px 6px -1px rgb(0 0 0 / 0.3);
+    --shadow-inset: inset 2px 3px 6px 0 rgb(0 0 0 / 0.45), inset -1px -1px 3px 0 rgb(255 255 255 / 0.05);
+    --shadow-pop: 0 24px 50px -16px rgb(0 0 0 / 0.75), 0 4px 12px -4px rgb(0 0 0 / 0.45), inset 0 1.5px 1px 0 rgb(255 255 255 / 0.08);
+  }
   }
 }
 
@@ -159,7 +188,12 @@
     touch-action: manipulation;
   }
   body {
-    background: var(--color-bg);
+    background-color: var(--color-bg);
+    background-image:
+      radial-gradient(1200px 600px at 0% 0%, color-mix(in srgb, var(--color-clay-pink) 70%, transparent), transparent 60%),
+      radial-gradient(1000px 700px at 100% 20%, color-mix(in srgb, var(--color-clay-sky) 70%, transparent), transparent 60%),
+      radial-gradient(900px 600px at 50% 100%, color-mix(in srgb, var(--color-clay-mint) 55%, transparent), transparent 60%);
+    background-attachment: fixed;
     color: var(--color-fg);
     font-feature-settings: "cv11", "ss01";
   }
@@ -177,10 +211,11 @@
 
 /* Primary actions: a gentle top-to-bottom brand gradient with a coloured lift. */
 @utility btn-primary {
-  background-image: linear-gradient(180deg, #5d55f2, var(--color-brand));
+  background-image: linear-gradient(180deg, #8f55f5, var(--color-brand) 55%, #6d28d9);
   box-shadow: var(--shadow-primary);
   &:hover {
     background-image: linear-gradient(180deg, var(--color-brand), var(--color-brand-hover));
+    transform: translateY(-1px);
   }
   @media (forced-colors: active) {
     background-image: none;
@@ -189,6 +224,17 @@
 
 @utility bg-brand-gradient {
   background-image: linear-gradient(135deg, var(--color-brand), var(--color-accent));
+}
+
+/* Clay helpers: raised surface, small raised control, pressed-in well. */
+@utility clay {
+  box-shadow: var(--shadow-card);
+}
+@utility clay-sm {
+  box-shadow: var(--shadow-clay-sm);
+}
+@utility clay-inset {
+  box-shadow: var(--shadow-inset);
 }
 
 @utility tabular {

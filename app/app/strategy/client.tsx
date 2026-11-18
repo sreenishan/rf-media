@@ -231,7 +231,7 @@ function PillarDialog({ pillar, onClose }: { pillar: Partial<Pillar>; onClose: (
               </div>
             </Field>
           </div>
-          <label className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5 text-sm">
+          <label className="flex items-center justify-between rounded-2xl border border-border px-3 py-2.5 text-sm">
             <span>
               Active
               <span className="block text-xs text-muted">Paused pillars are excluded from plans and recommendations.</span>
@@ -322,7 +322,7 @@ function WeeklyPlanner({
                       <label
                         key={a.id}
                         className={cn(
-                          "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[13px] transition-colors",
+                          "flex cursor-pointer items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-[13px] transition-colors",
                           // The checkbox is sr-only, so show its keyboard focus on the chip.
                           "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
                           on ? "border-primary bg-primary-soft text-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:bg-subtle",
@@ -371,7 +371,7 @@ function WeeklyPlanner({
                 {items.length === 0 ? (
                   <p className="text-sm text-muted">Nothing to propose with the current settings.</p>
                 ) : (
-                  <ul className="divide-y divide-border rounded-lg border border-border">
+                  <ul className="divide-y divide-border rounded-2xl border border-border">
                     {items.map((it, idx) => (
                       <li key={idx} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start">
                         <div className="w-32 shrink-0 text-xs">

@@ -116,7 +116,7 @@ export function PlanForm({
                   <label
                     key={a.id}
                     className={cn(
-                      "flex cursor-pointer items-center gap-3 rounded-lg border p-2.5 text-sm transition-colors",
+                      "flex cursor-pointer items-center gap-3 rounded-2xl border p-2.5 text-sm transition-colors",
                       on ? "border-primary/40 bg-primary-soft/50" : "border-border hover:bg-subtle",
                       disabled && "cursor-not-allowed opacity-50",
                     )}
@@ -160,7 +160,7 @@ export function PlanForm({
               <legend className="mb-1.5 text-[13px] font-medium text-fg">Posting times</legend>
               <div className="flex flex-wrap gap-2">
                 {(["best", "custom"] as const).map((m) => (
-                  <label key={m} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm", timeMode === m ? "border-primary/40 bg-primary-soft/50" : "border-border hover:bg-subtle")}>
+                  <label key={m} className={cn("flex cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2 text-sm", timeMode === m ? "border-primary/40 bg-primary-soft/50" : "border-border hover:bg-subtle")}>
                     <input type="radio" name="pl-time-mode" className="accent-[var(--color-primary)]" checked={timeMode === m} onChange={() => setTimeMode(m)} />
                     {m === "best" ? "Best times" : "Choose times"}
                   </label>
@@ -247,7 +247,7 @@ export function PlanForm({
                 ))}
               </Select>
             </Field>
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border p-3 text-sm sm:col-span-2 xl:col-span-1 2xl:col-span-2">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-border p-3 text-sm sm:col-span-2 xl:col-span-1 2xl:col-span-2">
               <input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-primary)]" checked={videos} onChange={(e) => setVideos(e.target.checked)} />
               <span>
                 <span className="block font-medium text-fg">Include videos</span>

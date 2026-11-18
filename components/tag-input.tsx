@@ -39,7 +39,7 @@ export function TagInput({
   return (
     <div
       className={cn(
-        "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1.5 shadow-[var(--shadow-card)] focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15",
+        "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-surface px-2 py-1.5 shadow-[var(--shadow-card)] focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15",
         invalid && invalid !== "false" && "border-danger focus-within:border-danger focus-within:ring-danger/15",
       )}
     >
@@ -101,7 +101,7 @@ export function ChoiceChips<T extends string>({
               title={o.description}
               onClick={() => onChange(multiple ? (active ? value.filter((v) => v !== o.value) : [...value, o.value]) : [o.value])}
               className={cn(
-                "rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors",
+                "rounded-2xl border px-3 py-1.5 text-[13px] font-medium transition-colors",
                 active ? "border-primary bg-primary-soft text-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:bg-subtle",
               )}
             >

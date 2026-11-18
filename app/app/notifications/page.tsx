@@ -65,7 +65,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         actions={unread > 0 ? <MarkAllRead /> : null}
       />
       <div className="mb-4">
-        <div role="group" aria-label="Filter notifications" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5">
+        <div role="group" aria-label="Filter notifications" className="inline-flex items-center gap-0.5 rounded-2xl border border-border bg-subtle p-0.5">
           {[
             { key: "all", label: "All", href: "/app/notifications" },
             { key: "unread", label: "Unread", href: "/app/notifications?filter=unread" },

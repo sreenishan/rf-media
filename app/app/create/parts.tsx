@@ -59,7 +59,7 @@ export function StylePicker({ value, onChange, design, images, ready }: { value:
             aria-checked={on}
             onClick={() => onChange(style.id)}
             className={cn(
-              "group relative rounded-xl border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30",
+              "group relative rounded-2xl border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30",
               on ? "border-primary bg-primary-soft" : "border-border bg-surface hover:border-border-strong hover:bg-subtle",
             )}
           >
@@ -188,7 +188,7 @@ export function SlideEditor({
       </div>
 
       {slide.kind === "photo" && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-subtle p-3">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-subtle p-3">
           {slide.mediaId ? <MediaThumb asset={{ id: slide.mediaId, mimeType: "image/jpeg", fileName: photoName ?? "Photo" }} className="size-14 rounded-md" /> : <span className="flex size-14 items-center justify-center rounded-md bg-hover text-muted"><ImagePlus className="size-5" aria-hidden /></span>}
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-fg">{slide.mediaId ? (photoName ?? "Photo chosen") : "No photo yet"}</p>
@@ -331,7 +331,7 @@ export function BrandFields({ brand, onChange, accounts }: { brand: BrandMark; o
       </Field>
       <Field label="Badge colour" htmlFor="brand-color" optional hint="Leave as is to use the style's colour">
         <div className="flex items-center gap-2">
-          <input id="brand-color" type="color" value={brand.color || "#e8323b"} onChange={(e) => set("color", e.target.value)} className="h-11 w-14 cursor-pointer rounded-lg border border-border bg-surface p-1 sm:h-9" />
+          <input id="brand-color" type="color" value={brand.color || "#e8323b"} onChange={(e) => set("color", e.target.value)} className="h-11 w-14 cursor-pointer rounded-2xl border border-border bg-surface p-1 sm:h-9" />
           {brand.color && (
             <Button variant="ghost" size="sm" onClick={() => set("color", "")}>
               Use the style&apos;s colour

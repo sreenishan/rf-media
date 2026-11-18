@@ -40,11 +40,11 @@ export function VoiceExamples({ initial, candidates, readOnly }: { initial: stri
             {chosen.length > 0 && chosen.length < MIN_VOICE_EXAMPLES && ` · add ${MIN_VOICE_EXAMPLES - chosen.length} more for a reliable style`}
           </p>
           {chosen.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted">No examples yet. Drafts follow your tone setting above.</p>
+            <p className="rounded-2xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted">No examples yet. Drafts follow your tone setting above.</p>
           ) : (
             <ul className="space-y-2">
               {chosen.map((t, i) => (
-                <li key={t} className="flex items-start gap-2 rounded-lg border border-border bg-subtle/50 p-3 text-[13px]">
+                <li key={t} className="flex items-start gap-2 rounded-2xl border border-border bg-subtle/50 p-3 text-[13px]">
                   <span className="mt-0.5 text-xs font-medium text-muted tabular">{i + 1}</span>
                   <p className="min-w-0 flex-1 whitespace-pre-line text-fg-2">{t}</p>
                   {!readOnly && (
@@ -70,7 +70,7 @@ export function VoiceExamples({ initial, candidates, readOnly }: { initial: stri
                         type="button"
                         disabled={full}
                         onClick={() => add(c.text)}
-                        className={cn("flex w-full items-start gap-2.5 rounded-lg border border-border p-2.5 text-left text-[13px] transition-colors hover:border-primary/40 hover:bg-subtle", full && "cursor-not-allowed opacity-50")}
+                        className={cn("flex w-full items-start gap-2.5 rounded-2xl border border-border p-2.5 text-left text-[13px] transition-colors hover:border-primary/40 hover:bg-subtle", full && "cursor-not-allowed opacity-50")}
                       >
                         <PlatformIcon platform={c.platform} size="sm" />
                         <span className="line-clamp-2 min-w-0 flex-1 text-fg-2">{c.text}</span>

@@ -59,7 +59,7 @@ function NewWebhook({ canAdd }: { canAdd: boolean }) {
   });
   if (secret) {
     return (
-      <div className="rounded-lg border border-success/30 bg-success-soft p-4 text-sm">
+      <div className="rounded-2xl border border-success/30 bg-success-soft p-4 text-sm">
         <p className="font-medium text-success">Webhook added. Copy its signing secret into your receiver if it checks signatures.</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <code className="min-w-0 rounded bg-surface px-2 py-1 text-xs break-all text-fg">{secret}</code>
@@ -119,7 +119,7 @@ function EndpointCard({ ep, tz }: { ep: EndpointView; tz: string }) {
   const fmt = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz }).format(new Date(iso));
 
   return (
-    <li className="rounded-lg border border-border p-4">
+    <li className="rounded-2xl border border-border p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2">

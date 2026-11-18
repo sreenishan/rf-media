@@ -89,7 +89,7 @@ export default function FeaturesPage() {
             {/* Four-item groups go four across so no row is left with a lone card. */}
             <div className={cn("mt-8 grid gap-4 sm:grid-cols-2", g.items.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
               {g.items.map((f) => (
-                <div key={f.title} className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
+                <div key={f.title} className="rounded-[24px] bg-surface clay p-5 shadow-[var(--shadow-card)]">
                   <f.icon className="size-5 text-primary" />
                   <h3 className="mt-3 text-[15px] font-semibold">{f.title}</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.text}</p>

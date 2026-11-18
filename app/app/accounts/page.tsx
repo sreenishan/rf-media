@@ -122,7 +122,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                       {caps.length > 0 && (
                         <ul className="mt-2.5 grid gap-1.5 sm:grid-cols-3" aria-label={`What works with ${a.displayName}`}>
                           {caps.map((c) => (
-                            <li key={c.key} className="rounded-lg border border-border px-2.5 py-2">
+                            <li key={c.key} className="rounded-2xl border border-border px-2.5 py-2">
                               <p className="flex items-center gap-1.5 text-xs font-medium text-fg">
                                 <LevelIcon level={c.level} /> {c.label}: {c.summary}
                               </p>

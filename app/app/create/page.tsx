@@ -55,7 +55,7 @@ export default async function CreatePage() {
             <li key={m.href}>
               <Link
                 href={m.href}
-                className="group flex h-full items-center gap-3 rounded-xl border border-border bg-surface px-3.5 py-3 transition-colors hover:border-border-strong hover:bg-subtle focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
+                className="group flex h-full items-center gap-3 rounded-[24px] bg-surface clay px-3.5 py-3 transition-colors hover:border-border-strong hover:bg-subtle focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
               >
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-subtle text-muted group-hover:text-primary">
                   <m.icon className="size-4" aria-hidden />

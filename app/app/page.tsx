@@ -135,7 +135,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <ul className="grid flex-1 gap-2 sm:grid-cols-2">
               {setup.map((s) => (
                 <li key={s.label}>
-                  <Link href={s.href} className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2.5 text-sm transition-colors hover:border-border-strong hover:bg-subtle">
+                  <Link href={s.href} className="flex items-center gap-2.5 rounded-2xl border border-border px-3 py-2.5 text-sm transition-colors hover:border-border-strong hover:bg-subtle">
                     {s.done ? <CheckCircle2 className="size-4 shrink-0 text-success" aria-label="Done" /> : <Circle className="size-4 shrink-0 text-faint" aria-hidden />}
                     <span className={s.done ? "text-muted" : "font-medium text-fg"}>{s.label}</span>
                     {!s.done && <ArrowRight className="ml-auto size-3.5 shrink-0 text-faint" aria-hidden />}
@@ -241,7 +241,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <ul className="space-y-3">
                     {topRecs.map((r) => (
                       <li key={r.id}>
-                        <Link href={`/app/plan?status=${r.status}`} className="block rounded-lg border border-border p-3 transition-colors hover:border-border-strong hover:bg-subtle">
+                        <Link href={`/app/plan?status=${r.status}`} className="block rounded-2xl border border-border p-3 transition-colors hover:border-border-strong hover:bg-subtle">
                           <div className="mb-1.5 flex flex-wrap gap-1.5">
                             <PriorityBadge level={r.priority} />
                             <EffortBadge level={r.effort} />

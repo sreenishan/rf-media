@@ -85,7 +85,7 @@ export function PostPreview(props: Props) {
   if (p.id === "instagram") {
     const ratio = props.format === "reel" || props.format === "story" ? "aspect-[9/16] max-h-[460px]" : "aspect-[4/5]";
     return (
-      <div className="overflow-hidden rounded-xl border border-border bg-white text-[13px] text-zinc-900">
+      <div className="overflow-hidden rounded-2xl border border-border bg-white text-[13px] text-zinc-900">
         <div className="flex items-center gap-2 px-3 py-2.5">
           {avatar}
           <span className="font-semibold">{props.username}</span>
@@ -107,7 +107,7 @@ export function PostPreview(props: Props) {
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-white text-[13px] text-zinc-900">
+    <div className="overflow-hidden rounded-2xl border border-border bg-white text-[13px] text-zinc-900">
       <div className="flex items-center gap-2 px-3 pt-3">
         {avatar}
         <div className="min-w-0 leading-tight">

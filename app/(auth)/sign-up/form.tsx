@@ -57,7 +57,7 @@ export function SignUpForm({ next }: { next?: string }) {
         </p>
       )}
       {error && !Object.keys(fieldErrors).length && (
-        <p role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
+        <p role="alert" className="flex items-start gap-2.5 rounded-2xl border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           {error}
         </p>

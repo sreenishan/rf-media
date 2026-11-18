@@ -23,7 +23,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className="z-50 max-w-xs rounded-md bg-zinc-900 px-2.5 py-1.5 text-xs leading-relaxed text-white shadow-[var(--shadow-pop)] animate-fade-in"
+          className="z-50 max-w-xs rounded-xl bg-[#2b2142] px-3 py-2 text-xs leading-relaxed text-white shadow-[var(--shadow-pop)] animate-fade-in"
         >
           {content}
         </TooltipPrimitive.Content>
@@ -74,7 +74,7 @@ export function InfoTip({ children, className }: { children: React.ReactNode; cl
           onPointerDownOutside={(e) => {
             if (trigger.current?.contains(e.target as Node)) e.preventDefault();
           }}
-          className="z-50 max-w-xs rounded-md bg-zinc-900 px-2.5 py-1.5 text-xs leading-relaxed text-white shadow-[var(--shadow-pop)] animate-fade-in"
+          className="z-50 max-w-xs rounded-xl bg-[#2b2142] px-3 py-2 text-xs leading-relaxed text-white shadow-[var(--shadow-pop)] animate-fade-in"
         >
           {children}
         </TooltipPrimitive.Content>

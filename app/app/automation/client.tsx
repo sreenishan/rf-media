@@ -78,7 +78,7 @@ export function ModeChooser({ mode, requireApproval, canEdit }: { mode: "approva
               disabled={!canEdit || selected || blocked || set.pending}
               onClick={() => (o.value === "automatic" ? setOpen(true) : set.run({ mode: "approval", consent: false }))}
               className={cn(
-                "rounded-xl border p-4 text-left transition-colors disabled:cursor-default",
+                "rounded-2xl border p-4 text-left transition-colors disabled:cursor-default",
                 selected ? "border-primary/50 bg-primary-soft/50 ring-1 ring-primary/30" : "border-border hover:bg-subtle",
                 (blocked || !canEdit) && !selected && "opacity-60",
               )}

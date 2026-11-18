@@ -64,7 +64,7 @@ export default async function BestTimePage({ searchParams }: { searchParams: Pro
             <ParamSelect name="account" value={sp.account ?? ""} label="All accounts" ariaLabel="Account" options={accounts.map((a) => ({ value: a.id, label: `${getPlatform(a.platform).name} · ${a.displayName}` }))} />
             <ParamSelect name="format" value={sp.format ?? ""} label="All formats" ariaLabel="Format" options={formats.map((f) => ({ value: f, label: FORMAT_LABELS[f as Format] }))} />
             {/* Not a filter: decides what "best" means, so both options stay visible. */}
-            <div role="group" aria-label="Rank windows by" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-subtle p-0.5">
+            <div role="group" aria-label="Rank windows by" className="inline-flex items-center gap-0.5 rounded-2xl border border-border bg-subtle p-0.5">
               {METRICS.map(([m, l]) => (
                 <NavLink
                   key={m}
