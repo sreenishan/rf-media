@@ -14,7 +14,7 @@ import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin"
 import { InstagramError, syncInstagramAccount } from "@/lib/integrations/instagram";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
-import { automatePlanPost } from "@/lib/plan-automation";
+import { automatePlanPost, onAutomationFailure } from "@/lib/plan-automation";
 import { findPlaceholder } from "@/lib/ai/review";
 import { runMediaCleanup } from "@/lib/media-cleanup";
 import { withoutReminder } from "@/lib/content-schedule";
@@ -149,6 +149,7 @@ async function processJob(claimed: Job, workerId: string): Promise<JobResult> {
     const retryAt = willRetry ? new Date(Date.now() + retryDelayMs(job.attempts, retryAfterMs)) : null;
     if (job.type === "publish_content") await onPublishFailure(job, message, retryAt);
     if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, message, willRetry);
+    if (job.type === "automate_plan_post" && !willRetry) await onAutomationFailure(JSON.parse(job.payload).contentId, message);
     return { id: job.id, type: job.type, outcome: willRetry ? "retrying" : "failed" };
   }
 }

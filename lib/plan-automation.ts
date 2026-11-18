@@ -206,3 +206,8 @@ async function held(id: string, reason: string): Promise<string> {
   if (moved.count) await db.contentActivity.create({ data: { contentItemId: id, action: "submitted", note: `Sent for approval: fully automatic mode couldn't finish it. ${reason}`.slice(0, 1000) } });
   return "review";
 }
+
+/** The automatic finish failed for good: the post goes to Approvals so a person finishes it, instead of staying a draft unseen. */
+export async function onAutomationFailure(contentId: string, message: string) {
+  await held(contentId, `Something went wrong: ${message}`);
+}

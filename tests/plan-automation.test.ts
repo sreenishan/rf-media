@@ -85,3 +85,15 @@ describe("fully automatic plan posts", () => {
     expect((await db.contentItem.findUniqueOrThrow({ where: { id: late.id } })).status).toBe("review");
   });
 });
+
+describe("when the automatic finish fails for good", () => {
+  it("sends the post to Approvals with the reason", async () => {
+    const { onAutomationFailure } = await import("@/lib/plan-automation");
+    const u = await db.user.create({ data: { email: `autofail${Date.now()}@example.test`, name: "Owner", passwordHash: "x" } });
+    const ws = await db.workspace.create({ data: { name: "Fail WS", ownerUserId: u.id } });
+    const item = await db.contentItem.create({ data: { workspaceId: ws.id, createdById: u.id, title: "T", caption: "C", status: "draft" } });
+    await onAutomationFailure(item.id, "Storage is full.");
+    expect((await db.contentItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe("review");
+    expect((await db.contentActivity.findFirst({ where: { contentItemId: item.id } }))?.note).toMatch(/Storage is full/);
+  });
+});
