@@ -73,7 +73,7 @@ Same submission, same reviewer login. The Facebook Page (Rapdfly Private Limited
 
 ### pages_read_engagement
 
-> RF Media reads the connected Page's basic details (name, profile picture, follower count) and its posts' engagement (reactions, comments, shares) so the business can see on the Connected accounts and Post status pages that its posts went out and how they did. Nothing is shown outside the business's own workspace.
+> RF Media reads the connected Page's basic details (name and profile picture) and the Page's own recent posts. It uses them to show the Page on the Connected accounts page and to confirm that a post RF Media published really went out, so the business sees it as Published with a link on the Post status page. This data is shown only to members of the business's own workspace.
 
 ### pages_manage_posts
 
@@ -111,7 +111,11 @@ Meta lets you upload the same screencast for several permissions. Three short vi
 - On Windows 11: **Snipping Tool → Record** (or Win + Shift + R), select the browser window, Start. Stop saves an MP4. Trim the start and end in Clipchamp if needed.
 - Posts made while the app is still in Development mode are visible only to people with a role on the app. That's expected; reviewers know it.
 
-## 5. After approval
+## 5. Submitted
+
+Submission prepared on 18 Nov 2026 (RF Media Social is a Tech Provider; unused Instagram permissions ads_management, ads_read, instagram_manage_comments and instagram_manage_messages were removed from the use case). Data handling: processors Vercel Inc. (USA, Singapore), Neon Inc. (Singapore), Groq Inc. (USA); responsible entity Rapdfly Private Limited, India; no national security disclosures; no formal authority-request policy yet. Website platform: https://rf-media-staging.vercel.app/.
+
+## 6. After approval
 
 1. App Review shows each permission as **Advanced Access** approved.
 2. Switch the app to **Live** (top of the app dashboard).
