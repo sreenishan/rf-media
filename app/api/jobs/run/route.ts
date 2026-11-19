@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
-import { JOB_RUN_BUDGET_MS, PLAN_JOB_TYPES, runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
+import { JOB_RUN_BUDGET_MS, PLAN_JOB_TYPES, runDueJobs, runPlanDrafts, runPlanVideos, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { runAutoContinue, runAutoStart } from "@/lib/automation";
@@ -48,6 +48,13 @@ async function run(req: Request) {
   // AI drafting for content plans gets at most what's left of the first 40 seconds, so a long
   // publishing run can't push the call past its limit. Drafts that don't fit wait for the next call.
   const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued || autoStarted.plansStarted ? 10_000 : 30_000, 40_000 - elapsed())) });
+  // A plan post's video (drawing and encoding takes a while): one per run, only with enough time left.
+  const videos = elapsed() < 30_000
+    ? await runPlanVideos().catch((err) => {
+        console.error("[automation] video failed", err instanceof Error ? err.message : err);
+        return [];
+      })
+    : [];
   // Campaign alerts never repeat within a week, so running them on every call is safe.
   const alerts = await runCampaignAlerts().catch((err) => {
     console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);
@@ -58,7 +65,7 @@ async function run(req: Request) {
     console.error("[recurring] failed", err instanceof Error ? err.message : err);
     return { recurringDraftsCreated: 0, error: true };
   });
-  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, ...continued, ...autoStarted, accountsScheduled: scheduled, ...alerts, ...recurring });
+  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, planVideos: videos.length, ...continued, ...autoStarted, accountsScheduled: scheduled, ...alerts, ...recurring });
 }
 
 export const GET = run;

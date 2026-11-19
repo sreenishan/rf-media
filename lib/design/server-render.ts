@@ -12,7 +12,7 @@ import type { Design } from "./types";
  */
 let fontsReady = false;
 
-function registerFonts() {
+export function registerFonts() {
   if (fontsReady) return;
   const dir = path.join(process.cwd(), "public", "fonts");
   const seen = new Set<string>();

@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { stringList, toJson } from "@/lib/json";
 import { getObject } from "@/lib/media";
-import { automatePlanPost, automationJobKey, VIDEO_WAIT_BEFORE_MS } from "@/lib/plan-automation";
+import { automatePlanPost, automationJobKey, onVideoFailure, renderPlanVideo } from "@/lib/plan-automation";
+import type { Design } from "@/lib/design/types";
 import { flaggedPhrases, removeUnsupported } from "@/lib/post-cleanup";
 
 describe("removing what the AI couldn't confirm", () => {
@@ -58,18 +59,33 @@ describe("fully automatic plan posts", () => {
     expect(await db.contentActivity.findFirst({ where: { contentItemId: item.id, action: "edited" } })).toMatchObject({ note: expect.stringMatching(/Removed claims.*Made a photo/) });
   });
 
-  it("lets a Reel wait for a video, then posts it as a photo shortly before its time", async () => {
-    const due = new Date(Date.now() + 3 * 86400_000);
-    const reel = await post({ format: "video", scheduledAt: due, script: "0-3s: hook" });
-    expect(await automatePlanPost(reel.id)).toBe("waiting for a video");
-    const job = await db.job.findUniqueOrThrow({ where: { idempotencyKey: automationJobKey(reel.id, "after-video-wait") } });
-    expect(job.runAt.getTime()).toBe(due.getTime() - VIDEO_WAIT_BEFORE_MS);
+  it("makes a Reel's video on the server, then schedules it", async () => {
+    const reel = await post({ format: "video", script: "0-3s: hook", caption: "Our sourdough is baked by hand. Real butter only." });
+    expect(await automatePlanPost(reel.id)).toBe("making a video");
+    const job = await db.job.findUniqueOrThrow({ where: { idempotencyKey: automationJobKey(reel.id, "video") } });
+    expect(job.type).toBe("render_plan_video");
+    const { design } = JSON.parse(job.payload) as { design: Design };
+    expect(design).toMatchObject({ mode: "video", size: "story" });
     expect((await db.contentItem.findUniqueOrThrow({ where: { id: reel.id } })).status).toBe("draft");
 
-    expect(await automatePlanPost(reel.id, new Date(due.getTime() - VIDEO_WAIT_BEFORE_MS + 60_000))).toBe("scheduled");
+    expect(await renderPlanVideo(reel.id, design)).toBe("scheduled");
     const after = await db.contentItem.findUniqueOrThrow({ where: { id: reel.id } });
-    expect(after.format).toBe("post");
-    expect(stringList(after.mediaAssetIds)).toHaveLength(1);
+    expect(after.format).toBe("video");
+    const [videoId] = stringList(after.mediaAssetIds);
+    const video = await db.mediaAsset.findUniqueOrThrow({ where: { id: videoId! } });
+    expect(video).toMatchObject({ mimeType: "video/mp4", width: 720, height: 1280, folder: "Designs" });
+    expect(video.durationSeconds).toBeGreaterThanOrEqual(3);
+    expect((await getObject(video.storagePath)).subarray(4, 8).toString()).toBe("ftyp");
+    await db.job.delete({ where: { id: job.id } });
+  }, 60_000);
+
+  it("posts a Reel as a photo when its video can't be made", async () => {
+    const reel = await post({ format: "reel" });
+    await onVideoFailure(reel.id, "ffmpeg is missing");
+    expect((await db.contentItem.findUniqueOrThrow({ where: { id: reel.id } })).format).toBe("post");
+    expect(await db.job.findUnique({ where: { idempotencyKey: automationJobKey(reel.id, "photo-instead") } })).not.toBeNull();
+    expect(await automatePlanPost(reel.id)).toBe("scheduled");
+    await db.job.deleteMany({ where: { idempotencyKey: automationJobKey(reel.id, "photo-instead") } });
   });
 
   it("keeps a post's own video and doesn't touch posts outside fully automatic mode", async () => {

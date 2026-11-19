@@ -14,22 +14,21 @@ import { parsePlanSettings } from "@/lib/content-plan";
 import { scheduleAt } from "@/lib/content-schedule";
 import { enqueue, JobDeferred } from "@/lib/jobs/queue";
 import { isVideoFormat } from "@/lib/platforms";
-import { fallbackScenes, planVideoTopic } from "@/lib/plan-video";
+import { fallbackScenes, PLAN_VIDEO_SCENES, PLAN_VIDEO_SECONDS, planVideoTopic } from "@/lib/plan-video";
 import { flaggedPhrases, removeUnsupported } from "@/lib/post-cleanup";
-import { saveDesignPhotos, workspaceBrandMark } from "@/lib/design-photo";
+import { saveDesignPhotos, saveDesignVideo, workspaceBrandMark } from "@/lib/design-photo";
 import { designProblems } from "@/lib/design/slides";
 import type { Design, DesignMode, StyleId } from "@/lib/design/types";
 import type { GenerateInput } from "@/lib/validation";
 
 /**
  * Fully automatic mode, for every content-plan post once its draft is written: fix what the AI flagged,
- * give the post a branded photo when it has no media, and schedule it at its planned time. A post that
- * still can't go out on its own goes to Approvals with the reason. Runs as the "automate_plan_post" job.
+ * give the post a branded photo (or, for Reels and videos, a short video made on the server) when it has
+ * no media, and schedule it at its planned time. A post that still can't go out on its own is skipped,
+ * with the reason. Runs as the "automate_plan_post" job; videos are drawn by the "render_plan_video" job.
  */
 
-/** Reel and video posts wait this long before their time for someone to make a video, then become photo posts. */
-export const VIDEO_WAIT_BEFORE_MS = 6 * 3600_000;
-/** The look of automatic photos: the same as the Neon Reels. */
+/** The look of automatic photos and videos: the same as the Neon Reels. */
 const AUTO_STYLE: StyleId = "neon";
 
 export const automationJobKey = (contentId: string, stage = "run") => `plan-auto:${contentId}:${stage}`;
@@ -129,21 +128,22 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
     notes.push("Removed claims the AI couldn't confirm.");
   }
 
-  // 2. Media: a branded photo for posts without one. Reels and videos wait for someone to make a video first.
+  // 2. Media: a short video for Reels and videos (drawn by its own job), a branded photo for the rest.
   let mediaIds = stringList(item.mediaAssetIds);
   let altText = post.altText;
+  if (!mediaIds.length && post.caption.trim() && isVideoFormat(post.format)) {
+    const slides = await designWords(item.workspaceId, plan.createdById, plan.id, post, brand, settings.language, "video", PLAN_VIDEO_SCENES, source);
+    const design: Design = { style: AUTO_STYLE, mode: "video", size: "story", slides, brand: await workspaceBrandMark(item.workspaceId) };
+    if (!designProblems(design).length && slides.length >= 2) {
+      if (!(await saveFields(item.id, post, flags, mediaIds, altText))) return "skipped: changed while automating";
+      if (notes.length) await db.contentActivity.create({ data: { contentItemId: item.id, action: "edited", note: `Automatic mode: ${notes.join(" ")}`.slice(0, 1000) } });
+      await enqueue("render_plan_video", automationJobKey(item.id, "video"), { contentId: item.id, design }, { workspaceId: item.workspaceId, maxAttempts: 3 });
+      return "making a video";
+    }
+    post = { ...post, format: "post", script: "" };
+    notes.push("Its words didn't fit a video, so it's posted as a photo.");
+  }
   if (!mediaIds.length && post.caption.trim()) {
-    const due = item.scheduledAt?.getTime() ?? now.getTime();
-    if (isVideoFormat(post.format) && due - now.getTime() > VIDEO_WAIT_BEFORE_MS) {
-      // Saved fixes stay; the job runs again shortly before the post's time.
-      await saveFields(item.id, post, flags, mediaIds, altText);
-      await enqueue("automate_plan_post", automationJobKey(item.id, "after-video-wait"), { contentId: item.id }, { workspaceId: item.workspaceId, runAt: new Date(due - VIDEO_WAIT_BEFORE_MS), maxAttempts: 3 });
-      return "waiting for a video";
-    }
-    if (isVideoFormat(post.format)) {
-      post = { ...post, format: "post", script: "" };
-      notes.push("Nobody made a video in time, so it's posted as a photo.");
-    }
     const mode: DesignMode = post.format === "carousel" ? "carousel" : "single";
     const count = mode === "carousel" ? 5 : 1;
     const slides = await designWords(item.workspaceId, plan.createdById, plan.id, post, brand, settings.language, mode, count, source);
@@ -170,6 +170,35 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
     if (!(err instanceof UserError)) throw err;
     return held(item.id, err.message);
   }
+}
+
+/**
+ * Draws a plan post's video on the server, saves it to the media library and puts it on the post, then
+ * finishes the post (schedules it). The "render_plan_video" job: one per scheduler run, as it's slow.
+ */
+export async function renderPlanVideo(contentId: string, design: Design): Promise<string> {
+  const item = await db.contentItem.findUnique({ where: { id: contentId }, select: { id: true, workspaceId: true, status: true, format: true, mediaAssetIds: true, altText: true, contentPlanId: true } });
+  if (!item?.contentPlanId || item.status !== "draft") return `skipped: status ${item?.status ?? "removed"}`;
+  if (!isVideoFormat(item.format) || stringList(item.mediaAssetIds).length) return automatePlanPost(contentId);
+  const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId }, select: { createdById: true } });
+  if (!plan) return "skipped: plan removed";
+  const saved = await saveDesignVideo(item.workspaceId, plan.createdById, design, PLAN_VIDEO_SECONDS);
+  const res = await db.contentItem.updateMany({
+    where: { id: contentId, status: "draft", mediaAssetIds: item.mediaAssetIds },
+    data: { mediaAssetIds: toJson([saved.id]), altText: item.altText || saved.altText },
+  });
+  if (!res.count) return "skipped: changed while making the video";
+  await db.contentActivity.create({ data: { contentItemId: contentId, action: "edited", note: `Automatic mode: Made a ${Math.round(saved.seconds)}-second video for it.` } });
+  return automatePlanPost(contentId);
+}
+
+/** The video couldn't be made: the post goes out as a photo instead of being skipped. */
+export async function onVideoFailure(contentId: string, message: string) {
+  const res = await db.contentItem.updateMany({ where: { id: contentId, status: "draft", format: { in: ["reel", "video"] }, mediaAssetIds: "[]" }, data: { format: "post", script: "" } });
+  if (!res.count) return;
+  await db.contentActivity.create({ data: { contentItemId: contentId, action: "edited", note: `Automatic mode: The video couldn't be made (${message}), so it's posted as a photo.`.slice(0, 1000) } });
+  const item = await db.contentItem.findUniqueOrThrow({ where: { id: contentId }, select: { workspaceId: true } });
+  await enqueue("automate_plan_post", automationJobKey(contentId, "photo-instead"), { contentId }, { workspaceId: item.workspaceId, maxAttempts: 3 });
 }
 
 /** The words for an automatic photo: AI slides from the post, or the post's own sentences when they'd add a claim. */

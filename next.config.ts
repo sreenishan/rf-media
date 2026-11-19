@@ -9,8 +9,9 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "25mb" } },
   // Server-side design rendering (lib/design/server-render.ts): the native canvas library stays out of
   // the bundle, and its fonts (in public/, normally served by the CDN only) ship with the functions.
-  serverExternalPackages: ["@napi-rs/canvas"],
-  outputFileTracingIncludes: { "/**": ["./public/fonts/**/*"] },
+  // Server-made videos (lib/design/server-video.ts) use ffmpeg-static's binary, which only the scheduler needs.
+  serverExternalPackages: ["@napi-rs/canvas", "ffmpeg-static"],
+  outputFileTracingIncludes: { "/**": ["./public/fonts/**/*"], "/api/jobs/run": ["./node_modules/ffmpeg-static/ffmpeg*"] },
   async headers() {
     return [
       {

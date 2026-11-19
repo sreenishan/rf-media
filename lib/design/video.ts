@@ -45,12 +45,15 @@ export function scenesAt(t: number, n: number, seconds: number): VisibleScene[] 
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-function makeCanvas(w: number, h: number) {
+/** Makes an offscreen canvas: a browser canvas by default, a Skia canvas on the server. */
+export type MakeCanvas = (w: number, h: number) => HTMLCanvasElement;
+
+const browserCanvas: MakeCanvas = (w, h) => {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   return c;
-}
+};
 
 /**
  * Draws video frames. Each scene is drawn once as a still background (with badge and footer) and a
@@ -64,6 +67,7 @@ export class VideoComposer {
     private design: Design,
     private seconds: number,
     private images: Images,
+    private makeCanvas: MakeCanvas = browserCanvas,
   ) {}
 
   get duration() {
@@ -81,10 +85,10 @@ export class VideoComposer {
       const photo = this.design.slides[i]?.kind === "photo";
       let back: HTMLCanvasElement | null = null;
       if (!photo) {
-        back = makeCanvas(width, height);
+        back = this.makeCanvas(width, height);
         renderSlide(back.getContext("2d")!, this.design, i, { layer: "back", images: this.images });
       }
-      const front = makeCanvas(WIDTH, PAGE_HEIGHT);
+      const front = this.makeCanvas(WIDTH, PAGE_HEIGHT);
       renderSlide(front.getContext("2d")!, this.design, i, { layer: "front", images: this.images });
       l = { back, front };
       this.cache.set(i, l);

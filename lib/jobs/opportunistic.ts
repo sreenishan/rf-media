@@ -22,7 +22,7 @@ export async function runDueJobsOpportunistically(now = Date.now()) {
   lastRunAt = now;
   const due = await db.job.count({ where: { status: "queued", runAt: { lte: new Date(now) } } });
   if (due === 0) return { ran: true as const, processed: 0 };
-  const results = await runDueJobs(10, { excludeTypes: ["generate_plan_post"] });
+  const results = await runDueJobs(10, { excludeTypes: ["generate_plan_post", "render_plan_video"] });
   const drafts = await runPlanDrafts({ budgetMs: 20_000 });
   return { ran: true as const, processed: results.length + drafts.length };
 }

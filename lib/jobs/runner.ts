@@ -14,7 +14,8 @@ import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin"
 import { InstagramError, syncInstagramAccount } from "@/lib/integrations/instagram";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
 import { draftPlanPost, onPlanDraftFailure } from "@/lib/content-plan-run";
-import { automatePlanPost, onAutomationFailure } from "@/lib/plan-automation";
+import { automatePlanPost, onAutomationFailure, onVideoFailure, renderPlanVideo } from "@/lib/plan-automation";
+import type { Design } from "@/lib/design/types";
 import { findPlaceholder } from "@/lib/ai/review";
 import { runMediaCleanup } from "@/lib/media-cleanup";
 import { withoutReminder } from "@/lib/content-schedule";
@@ -46,8 +47,12 @@ function withoutPublishing(filter: JobFilter): JobFilter | null {
   return { excludeTypes: [...(filter.excludeTypes ?? []), "publish_content"] };
 }
 
-/** Content-plan work (AI drafts, then fully automatic finishing): slow AI calls, run by runPlanDrafts, never inline. */
-export const PLAN_JOB_TYPES: JobType[] = ["generate_plan_post", "automate_plan_post"];
+/**
+ * Content-plan work (AI drafts, fully automatic finishing, and server-made videos): slow, so never run
+ * inline. runPlanDrafts takes the AI work and runPlanVideos the videos, one per scheduler run.
+ */
+export const PLAN_JOB_TYPES: JobType[] = ["generate_plan_post", "automate_plan_post", "render_plan_video"];
+const PLAN_AI_TYPES: JobType[] = ["generate_plan_post", "automate_plan_post"];
 
 /**
  * Processes due jobs. Safe to run concurrently from several workers. Jobs are claimed a few at a
@@ -106,6 +111,7 @@ async function giveUpOnCutOffJobs(workerId: string) {
       if (job.type === "generate_plan_post") {
         await onPlanDraftFailure(JSON.parse(job.payload).contentId, "Writing this draft kept getting cut off before it finished, so RF Media stopped trying.", false);
       }
+      if (job.type === "render_plan_video") await onVideoFailure(JSON.parse(job.payload).contentId, "making it kept getting cut off");
       await failJob(job.id, job.attempts, job.maxAttempts, `Gave up after ${job.attempts} attempts: the run kept getting cut off before it finished (timed out or stopped).`, false);
     } catch (err) {
       // The job stays locked to this worker; once that lock expires, a later run tries again.
@@ -150,6 +156,7 @@ async function processJob(claimed: Job, workerId: string): Promise<JobResult> {
     if (job.type === "publish_content") await onPublishFailure(job, message, retryAt);
     if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, message, willRetry);
     if (job.type === "automate_plan_post" && !willRetry) await onAutomationFailure(JSON.parse(job.payload).contentId, message);
+    if (job.type === "render_plan_video" && !willRetry) await onVideoFailure(JSON.parse(job.payload).contentId, message);
     return { id: job.id, type: job.type, outcome: willRetry ? "retrying" : "failed" };
   }
 }
@@ -166,7 +173,7 @@ export async function runPlanDrafts(opts: { budgetMs?: number; concurrency?: num
   await giveUpOnCutOffJobs(workerId);
   const results: JobResult[] = [];
   while (Date.now() - started < budget) {
-    const jobs = await claimDueJobs(workerId, concurrency, { types: PLAN_JOB_TYPES });
+    const jobs = await claimDueJobs(workerId, concurrency, { types: PLAN_AI_TYPES });
     if (!jobs.length) break;
     const batch = await Promise.all(jobs.map((job) => processJob(job, workerId)));
     results.push(...batch);
@@ -176,6 +183,14 @@ export async function runPlanDrafts(opts: { budgetMs?: number; concurrency?: num
   return results;
 }
 
+/** Makes at most one plan post's video (it takes several seconds of drawing and encoding). */
+export async function runPlanVideos() {
+  const workerId = `video-${randomUUID().slice(0, 8)}`;
+  await giveUpOnCutOffJobs(workerId);
+  const [job] = await claimDueJobs(workerId, 1, { types: ["render_plan_video"] });
+  return job ? [await processJob(job, workerId)] : [];
+}
+
 async function handle(job: Job): Promise<string> {
   const payload = JSON.parse(job.payload) as Record<string, string>;
   if (job.type === "publish_content") return handlePublish(job, payload.contentId!, payload.scheduledAt!);
@@ -183,6 +198,7 @@ async function handle(job: Job): Promise<string> {
   if (job.type === "deliver_webhook") return deliverWebhook(payload.deliveryId!);
   if (job.type === "generate_plan_post") return draftPlanPost(payload.contentId!);
   if (job.type === "automate_plan_post") return automatePlanPost(payload.contentId!);
+  if (job.type === "render_plan_video") return renderPlanVideo(payload.contentId!, (payload as unknown as { design: Design }).design);
   if (job.type === "cleanup_media") return runMediaCleanup(job);
   throw new PublishError(`Unknown job type ${job.type}`, false);
 }
