@@ -109,6 +109,19 @@ describe("fully automatic plan posts", () => {
     expect(await db.contentActivity.findFirst({ where: { contentItemId: late.id, note: { contains: "planned time had passed" } } })).not.toBeNull();
   });
 
+  it("never takes a slot another post is planned for, and moves an on-time post off a taken slot", async () => {
+    const own = (await db.socialAccount.create({ data: { workspaceId, platform: "linkedin", platformAccountId: `slot-${Date.now()}`, username: "slot", displayName: "Slot", isDemo: true } })).id;
+    const { nextFreeTime } = await import("@/lib/plan-automation");
+    const planned = new Date(Date.now() - 3600_000);
+    // A draft waiting for tomorrow's slot: the late post goes the day after.
+    const waiting = await post({ socialAccountId: own, scheduledAt: new Date(planned.getTime() + 86_400_000) });
+    const late = await post({ socialAccountId: own, scheduledAt: planned });
+    expect((await nextFreeTime(own, late.id, planned))!.getTime()).toBe(planned.getTime() + 2 * 86_400_000);
+    // Something already scheduled at the waiting draft's time: it moves a day on.
+    await post({ socialAccountId: own, status: "scheduled", scheduledAt: waiting.scheduledAt });
+    expect((await nextFreeTime(own, waiting.id, waiting.scheduledAt))!.getTime()).toBe(waiting.scheduledAt!.getTime() + 86_400_000);
+  });
+
   it("keeps a planned time that is still ahead", async () => {
     const item = await post({ scheduledAt: new Date(Date.now() + 86_400_000) });
     const { nextFreeTime } = await import("@/lib/plan-automation");

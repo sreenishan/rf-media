@@ -164,12 +164,13 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
   const when = await nextFreeTime(item.socialAccountId, item.id, item.scheduledAt, now);
   if (!when) return held(item.id, "Its planned time has passed and no free time was found in the next two weeks.");
   const moved = !item.scheduledAt || when.getTime() !== item.scheduledAt.getTime();
+  const late = !item.scheduledAt || item.scheduledAt.getTime() < now.getTime() + 5 * 60_000;
   const member = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: plan.createdById, status: "active" }, include: { user: { select: { id: true, emailVerifiedAt: true } } } });
   if (!member) return held(item.id, "The person who set up this plan is no longer in the workspace.");
   try {
     const tz = item.socialAccount.timezone || "Asia/Kolkata";
     const note = moved
-      ? `Scheduled automatically (fully automatic mode). Its planned time had passed, so it goes out ${formatInZone(when, tz)} instead.`
+      ? `Scheduled automatically (fully automatic mode). ${late ? "Its planned time had passed" : "Another post was already scheduled close to its planned time"}, so it goes out ${formatInZone(when, tz)} instead.`
       : "Scheduled automatically (fully automatic mode)";
     await scheduleAt({ user: member.user, workspace: ws }, item.id, when, { note });
     return "scheduled";
@@ -184,16 +185,24 @@ const LATE_LEAD_MS = 30 * 60_000;
 const SPACING_MS = 3 * 3600_000;
 
 /**
- * The post's planned time, or, when that has passed, the same time of day on the next day that is at
- * least 30 minutes away and at least 3 hours from the account's other scheduled posts (two weeks at most).
+ * When the post goes out: its planned time when that is still ahead and at least 3 hours from the
+ * account's other scheduled posts; otherwise the same time of day on the next day that is at least
+ * 30 minutes away and 3 hours from the account's other posts. A late post also keeps clear of the
+ * times other unfinished posts are planned for, so it never takes a slot another post is waiting for.
+ * Looks two weeks ahead at most.
  */
 export async function nextFreeTime(accountId: string | null, contentId: string, planned: Date | null, now = new Date()): Promise<Date | null> {
   const earliest = now.getTime() + LATE_LEAD_MS;
-  if (planned && planned.getTime() >= now.getTime() + 5 * 60_000) return planned;
+  const onTime = !!planned && planned.getTime() >= now.getTime() + 5 * 60_000;
   let t = planned?.getTime() ?? earliest;
-  while (t < earliest) t += 86_400_000;
+  while (!onTime && t < earliest) t += 86_400_000;
   const others = await db.contentItem.findMany({
-    where: { socialAccountId: accountId, id: { not: contentId }, status: { in: ["scheduled", "publishing"] }, scheduledAt: { gte: new Date(t - SPACING_MS), lte: new Date(t + 15 * 86_400_000) } },
+    where: {
+      socialAccountId: accountId,
+      id: { not: contentId },
+      status: { in: onTime ? ["scheduled", "publishing"] : ["scheduled", "publishing", "draft", "review", "approved"] },
+      scheduledAt: { gte: new Date(t - SPACING_MS), lte: new Date(t + 15 * 86_400_000) },
+    },
     select: { scheduledAt: true },
   });
   for (let day = 0; day < 14; day++, t += 86_400_000) {
