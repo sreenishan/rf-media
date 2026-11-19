@@ -32,7 +32,7 @@ import { formatInZone, timeZoneLabel, utcToZonedWallTime, zonedWallTimeToUtc } f
 import { cn, relativeTime } from "@/lib/utils";
 import {
   approveContent, cancelContent, deleteContent, duplicateContent, generateDraft, markPublished, publishNow, rejectContent,
-  restoreVersion, retryPublish, saveContent, scheduleContent, submitForReview, unscheduleContent, addComment,
+  restoreVersion, retryPublish, saveContent, finishAutomatically, scheduleContent, submitForReview, unscheduleContent, addComment,
 } from "../content/actions";
 
 export type StudioAccount = { id: string; platform: string; name: string; username: string; isDemo: boolean; status: string; timezone: string; publishingVerified: boolean };
@@ -55,6 +55,8 @@ export type StudioOptions = {
 export type StudioItem = {
   id: string;
   status: string;
+  /** A plan draft that fully automatic mode can finish and schedule. */
+  autoFinish?: boolean;
   socialAccountId: string | null;
   campaignId: string | null;
   contentPillarId: string | null;
@@ -1102,6 +1104,7 @@ function PublishPanel({
   const schedule = useAction(scheduleContent);
   const now = useAction(publishNow);
   const unschedule = useAction(unscheduleContent);
+  const autoFinish = useAction(finishAutomatically);
   const retry = useAction(retryPublish);
   const mark = useAction(markPublished, { onSuccess: () => setPublishedOpen(false) });
   const status = item?.status ?? "draft";
@@ -1122,6 +1125,18 @@ function PublishPanel({
           <Send className="mt-0.5 size-3.5 shrink-0" />
           <span>{route.text}</span>
         </div>
+
+        {item?.autoFinish && options.can.publish && (
+          <div className="space-y-2.5 rounded-lg bg-info-soft px-3 py-3 text-xs text-info">
+            <p className="flex gap-2.5">
+              <WandSparkles className="mt-0.5 size-3.5 shrink-0" />
+              <span>Fully automatic mode can finish this plan post: it fixes claims it can&apos;t confirm, makes its {item.format === "reel" || item.format === "video" ? "video" : "photo"} and schedules it at its planned time.</span>
+            </p>
+            <Button size="sm" variant="secondary" loading={autoFinish.pending} onClick={() => withSave((id) => autoFinish.run({ id }))}>
+              <WandSparkles /> Finish automatically
+            </Button>
+          </div>
+        )}
 
         {options.campaigns.length > 0 && status !== "published" && (
           <Field label="Campaign" htmlFor="campaign" optional>

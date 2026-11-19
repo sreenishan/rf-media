@@ -137,7 +137,7 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
     if (!designProblems(design).length && slides.length >= 2) {
       if (!(await saveFields(item.id, post, flags, mediaIds, altText))) return "skipped: changed while automating";
       if (notes.length) await db.contentActivity.create({ data: { contentItemId: item.id, action: "edited", note: `Automatic mode: ${notes.join(" ")}`.slice(0, 1000) } });
-      await enqueue("render_plan_video", automationJobKey(item.id, "video"), { contentId: item.id, design }, { workspaceId: item.workspaceId, maxAttempts: 3 });
+      await enqueue("render_plan_video", automationJobKey(item.id, "video"), { contentId: item.id, design }, { workspaceId: item.workspaceId, maxAttempts: 3, rearm: true });
       return "making a video";
     }
     post = { ...post, format: "post", script: "" };

@@ -18,6 +18,9 @@ import { runRecurringPosts } from "@/lib/recurrence-run";
 import { loadBrandContext } from "@/lib/brand-context";
 import { scheduleAt } from "@/lib/content-schedule";
 import { describeRecurrence } from "@/lib/recurrence";
+import { enqueue } from "@/lib/jobs/queue";
+import { automationJobKey } from "@/lib/plan-automation";
+import { autoFinishable } from "@/lib/automation-rules";
 
 const idSchema = z.object({ id: z.string().uuid() });
 
@@ -251,6 +254,20 @@ export const publishNow = workspaceAction("content.publish", idSchema, async ({ 
   if (item?.publishMode === "reminder") return { ok: true, message: "Ready to post manually — copy the content and mark it published." };
   if (item?.status === "failed") throw new UserError(item.lastError ?? "Publishing failed.");
   return { ok: true, message: "Queued for publishing." };
+});
+
+/**
+ * Fully automatic mode: finish a plan post that is still a draft (for example one written before the mode
+ * was turned on): fix flagged claims, make its photo or video, and schedule it at its planned time.
+ */
+export const finishAutomatically = workspaceAction("content.publish", idSchema, async ({ id }, ctx) => {
+  const item = await getItem(ctx, id);
+  if (!autoFinishable(item, ctx.workspace)) throw new UserError("Only drafts from a content plan can be finished automatically, in fully automatic mode.");
+  if (!item.caption.trim()) throw new UserError("This post has no caption yet.");
+  await enqueue("automate_plan_post", automationJobKey(id), { contentId: id }, { workspaceId: ctx.workspace.id, maxAttempts: 3, rearm: true });
+  await activity(id, ctx.user.id, "edited", "Sent to fully automatic mode to be finished and scheduled.");
+  revalidateContent(id);
+  return { ok: true, message: "Finishing it automatically. This takes a minute or two (a little longer for a video)." };
 });
 
 export const unscheduleContent = workspaceAction("content.publish", idSchema, async ({ id }, ctx) => {

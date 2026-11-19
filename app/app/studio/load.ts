@@ -1,4 +1,5 @@
 import "server-only";
+import { autoFinishable } from "@/lib/automation-rules";
 import { db } from "@/lib/db";
 import type { WorkspaceContext } from "@/lib/workspace";
 import { stringList, parseJson } from "@/lib/json";
@@ -103,6 +104,7 @@ export async function loadStudioItem(ctx: WorkspaceContext, id: string): Promise
   return {
     id: item.id,
     status: item.status,
+    autoFinish: autoFinishable(item, ctx.workspace),
     socialAccountId: item.socialAccountId,
     campaignId: item.campaignId,
     contentPillarId: item.contentPillarId,

@@ -30,7 +30,7 @@ export async function enqueue(
     if (opts.rearm && ["succeeded", "failed", "dead"].includes(existing.status)) {
       return db.job.update({
         where: { id: existing.id },
-        data: { status: "queued", runAt: opts.runAt ?? new Date(), attempts: 0, lastError: null, lockedAt: null, lockedBy: null },
+        data: { status: "queued", runAt: opts.runAt ?? new Date(), attempts: 0, lastError: null, lockedAt: null, lockedBy: null, payload: toJson(payload) },
       });
     }
     return existing;
