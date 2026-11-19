@@ -4,7 +4,7 @@ import { toJson } from "@/lib/json";
 import { enqueue } from "@/lib/jobs/queue";
 import { runDueJobs } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
-import { afterPlanDraft, pausePublishing, resumePublishing, runAutoContinue, setAutomationMode, stopAllScheduled } from "@/lib/automation";
+import { afterPlanDraft, pausePublishing, resumePublishing, runAutoContinue, runAutoStart, setAutomationMode, stopAllScheduled } from "@/lib/automation";
 import { addDays, type PlanSettings } from "@/lib/content-plan";
 import { dayKey } from "@/lib/time";
 
@@ -156,6 +156,34 @@ describe("auto-continue", () => {
 
     // Leave no queued drafting jobs behind for other test files that run the drafting queue.
     const ids = (await db.contentItem.findMany({ where: { contentPlanId: nextPlan.id }, select: { id: true } })).map((i) => `plan-draft:${i.id}`);
+    await db.job.deleteMany({ where: { idempotencyKey: { in: ids } } });
+  });
+});
+
+describe("auto-start", () => {
+  it("starts a 7-day plan for a fully automatic workspace with no plan, once, on every connected account", async () => {
+    const u = await db.user.create({ data: { email: `autostart${Date.now()}@example.test`, name: "Owner", passwordHash: "x", emailVerifiedAt: new Date() } });
+    const ws = await db.workspace.create({ data: { name: "Auto Start", ownerUserId: u.id, automationMode: "automatic" } });
+    await db.workspaceMember.create({ data: { workspaceId: ws.id, userId: u.id, role: "owner" } });
+    await db.subscription.create({ data: { workspaceId: ws.id, planId: "growth", status: "trialing", currentPeriodStart: new Date(), currentPeriodEnd: new Date(Date.now() + 14 * 86400_000) } });
+    const ig = await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "instagram", platformAccountId: `as-ig-${Date.now()}`, username: "ig", displayName: "IG" } });
+    const fb = await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "facebook", platformAccountId: `as-fb-${Date.now()}`, username: "fb", displayName: "FB" } });
+
+    await runAutoStart({ limit: 50 });
+    const plans = await db.contentPlan.findMany({ where: { workspaceId: ws.id } });
+    expect(plans).toHaveLength(1);
+    const plan = plans[0]!;
+    expect(plan).toMatchObject({ days: 7, autoContinue: true, startDate: addDays(dayKey(new Date(), ws.timezone), 1) });
+    const settings = JSON.parse(plan.settings) as PlanSettings;
+    expect(settings.accountIds.sort()).toEqual([ig.id, fb.id].sort());
+    expect(settings.videos).toBe(true);
+    expect(await db.notification.count({ where: { workspaceId: ws.id, userId: u.id } })).toBeGreaterThan(0);
+
+    // It has a plan now: no second one.
+    await runAutoStart({ limit: 50 });
+    expect(await db.contentPlan.count({ where: { workspaceId: ws.id } })).toBe(1);
+
+    const ids = (await db.contentItem.findMany({ where: { contentPlanId: plan.id }, select: { id: true } })).map((i) => `plan-draft:${i.id}`);
     await db.job.deleteMany({ where: { idempotencyKey: { in: ids } } });
   });
 });

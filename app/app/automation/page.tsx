@@ -20,6 +20,7 @@ const AUTOMATION_AUDIT: Record<string, string> = {
   "automation.publishing_resumed": "Resumed publishing",
   "automation.stopped_all": "Stopped all scheduled publishing",
   "content_plan.continued": "Planned the next period automatically",
+  "content_plan.auto_started": "Started a content plan automatically",
   "content_plan.auto_continue_on": "Turned on auto-continue for a plan",
   "content_plan.auto_continue_off": "Turned off auto-continue for a plan",
 };

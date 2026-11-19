@@ -117,8 +117,11 @@ export function getPlatform(id: string): PlatformMeta {
 const VIDEO_FORMATS: Format[] = ["reel", "video"];
 export const isVideoFormat = (format: string) => (VIDEO_FORMATS as string[]).includes(format);
 
-/** The format a platform's videos use: one it can publish directly where there is one (Instagram Reels, Facebook videos). */
+/**
+ * The video format a plan uses for a platform: one it publishes directly (Instagram Reels, Facebook
+ * videos), or none where video would only get a reminder (LinkedIn), so that account keeps photo posts.
+ */
 export function videoFormatFor(platform: string): Format | null {
   const p = getPlatform(platform);
-  return VIDEO_FORMATS.find((f) => p.apiPublishFormats.includes(f)) ?? VIDEO_FORMATS.find((f) => p.formats.includes(f)) ?? null;
+  return VIDEO_FORMATS.find((f) => p.apiPublishFormats.includes(f)) ?? null;
 }

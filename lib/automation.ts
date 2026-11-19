@@ -149,7 +149,11 @@ export async function runAutoContinue(opts: { now?: Date; limit?: number } = {})
       await note("The person who set up this plan is no longer in the workspace. Turn auto-continue on again from your own account.");
       continue;
     }
-    const accounts = await db.socialAccount.findMany({ where: { id: { in: settings.accountIds }, workspaceId: plan.workspaceId, connectionStatus: { not: "disconnected" } }, select: { id: true } });
+    // Fully automatic mode covers every connected account (newly connected ones join the next period).
+    const accounts =
+      plan.workspace.automationMode === "automatic"
+        ? await automaticAccounts(plan.workspaceId)
+        : await db.socialAccount.findMany({ where: { id: { in: settings.accountIds }, workspaceId: plan.workspaceId, connectionStatus: { not: "disconnected" } }, select: { id: true } });
     const parsed = planSchema.safeParse({
       name: "",
       accountIds: accounts.map((a) => a.id),
@@ -182,7 +186,7 @@ export async function runAutoContinue(opts: { now?: Date; limit?: number } = {})
         title: `The next ${plan.days} days were planned automatically`,
         body:
           plan.workspace.automationMode === "automatic"
-            ? `${posts} posts are being written. Posts that pass every check are scheduled; anything to review goes to Approvals.`
+            ? `${posts} posts are being written, illustrated and scheduled automatically.`
             : `${posts} posts are being written and will go to Approvals for review.`,
         link: `/app/studio/plan/${planId}`,
       });
@@ -193,4 +197,83 @@ export async function runAutoContinue(opts: { now?: Date; limit?: number } = {})
     }
   }
   return { plansContinued: created };
+}
+
+/** The accounts a fully automatic plan posts to: every connected account, oldest first (a plan holds up to 4). */
+async function automaticAccounts(workspaceId: string) {
+  return db.socialAccount.findMany({ where: { workspaceId, connectionStatus: "connected", isDemo: false }, select: { id: true }, orderBy: { createdAt: "asc" }, take: 4 });
+}
+
+/** The length of a plan started automatically. */
+export const AUTO_START_DAYS = 7;
+
+/**
+ * Fully automatic workspaces never run out of plans: one with connected accounts and no current or
+ * upcoming plan gets a 7-day plan starting tomorrow, set to continue, with the brand's tone and
+ * language, its content pillars (or the standard mix), and about one video in three. Runs from the
+ * scheduler, at most `limit` workspaces per run (each plan makes one AI call).
+ */
+export async function runAutoStart(opts: { now?: Date; limit?: number } = {}) {
+  const now = opts.now ?? new Date();
+  const workspaces = await db.workspace.findMany({
+    where: { automationMode: "automatic", requireApproval: false, socialAccounts: { some: { connectionStatus: "connected", isDemo: false } } },
+    select: { id: true, timezone: true, ownerUserId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  let started = 0;
+  for (const ws of workspaces) {
+    if (started >= (opts.limit ?? 1)) break;
+    const today = dayKey(now, ws.timezone);
+    const plans = await db.contentPlan.findMany({ where: { workspaceId: ws.id }, select: { startDate: true, days: true } });
+    if (plans.some((p) => addDays(p.startDate, p.days) > today)) continue;
+    const owner = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: ws.ownerUserId, status: "active" }, include: { user: { select: { emailVerifiedAt: true } } } });
+    if (!owner?.user.emailVerifiedAt) continue;
+    const [accounts, pillars, brand] = await Promise.all([
+      automaticAccounts(ws.id),
+      db.contentPillar.findMany({ where: { workspaceId: ws.id }, select: { id: true }, take: 10 }),
+      db.brandProfile.findUnique({ where: { workspaceId: ws.id }, select: { tone: true, languages: true } }),
+    ]);
+    const languages = (() => {
+      try {
+        return JSON.parse(brand?.languages ?? "[]") as string[];
+      } catch {
+        return [];
+      }
+    })();
+    const parsed = planSchema.safeParse({
+      name: "",
+      accountIds: accounts.map((a) => a.id),
+      days: AUTO_START_DAYS,
+      startDate: addDays(today, 1),
+      postsPerDay: 1,
+      categories: pillars.length ? pillars.map((p) => `pillar:${p.id}`) : ["tip", "spotlight", "faq", "engage"],
+      goal: "engagement",
+      tone: brand?.tone || "friendly",
+      language: languages[0] || "English",
+      format: "auto",
+      videos: true,
+      length: "medium",
+      hashtags: "recommended",
+      cta: "",
+      times: [],
+      notes: "",
+      campaignId: null,
+    });
+    if (!parsed.success) continue;
+    try {
+      const { planId, posts } = await createPlanFromInput({ id: ws.id, timezone: ws.timezone }, ws.ownerUserId, parsed.data, { autoContinue: true });
+      await logAudit(ws.id, null, "content_plan.auto_started", "content_plan", planId, { posts });
+      await notify(ws.id, { userIds: [ws.ownerUserId], roles: ["owner", "admin"] }, {
+        type: "automation",
+        title: "A new content plan was started automatically",
+        body: `${posts} posts for the next ${AUTO_START_DAYS} days are being written, illustrated and scheduled.`,
+        link: `/app/studio/plan/${planId}`,
+      });
+      started++;
+    } catch (err) {
+      if (!(err instanceof UserError)) throw err;
+      console.warn("[automation] couldn't start a plan", ws.id, err.message);
+    }
+  }
+  return { plansStarted: started };
 }

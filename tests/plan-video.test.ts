@@ -20,7 +20,7 @@ describe("videos in a content plan", () => {
   it("uses each platform's directly publishable video format", () => {
     expect(videoFormatFor("instagram")).toBe("reel");
     expect(videoFormatFor("facebook")).toBe("video");
-    expect(videoFormatFor("linkedin")).toBe("video");
+    expect(videoFormatFor("linkedin")).toBeNull();
     expect(isVideoFormat("reel")).toBe(true);
     expect(isVideoFormat("story")).toBe(false);
   });

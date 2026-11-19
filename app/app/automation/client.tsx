@@ -61,7 +61,7 @@ export function ModeChooser({ mode, requireApproval, canEdit }: { mode: "approva
 
   const options = [
     { value: "approval" as const, icon: ShieldCheck, title: "Approval required", badge: "Recommended", text: "Automation writes drafts and sends them for approval. Nothing is scheduled until a person approves and schedules it." },
-    { value: "automatic" as const, icon: Zap, title: "Fully automatic", badge: null, text: "Content plans run on their own: the AI writes each post, removes claims it can't confirm, makes a branded photo, and schedules it at its planned time. Plans continue every period." },
+    { value: "automatic" as const, icon: Zap, title: "Fully automatic", badge: null, text: "Nothing to approve: a 7-day plan starts for all your connected accounts, the AI writes each post, removes claims it can't confirm, makes a branded photo and schedules it. Posts that still can't go out are skipped and you're told why. Plans continue every period." },
   ];
   return (
     <>
@@ -111,7 +111,7 @@ export function ModeChooser({ mode, requireApproval, canEdit }: { mode: "approva
           }
         >
           <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-fg-2">
-            <li>Every content plan post can be published without anyone reading it first, with a photo made for it automatically. New plans continue automatically.</li>
+            <li>Every content plan post can be published without anyone reading it first, with a photo made for it automatically. Plans start and continue on their own, and posts that can't be finished are skipped instead of waiting for approval.</li>
             <li>AI can still make mistakes. It rewrites or removes claims it can't confirm and never posts [placeholders]; a post that still fails a check goes to Approvals instead.</li>
             <li>Reels and videos wait until 6 hours before their time for someone to make the video; otherwise they're posted as a photo.</li>
             <li>Posts are only published to accounts where direct publishing is available; others get a reminder.</li>

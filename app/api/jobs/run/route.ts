@@ -4,7 +4,7 @@ import { safeEqual } from "@/lib/crypto";
 import { JOB_RUN_BUDGET_MS, PLAN_JOB_TYPES, runDueJobs, runPlanDrafts, scheduleDailySyncs } from "@/lib/jobs/runner";
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
-import { runAutoContinue } from "@/lib/automation";
+import { runAutoContinue, runAutoStart } from "@/lib/automation";
 import { db } from "@/lib/db";
 import { SCHEDULER_HEARTBEAT_KEY } from "@/lib/jobs/queue";
 
@@ -37,9 +37,17 @@ async function run(req: Request) {
     console.error("[automation] auto-continue failed", err instanceof Error ? err.message : err);
     return { plansContinued: 0, error: true };
   });
+  // Fully automatic workspaces without a running plan get a new 7-day plan (one per run, only when
+  // no plan was just continued, so a run makes at most one AI plan call).
+  const autoStarted = continued.plansContinued
+    ? { plansStarted: 0 }
+    : await runAutoStart({ limit: 1 }).catch((err) => {
+        console.error("[automation] auto-start failed", err instanceof Error ? err.message : err);
+        return { plansStarted: 0, error: true };
+      });
   // AI drafting for content plans gets at most what's left of the first 40 seconds, so a long
   // publishing run can't push the call past its limit. Drafts that don't fit wait for the next call.
-  const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued ? 10_000 : 30_000, 40_000 - elapsed())) });
+  const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued || autoStarted.plansStarted ? 10_000 : 30_000, 40_000 - elapsed())) });
   // Campaign alerts never repeat within a week, so running them on every call is safe.
   const alerts = await runCampaignAlerts().catch((err) => {
     console.error("[alerts] campaign alerts failed", err instanceof Error ? err.message : err);
@@ -50,7 +58,7 @@ async function run(req: Request) {
     console.error("[recurring] failed", err instanceof Error ? err.message : err);
     return { recurringDraftsCreated: 0, error: true };
   });
-  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, ...continued, accountsScheduled: scheduled, ...alerts, ...recurring });
+  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, ...continued, ...autoStarted, accountsScheduled: scheduled, ...alerts, ...recurring });
 }
 
 export const GET = run;

@@ -79,21 +79,22 @@ describe("fully automatic plan posts", () => {
     await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "automatic" } });
   });
 
-  it("sends a post whose time has passed to Approvals", async () => {
+  it("skips a post whose time has passed and tells the owner why (nothing waits for approval)", async () => {
     const late = await post({ scheduledAt: new Date(Date.now() - 3600_000) });
-    expect(await automatePlanPost(late.id)).toBe("review");
-    expect((await db.contentItem.findUniqueOrThrow({ where: { id: late.id } })).status).toBe("review");
+    expect(await automatePlanPost(late.id)).toBe("skipped");
+    expect((await db.contentItem.findUniqueOrThrow({ where: { id: late.id } })).status).toBe("cancelled");
+    expect(await db.notification.findFirst({ where: { workspaceId, userId, type: "automation" }, orderBy: { createdAt: "desc" } })).toMatchObject({ body: "Its planned time has passed." });
   });
 });
 
 describe("when the automatic finish fails for good", () => {
-  it("sends the post to Approvals with the reason", async () => {
+  it("skips the post with the reason", async () => {
     const { onAutomationFailure } = await import("@/lib/plan-automation");
     const u = await db.user.create({ data: { email: `autofail${Date.now()}@example.test`, name: "Owner", passwordHash: "x" } });
     const ws = await db.workspace.create({ data: { name: "Fail WS", ownerUserId: u.id } });
     const item = await db.contentItem.create({ data: { workspaceId: ws.id, createdById: u.id, title: "T", caption: "C", status: "draft" } });
     await onAutomationFailure(item.id, "Storage is full.");
-    expect((await db.contentItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe("review");
+    expect((await db.contentItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe("cancelled");
     expect((await db.contentActivity.findFirst({ where: { contentItemId: item.id } }))?.note).toMatch(/Storage is full/);
   });
 });

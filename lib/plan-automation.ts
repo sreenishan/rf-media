@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod/v4";
 import { db } from "@/lib/db";
+import { notify } from "@/lib/activity";
 import { stringList, toJson } from "@/lib/json";
 import { UserError } from "@/lib/action";
 import { loadBrandContext } from "@/lib/brand-context";
@@ -200,14 +201,26 @@ async function saveFields(id: string, post: Post, flags: string[], mediaIds: str
   return res.count === 1;
 }
 
-/** Sends the post to Approvals with the reason, for a person to finish. */
+/**
+ * Fully automatic mode has nothing to approve: a post that still can't go out is skipped (cancelled),
+ * and owners and admins are told why. It stays in the calendar, where a person can reopen it.
+ */
 async function held(id: string, reason: string): Promise<string> {
-  const moved = await db.contentItem.updateMany({ where: { id, status: "draft" }, data: { status: "review" } });
-  if (moved.count) await db.contentActivity.create({ data: { contentItemId: id, action: "submitted", note: `Sent for approval: fully automatic mode couldn't finish it. ${reason}`.slice(0, 1000) } });
-  return "review";
+  const item = await db.contentItem.findUnique({ where: { id }, select: { workspaceId: true, title: true } });
+  const moved = await db.contentItem.updateMany({ where: { id, status: "draft" }, data: { status: "cancelled" } });
+  if (moved.count && item) {
+    await db.contentActivity.create({ data: { contentItemId: id, action: "edited", note: `Skipped: fully automatic mode couldn't finish it. ${reason}`.slice(0, 1000) } });
+    await notify(item.workspaceId, { roles: ["owner", "admin"] }, {
+      type: "automation",
+      title: `Skipped a plan post: ${item.title || "Untitled"}`.slice(0, 200),
+      body: reason.slice(0, 500),
+      link: `/app/studio/${id}`,
+    });
+  }
+  return "skipped";
 }
 
-/** The automatic finish failed for good: the post goes to Approvals so a person finishes it, instead of staying a draft unseen. */
+/** The automatic finish failed for good: the post is skipped with the reason, instead of staying a draft unseen. */
 export async function onAutomationFailure(contentId: string, message: string) {
   await held(contentId, `Something went wrong: ${message}`);
 }
