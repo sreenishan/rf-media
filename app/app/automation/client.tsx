@@ -61,7 +61,7 @@ export function ModeChooser({ mode, requireApproval, canEdit }: { mode: "approva
 
   const options = [
     { value: "approval" as const, icon: ShieldCheck, title: "Approval required", badge: "Recommended", text: "Automation writes drafts and sends them for approval. Nothing is scheduled until a person approves and schedules it." },
-    { value: "automatic" as const, icon: Zap, title: "Fully automatic", badge: null, text: "Nothing to approve: a 7-day plan starts for all your connected accounts, the AI writes each post, removes claims it can't confirm, makes a branded photo or short video and schedules it. Posts that still can't go out are skipped and you're told why. Plans continue every period." },
+    { value: "automatic" as const, icon: Zap, title: "Fully automatic", badge: null, text: "Nothing to approve: a 7-day plan starts for all your connected accounts, the AI writes each post, removes claims it can't confirm, makes a branded photo or short video and schedules it (a post whose time has passed moves to the next free day). Posts that still can't go out are skipped and you're told why. Plans continue every period." },
   ];
   return (
     <>

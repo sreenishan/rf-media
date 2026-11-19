@@ -95,11 +95,24 @@ describe("fully automatic plan posts", () => {
     await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "automatic" } });
   });
 
-  it("skips a post whose time has passed and tells the owner why (nothing waits for approval)", async () => {
-    const late = await post({ scheduledAt: new Date(Date.now() - 3600_000) });
-    expect(await automatePlanPost(late.id)).toBe("skipped");
-    expect((await db.contentItem.findUniqueOrThrow({ where: { id: late.id } })).status).toBe("cancelled");
-    expect(await db.notification.findFirst({ where: { workspaceId, userId, type: "automation" }, orderBy: { createdAt: "desc" } })).toMatchObject({ body: "Its planned time has passed." });
+  it("moves a post whose time has passed to the same time on the next free day", async () => {
+    const own = (await db.socialAccount.create({ data: { workspaceId, platform: "linkedin", platformAccountId: `late-${Date.now()}`, username: "late", displayName: "Late", isDemo: true } })).id;
+    const planned = new Date(Date.now() - 3600_000);
+    const late = await post({ scheduledAt: planned, socialAccountId: own });
+    // Another post on this account a day later takes that slot, so it goes the day after.
+    const busy = await post({ scheduledAt: new Date(planned.getTime() + 86_400_000 + 3600_000), socialAccountId: own });
+    await db.contentItem.update({ where: { id: busy.id }, data: { status: "scheduled" } });
+    expect(await automatePlanPost(late.id)).toBe("scheduled");
+    const after = await db.contentItem.findUniqueOrThrow({ where: { id: late.id } });
+    expect(after.status).toBe("scheduled");
+    expect(after.scheduledAt!.getTime()).toBe(planned.getTime() + 2 * 86_400_000);
+    expect(await db.contentActivity.findFirst({ where: { contentItemId: late.id, note: { contains: "planned time had passed" } } })).not.toBeNull();
+  });
+
+  it("keeps a planned time that is still ahead", async () => {
+    const item = await post({ scheduledAt: new Date(Date.now() + 86_400_000) });
+    const { nextFreeTime } = await import("@/lib/plan-automation");
+    expect(await nextFreeTime(accountId, item.id, item.scheduledAt)).toEqual(item.scheduledAt);
   });
 });
 

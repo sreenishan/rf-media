@@ -12,6 +12,7 @@ import { currentFlags, findPlaceholder, reviewContent } from "@/lib/ai/review";
 import { SLIDES_SYSTEM, buildSlidesPrompt, slidesSchema, toEditorSlides } from "@/lib/ai/slides";
 import { parsePlanSettings } from "@/lib/content-plan";
 import { scheduleAt } from "@/lib/content-schedule";
+import { formatInZone } from "@/lib/time";
 import { enqueue, JobDeferred } from "@/lib/jobs/queue";
 import { isVideoFormat } from "@/lib/platforms";
 import { fallbackScenes, PLAN_VIDEO_SCENES, PLAN_VIDEO_SECONDS, planVideoTopic } from "@/lib/plan-video";
@@ -160,16 +161,45 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
 
   // 3. Schedule it at its planned time, with the same checks as scheduling by hand.
   if (flags.length) return held(item.id, `It still has ${flags.length} item${flags.length === 1 ? "" : "s"} to check after the automatic fix.`);
-  if (!item.scheduledAt || item.scheduledAt.getTime() < now.getTime() + 5 * 60_000) return held(item.id, "Its planned time has passed.");
+  const when = await nextFreeTime(item.socialAccountId, item.id, item.scheduledAt, now);
+  if (!when) return held(item.id, "Its planned time has passed and no free time was found in the next two weeks.");
+  const moved = !item.scheduledAt || when.getTime() !== item.scheduledAt.getTime();
   const member = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: plan.createdById, status: "active" }, include: { user: { select: { id: true, emailVerifiedAt: true } } } });
   if (!member) return held(item.id, "The person who set up this plan is no longer in the workspace.");
   try {
-    await scheduleAt({ user: member.user, workspace: ws }, item.id, item.scheduledAt, { note: "Scheduled automatically (fully automatic mode)" });
+    const tz = item.socialAccount.timezone || "Asia/Kolkata";
+    const note = moved
+      ? `Scheduled automatically (fully automatic mode). Its planned time had passed, so it goes out ${formatInZone(when, tz)} instead.`
+      : "Scheduled automatically (fully automatic mode)";
+    await scheduleAt({ user: member.user, workspace: ws }, item.id, when, { note });
     return "scheduled";
   } catch (err) {
     if (!(err instanceof UserError)) throw err;
     return held(item.id, err.message);
   }
+}
+
+/** How soon a late post may go out, and how far apart two posts on one account are kept. */
+const LATE_LEAD_MS = 30 * 60_000;
+const SPACING_MS = 3 * 3600_000;
+
+/**
+ * The post's planned time, or, when that has passed, the same time of day on the next day that is at
+ * least 30 minutes away and at least 3 hours from the account's other scheduled posts (two weeks at most).
+ */
+export async function nextFreeTime(accountId: string | null, contentId: string, planned: Date | null, now = new Date()): Promise<Date | null> {
+  const earliest = now.getTime() + LATE_LEAD_MS;
+  if (planned && planned.getTime() >= now.getTime() + 5 * 60_000) return planned;
+  let t = planned?.getTime() ?? earliest;
+  while (t < earliest) t += 86_400_000;
+  const others = await db.contentItem.findMany({
+    where: { socialAccountId: accountId, id: { not: contentId }, status: { in: ["scheduled", "publishing"] }, scheduledAt: { gte: new Date(t - SPACING_MS), lte: new Date(t + 15 * 86_400_000) } },
+    select: { scheduledAt: true },
+  });
+  for (let day = 0; day < 14; day++, t += 86_400_000) {
+    if (!others.some((o) => Math.abs(o.scheduledAt!.getTime() - t) < SPACING_MS)) return new Date(t);
+  }
+  return null;
 }
 
 /**
