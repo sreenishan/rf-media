@@ -11,14 +11,13 @@ _November 2026. Everything that can be built without outside accounts is done an
 | 2 | File storage (Vercel Blob, free) | You, then me to check | 10 min | — | Image/video uploads, Instagram and Facebook posts, AI images later |
 | 3 | LinkedIn app | You, then me to verify publishing | 20 min | Extra products: days–weeks | Real LinkedIn connect, analytics and auto-publishing |
 | 4 | Meta app (Instagram + Facebook) | You, then **code work by me**, then you submit review | 1 h + review prep | Business verification + app review: 1–4 weeks | Real Instagram/Facebook connect, then analytics and publishing |
-| 5 | Google / YouTube | You, then **code work by me** | 45 min | Google verification: 1–6 weeks | YouTube connect, then analytics and uploads |
-| 6 | Payments (Razorpay) | You, then me to test | 1 h | KYC/activation: 2–7 days | Real subscriptions after the free trial |
-| 7 | Production environment | Together | 1–2 h | — | A separate live site for customers |
-| 8 | Pre-launch checks and pilot | Together | 1–2 h | 2–4 week pilot | Launch with confidence |
+| 5 | Payments (Razorpay) | You, then me to test | 1 h | KYC/activation: 2–7 days | Real subscriptions after the free trial |
+| 6 | Production environment | Together | 1–2 h | — | A separate live site for customers |
+| 7 | Pre-launch checks and pilot | Together | 1–2 h | 2–4 week pilot | Launch with confidence |
 
-**Order:** do 1 and 2 first (quick, and they unblock everything else). **Start 4 and 5 on day one** even though they come later in the list, because their reviews take weeks. Do 6 once the business is ready to take payments, and 7 just before inviting customers.
+**Order:** do 1 and 2 first (quick, and they unblock everything else). **Start 4 on day one** even though it comes later in the list, because Meta's review takes weeks. Do 5 once the business is ready to take payments, and 6 just before inviting customers.
 
-**Honest status:** LinkedIn and Instagram have analytics import and direct publishing built, tested against stand-ins for their APIs; each needs its developer app to be verified live. Facebook Pages have direct publishing built (text, photos, videos) and can connect; their insights import isn't built yet. YouTube can connect, but importing and publishing for it are **not built yet** (see the README's status table). Until a platform's publishing is verified and switched on, it uses the **reminder workflow**: RF Media notifies you at the scheduled time with the post ready to paste.
+**Honest status:** RF Media supports three platforms: Instagram, Facebook Pages and LinkedIn. Direct publishing works on all three and has been verified live on staging; Meta's App Review was submitted on 18 Nov 2026. Facebook Page insights import isn't built yet. Until a platform's publishing is verified and switched on, it uses the **reminder workflow**: RF Media notifies you at the scheduled time with the post ready to paste.
 
 All settings below are added in **Vercel → project → Settings → Environment Variables** (for staging: `rf-media-staging`). Each change needs a redeploy (or the next push) to take effect.
 
@@ -92,17 +91,7 @@ This has the longest wait, and Meta's review needs a working demo.
 2. Add the **Privacy Policy URL** (`https://<site>/privacy`), **Terms URL** (`/terms`) and the data deletion and deauthorize URLs (to be built).
 3. Submit **App Review** for `instagram_basic`, `instagram_manage_insights` and `instagram_content_publish`; Facebook Pages needs `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` (and `read_insights` once Page insights import is built). Each needs a written use case and a screencast; I'll prepare the text and a shot list. After approval, switch the app to **Live**.
 
-## 5. Google Cloud for YouTube (start on day one)
-
-1. **console.cloud.google.com** → new project `rf-media`.
-2. Enable **YouTube Data API v3** and **YouTube Analytics API**.
-3. **OAuth consent screen**: External; app name, logo, privacy and terms URLs, your domain; add scopes `youtube.readonly`, `yt-analytics.readonly`, `youtube.upload`; add yourself as a test user.
-4. **Credentials → OAuth client ID** (Web): redirect URI `https://rf-media-staging.vercel.app/api/oauth/youtube/callback`.
-5. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-6. **Me:** build YouTube analytics import and uploads with your test channel.
-7. **You:** submit the consent screen for **verification** (`youtube.upload` is a sensitive scope; Google asks for a demo video). Until verified, only listed test users can connect.
-
-## 6. Payments with Razorpay (about 1 hour, plus activation)
+## 5. Payments with Razorpay (about 1 hour, plus activation)
 
 1. Sign up at **razorpay.com** and complete **KYC / account activation** (PAN, bank account, business details; 2–7 days).
 2. In **Test mode** first: **Subscriptions → Plans**, create six plans matching the pricing page:
@@ -119,7 +108,7 @@ This has the longest wait, and Meta's review needs a working demo.
 
 Prices are marked "introductory" on the site; confirm them (and GST handling with your accountant) before going live.
 
-## 7. Production environment (1–2 hours, just before launch)
+## 6. Production environment (1–2 hours, just before launch)
 
 Keep staging for testing; customers get a separate site with its own database and secrets.
 
@@ -128,10 +117,10 @@ Keep staging for testing; customers get a separate site with its own database an
 3. **Domain:** point your domain (e.g. `app.rfmedia.in`) at the production project; set `APP_URL` to it.
 4. **New secrets** (never reuse staging's): `ENCRYPTION_KEY` (32 random bytes, base64), `CRON_SECRET` (24+ random characters).
 5. Set `APP_ENV=production`. This turns off demo accounts, simulated publishing and simulated checkout, and the server refuses to start with unsafe settings (see [docs/deployment.md](deployment.md)).
-6. Copy the rest: AI key, Resend, file storage (a separate Blob store connected to the production project), LinkedIn/Meta/Google (add the **production redirect URLs** in each provider), Razorpay **live** keys and webhook URL, `SUPERADMIN_EMAILS`.
+6. Copy the rest: AI key, Resend, file storage (a separate Blob store connected to the production project), LinkedIn/Meta (add the **production redirect URLs** in each provider), Razorpay **live** keys and webhook URL, `SUPERADMIN_EMAILS`.
 7. **Scheduler:** a second cron-job.org job calling `https://<prod-domain>/api/jobs/run` every minute with the production `CRON_SECRET`. Confirm the Scheduler card on `/admin` says **Healthy**.
 
-## 8. Pre-launch checks and pilot
+## 7. Pre-launch checks and pilot
 
 - [ ] **Privacy page:** add a "Deleting your data" section (Meta requires it) and review privacy/terms text with a lawyer, especially around social account data and India's DPDP Act.
 - [ ] **Run through the user guide** on production with a fresh account: sign-up email, setup, connect LinkedIn, upload an image, generate, schedule, publish, check analytics.
@@ -147,6 +136,5 @@ Tell me when each of these exists and I'll take it from there:
 2. A private Blob store connected to the project (step 2)
 3. LinkedIn app credentials (step 3)
 4. Meta app ID with you as a tester, plus a test business Instagram account (step 4)
-5. Google OAuth client with you as a test user, plus a test YouTube channel (step 5)
 
 Enter secrets directly in Vercel rather than in chat.
