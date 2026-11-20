@@ -7,7 +7,7 @@ import { workspaceAction, UserError } from "@/lib/action";
 import { platformSchema } from "@/lib/validation";
 import { logAudit } from "@/lib/activity";
 import { enqueue } from "@/lib/jobs/queue";
-import { runDueJobs } from "@/lib/jobs/runner";
+import { ownJobs, runDueJobs } from "@/lib/jobs/runner";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { platformAccessNote, revokeAccountAccess } from "@/lib/integrations/revoke";
 
@@ -24,9 +24,10 @@ export const syncAccount = workspaceAction("accounts.manage", idSchema, async ({
   if (!account) throw new UserError("Account not found.");
   // Sync runs through the durable job queue; idempotency key buckets requests per minute.
   await enqueue("sync_account", `sync:${id}:${Math.floor(Date.now() / 60_000)}`, { socialAccountId: id }, { workspaceId: ctx.workspace.id, maxAttempts: 3 });
-  await runDueJobs(5);
+  const results = await runDueJobs(5, ownJobs(ctx.workspace.id, "sync_account"));
   revalidatePath("/app", "layout");
-  return { ok: true, message: "Sync complete." };
+  const done = results.some((r) => r.type === "sync_account" && !["deferred", "retrying", "failed"].includes(r.outcome) && !r.outcome.startsWith("skipped"));
+  return { ok: true, message: done ? "Sync complete." : "Sync started. New numbers appear in a minute or two." };
 });
 
 /** Disconnect: deletes stored tokens immediately. Historical metrics are kept unless `purge` is set. */

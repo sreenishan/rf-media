@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Inbox, FlaskConical } from "lucide-react";
 import { db } from "@/lib/db";
-import { demoAllowed } from "@/lib/env";
+import { demoAllowed, env, isLocal } from "@/lib/env";
+import { isSuperAdmin, parseAdminEmails } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth/session";
 import { formatDateTime } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
@@ -34,7 +35,12 @@ export default async function OutboxPage() {
   if (!demoAllowed) notFound();
   const user = await getCurrentUser();
   if (!user) redirect("/sign-in?next=/dev/outbox");
-  const emails = await db.emailOutbox.findMany({ where: { to: user.email }, orderBy: { createdAt: "desc" }, take: 30 });
+  // Locally, everyone sees the mail sent to their own address. On hosted staging, an address isn't
+  // proof of anything (anyone can sign up as anyone), so only super-admins may open the outbox: they
+  // see all recent mail and can pass a link on to a tester.
+  const admin = isSuperAdmin(user, parseAdminEmails(env.SUPERADMIN_EMAILS));
+  if (!isLocal && !admin) notFound();
+  const emails = await db.emailOutbox.findMany({ where: isLocal ? { to: user.email } : {}, orderBy: { createdAt: "desc" }, take: isLocal ? 30 : 50 });
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
@@ -46,8 +52,14 @@ export default async function OutboxPage() {
       </div>
       <h1 className="text-xl font-semibold tracking-tight">Development outbox</h1>
       <Notice tone="warning" icon={FlaskConical} title="Development only." className="mt-3">
-        No email provider is configured, so emails sent to <span className="[overflow-wrap:anywhere]">{user.email}</span> are shown here instead. This page is
-        unavailable in production.
+        {isLocal ? (
+          <>
+            No email provider is configured, so emails sent to <span className="[overflow-wrap:anywhere]">{user.email}</span> are shown here instead.
+          </>
+        ) : (
+          <>No email provider is configured, so recent emails to everyone are shown here, for super-admins only.</>
+        )}{" "}
+        This page is unavailable in production.
       </Notice>
       {emails.length === 0 ? (
         <Card>

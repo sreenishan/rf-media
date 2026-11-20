@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { demoAllowed } from "@/lib/env";
+import { simulatedBillingAllowed } from "@/lib/env";
 import { workspaceAction, UserError } from "@/lib/action";
 import { logAudit, notify } from "@/lib/activity";
 import { PLANS, type PlanId } from "@/lib/billing/plans";
@@ -45,9 +45,9 @@ export const startCheckout = workspaceAction("billing.manage", checkoutSchema, a
     }
   }
 
-  if (!demoAllowed) throw new UserError("Billing isn't configured yet. Contact support to change your plan.");
+  if (!simulatedBillingAllowed) throw new UserError("Billing isn't configured yet. Contact support to change your plan.");
 
-  // Development/staging only: simulate a successful checkout. Clearly labelled in the UI and invoice list.
+  // Local development only: simulate a successful checkout. Clearly labelled in the UI and invoice list.
   const now = new Date();
   const end = new Date(now);
   if (interval === "monthly") end.setMonth(end.getMonth() + 1);

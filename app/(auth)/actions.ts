@@ -11,6 +11,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { signInSchema, signUpSchema, forgotSchema, resetSchema } from "@/lib/validation";
 import { fail, type ActionResult } from "@/lib/action";
 import { BRAND } from "@/lib/brand";
+import { safeNextPath } from "@/lib/utils";
 
 async function clientKey() {
   const h = await headers();
@@ -20,9 +21,7 @@ async function clientKey() {
 let dummy: Promise<string> | null = null;
 const dummyHash = () => (dummy ??= bcrypt.hash("not-a-real-password", 12));
 
-function safeNext(next: string | undefined) {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/app";
-}
+const safeNext = safeNextPath;
 
 async function sendVerification(userId: string, email: string, name: string) {
   const token = await issueToken(userId, "verify_email");
@@ -51,7 +50,11 @@ export async function signIn(input: unknown): Promise<ActionResult> {
   const parsed = signInSchema.safeParse(input);
   if (!parsed.success) return fail("Please check the highlighted fields.", parsed.error.flatten().fieldErrors);
   const { email, password, next } = parsed.data;
-  if (!(await rateLimit(`signin:${email}`, 8, 900))) return fail("Too many sign-in attempts. Wait 15 minutes or reset your password.");
+  // Limited per email from each address (so someone elsewhere can't lock you out by guessing), and per
+  // address overall (so one machine can't try passwords across many accounts).
+  const ip = await clientKey();
+  if (!(await rateLimit(`signin-ip:${ip}`, 40, 900))) return fail("Too many sign-in attempts from this network. Please wait 15 minutes.");
+  if (!(await rateLimit(`signin:${email}:${ip}`, 8, 900))) return fail("Too many sign-in attempts. Wait 15 minutes or reset your password.");
   const user = await db.user.findUnique({ where: { email } });
   // Compare against a dummy hash when the user doesn't exist to keep timing similar.
   const ok = await bcrypt.compare(password, user?.passwordHash ?? (await dummyHash()));

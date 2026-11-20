@@ -143,6 +143,7 @@ export function buildUserPrompt(input: GenerateInput, brand: BrandContext, pilla
     input.cta && `Call to action to use: ${input.cta}`,
     input.include && `Must include: ${input.include}`,
     input.exclude && `Must avoid: ${input.exclude}`,
+    input.notes && `Notes from the business for this plan (use them only where they fit this post; facts in them count as given): ${input.notes}`,
     `</request>`,
     ...(input.source ? [``, `<source>`, input.source, `</source>`] : []),
   ];

@@ -73,6 +73,8 @@ export const generateSchema = z.object({
   cta: z.string().trim().max(200).default(""),
   include: z.string().trim().max(300).default(""),
   exclude: z.string().trim().max(300).default(""),
+  /** A content plan's "Notes for the AI": themes and facts for the whole plan, used where they fit a post. */
+  notes: z.string().trim().max(1000).optional(),
   /** Material to repurpose (blog post, video script, newsletter); its facts count as given. */
   source: z.string().trim().max(12000).optional(),
   /** Partial regeneration: only regenerate these fields. */

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { runDueJobsOpportunistically } from "@/lib/jobs/opportunistic";
 import { requireWorkspace } from "@/lib/workspace";
 import { getEntitlements } from "@/lib/billing/entitlements";
-import { demoAllowed } from "@/lib/env";
+import { isLocal } from "@/lib/env";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { VerifyEmailBanner } from "@/components/shell/verify-banner";
@@ -59,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           trial={ent.trialDaysLeft !== null ? { daysLeft: ent.trialDaysLeft } : null}
           readOnly={ent.readOnly}
         />
-        {!ctx.user.emailVerifiedAt && <VerifyEmailBanner email={ctx.user.email} showOutbox={demoAllowed} />}
+        {!ctx.user.emailVerifiedAt && <VerifyEmailBanner email={ctx.user.email} showOutbox={isLocal} />}
         {/* Bottom padding clears the phone tab bar (h-16 + safe area). */}
         <main className="relative isolate mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 lg:px-8 lg:py-8">
           <div

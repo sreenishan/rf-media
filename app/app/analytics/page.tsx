@@ -2,7 +2,7 @@ import { ChartLine, Download, Eye, Heart, Link2, Percent, Send, Users, Info } fr
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { overview, rangeFromParam } from "@/lib/analytics/queries";
-import { FORMULAS, engagementRate, engagements } from "@/lib/analytics/metrics";
+import { FORMULAS, aggregateEngagementRate, engagementRate, engagements } from "@/lib/analytics/metrics";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 import { formatInZone } from "@/lib/time";
 import { cn, formatNumber, formatPercent } from "@/lib/utils";
@@ -76,7 +76,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const accountRows = ov.accounts.map((a) => {
     const ap = ov.posts.filter((p) => p.socialAccountId === a.id);
     const reach = ap.reduce((s, p) => s + (p.reach ?? 0), 0);
-    const er = ap.length ? (ap.reduce((s, p) => s + engagements(p), 0) / Math.max(1, reach)) * 100 : null;
+    // Only posts with reach count, as in the totals above: a post without reach can't have a rate.
+    const er = aggregateEngagementRate(ap);
     return { a, count: ap.length, reach, er };
   });
 

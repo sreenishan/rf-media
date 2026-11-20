@@ -38,13 +38,16 @@ export const PUBLISH_START_WINDOW_MS = 12_000;
 
 type JobFilter = NonNullable<Parameters<typeof claimDueJobs>[2]>;
 
+/** Only this workspace's due jobs of these types: what a person's own request (Publish now, Sync now) may run. */
+export const ownJobs = (workspaceId: string, ...types: JobType[]): JobFilter => ({ types, workspaceId });
+
 /** The same filter without publish jobs, or null when only publish jobs were asked for. */
 function withoutPublishing(filter: JobFilter): JobFilter | null {
   if (filter.types) {
     const types = filter.types.filter((t) => t !== "publish_content");
-    return types.length ? { types } : null;
+    return types.length ? { types, workspaceId: filter.workspaceId } : null;
   }
-  return { excludeTypes: [...(filter.excludeTypes ?? []), "publish_content"] };
+  return { excludeTypes: [...(filter.excludeTypes ?? []), "publish_content"], workspaceId: filter.workspaceId };
 }
 
 /**

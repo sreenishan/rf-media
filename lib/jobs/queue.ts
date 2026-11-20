@@ -77,13 +77,17 @@ export async function releaseStrandedJobs(workerId: string, now = new Date()) {
  * Atomically claim due jobs. A job is only claimed if its row still matches the expected state.
  * Call startJob before running each one, and releaseStrandedJobs first so cut-off jobs come back.
  */
-export async function claimDueJobs(workerId: string, limit = 10, filter: { types?: JobType[]; excludeTypes?: JobType[] } = {}) {
+/** Which due jobs a worker may take: by type, and optionally only one workspace's (a user's own request). */
+export type JobFilter = { types?: JobType[]; excludeTypes?: JobType[]; workspaceId?: string };
+
+export async function claimDueJobs(workerId: string, limit = 10, filter: JobFilter = {}) {
   const now = new Date();
   const candidates = await db.job.findMany({
     where: {
       status: "queued",
       runAt: { lte: now },
       ...(filter.types ? { type: { in: filter.types } } : filter.excludeTypes ? { type: { notIn: filter.excludeTypes } } : {}),
+      ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}),
     },
     orderBy: { runAt: "asc" },
     take: limit,

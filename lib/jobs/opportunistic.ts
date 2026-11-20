@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { runDueJobs, runPlanDrafts } from "@/lib/jobs/runner";
+import { isLocal } from "@/lib/env";
+import { PLAN_JOB_TYPES, runDueJobs, runPlanDrafts } from "@/lib/jobs/runner";
 
 /**
  * Safety net for hosts whose scheduler runs rarely (Vercel Hobby crons run once a day): whenever
@@ -22,7 +23,10 @@ export async function runDueJobsOpportunistically(now = Date.now()) {
   lastRunAt = now;
   const due = await db.job.count({ where: { status: "queued", runAt: { lte: new Date(now) } } });
   if (due === 0) return { ran: true as const, processed: 0 };
-  const results = await runDueJobs(10, { excludeTypes: ["generate_plan_post", "render_plan_video"] });
-  const drafts = await runPlanDrafts({ budgetMs: 20_000 });
+  // Quick jobs only (publishing, syncs, webhooks): this runs in a page's function, with less time than
+  // the scheduler. Content-plan work (AI drafts, automatic finishing, videos) stays with the scheduler's
+  // own run, except locally, where there may be no scheduler at all.
+  const results = await runDueJobs(10, { excludeTypes: PLAN_JOB_TYPES }, { budgetMs: 15_000 });
+  const drafts = isLocal ? await runPlanDrafts({ budgetMs: 20_000 }) : [];
   return { ran: true as const, processed: results.length + drafts.length };
 }

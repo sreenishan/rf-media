@@ -1,6 +1,6 @@
 import { AlertTriangle, FlaskConical, Receipt } from "lucide-react";
 import { db } from "@/lib/db";
-import { demoAllowed } from "@/lib/env";
+import { simulatedBillingAllowed } from "@/lib/env";
 import { requireWorkspace } from "@/lib/workspace";
 import { getEntitlements, usageThisMonth, aiLimit } from "@/lib/billing/entitlements";
 import { razorpayConfigured } from "@/lib/billing/razorpay";
@@ -35,7 +35,7 @@ export default async function BillingPage() {
     db.invoice.findMany({ where: { workspaceId: wsId }, orderBy: { issuedAt: "desc" }, take: 24 }),
   ]);
   const canManage = ctx.can("billing.manage");
-  const mode = razorpayConfigured() ? "razorpay" : demoAllowed ? "simulated" : "unconfigured";
+  const mode = razorpayConfigured() ? "razorpay" : simulatedBillingAllowed ? "simulated" : "unconfigured";
   const status = STATUS[ent.status] ?? STATUS.none!;
   const limits = ent.plan.limits;
   const meters = [

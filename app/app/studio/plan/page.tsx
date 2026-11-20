@@ -32,6 +32,7 @@ export default async function ContentPlansPage() {
     ? await db.contentItem.groupBy({ by: ["contentPlanId", "status"], where: { contentPlanId: { in: plans.map((p) => p.id) } }, _count: true })
     : [];
   const today = dayKey(new Date(), tz);
+  const automatic = ctx.workspace.automationMode === "automatic" && !ctx.workspace.requireApproval;
   const languages = stringList(brand?.languages);
 
   return (
@@ -43,7 +44,11 @@ export default async function ContentPlansPage() {
           </Link>
         }
         title="Plan many posts"
-        description="Plan 7, 15 or 30 days of posts at once. The AI picks distinct topics, writes a full draft for each, and places them on your calendar. You review, then send for approval or schedule."
+        description={
+          automatic
+            ? "Plan 7, 15 or 30 days of posts at once. Fully automatic mode is on: the AI picks distinct topics, writes each post, makes its photo or video and schedules it on your calendar, with nothing to approve."
+            : "Plan 7, 15 or 30 days of posts at once. The AI picks distinct topics, writes a full draft for each, and places them on your calendar. You review, then send for approval or schedule."
+        }
       />
       {plans.length > 0 && (
         <Card className="mb-6">
@@ -79,6 +84,7 @@ export default async function ContentPlansPage() {
         defaults={{ tone: brand?.tone ?? "friendly", language: languages[0] ?? "English", startDate: addDays(today, 1), minDate: today }}
         ai={{ used, limit: aiLimit(ent.plan) }}
         bestTimesKnown={best?.status === "ok"}
+        automatic={automatic}
       />
     </>
   );

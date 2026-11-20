@@ -132,3 +132,9 @@ if (process.env.NEXT_PHASE !== "phase-production-build") {
 export const isProduction = env.APP_ENV === "production";
 /** Demo data, simulated connections and simulated checkout are only allowed outside production. */
 export const demoAllowed = !isProduction;
+export const isLocal = env.APP_ENV === "local";
+/**
+ * Simulated checkout (any plan, free) is for local development only: on hosted staging anyone who signs
+ * up could give themselves a paid plan.
+ */
+export const simulatedBillingAllowed = isLocal;

@@ -9,13 +9,13 @@ import { logAudit } from "@/lib/activity";
 import { parseTypedNumber } from "@/lib/parse-number";
 import { after } from "next/server";
 import { emitLeadEvent } from "@/lib/webhooks-send";
-import { runDueJobs } from "@/lib/jobs/runner";
+import { ownJobs, runDueJobs } from "@/lib/jobs/runner";
 import type { WebhookEvent } from "@/lib/webhooks";
 
 /** Queue CRM webhooks for a lead change, then start delivering once the response has been sent. */
 async function notifyWebhooks(workspaceId: string, event: WebhookEvent, leadId: string, snapshot?: Parameters<typeof emitLeadEvent>[3]) {
   await emitLeadEvent(workspaceId, event, leadId, snapshot);
-  after(() => runDueJobs(5).then(() => undefined).catch(() => undefined));
+  after(() => runDueJobs(5, ownJobs(workspaceId, "deliver_webhook")).then(() => undefined).catch(() => undefined));
 }
 
 const LEAD_STATUSES = ["new", "contacted", "qualified", "won", "lost"] as const;

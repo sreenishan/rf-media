@@ -26,6 +26,7 @@ export function PlanForm({
   defaults,
   ai,
   bestTimesKnown,
+  automatic = false,
 }: {
   accounts: Account[];
   pillars: { id: string; name: string }[];
@@ -33,6 +34,8 @@ export function PlanForm({
   defaults: { tone: string; language: string; startDate: string; minDate: string };
   ai: { used: number; limit: number };
   bestTimesKnown: boolean;
+  /** Fully automatic mode: posts are finished and scheduled without review. */
+  automatic?: boolean;
 }) {
   const router = useRouter();
   const [accountIds, setAccountIds] = React.useState<string[]>(() => accounts.slice(0, 1).map((a) => a.id));
@@ -252,7 +255,9 @@ export function PlanForm({
               <span>
                 <span className="block font-medium text-fg">Include videos</span>
                 <span className="mt-0.5 block text-xs text-muted">
-                  About 1 in 3 posts becomes a Reel or video. When the drafts are written, make the videos on the plan page with one click.
+                  {automatic
+                    ? "About 1 in 3 posts becomes a Reel or video. Its video is made automatically from the post's words."
+                    : "About 1 in 3 posts becomes a Reel or video. When the drafts are written, make the videos on the plan page with one click."}
                 </span>
               </span>
             </label>
@@ -316,7 +321,9 @@ export function PlanForm({
           <p className="mt-2 text-center text-xs text-muted">
             {total > left
               ? `This needs ${total} AI generations and you have ${left} left this month.`
-              : `Uses up to ${total} of your ${left} AI generations left this month. Posts are saved as drafts on their dates. Nothing is published until you approve and schedule it.`}
+              : automatic
+                ? `Uses up to ${total} of your ${left} AI generations left this month (finishing a post can use one or two more). Fully automatic mode is on, so each post is scheduled as soon as it's ready.`
+                : `Uses up to ${total} of your ${left} AI generations left this month. Posts are saved as drafts on their dates. Nothing is published until you approve and schedule it.`}
           </p>
           {days * postsPerDay * accountIds.length > MAX_PLAN_POSTS && (
             <p className="mt-1 text-center text-xs text-warning">A plan holds up to {MAX_PLAN_POSTS} posts; later days are left out.</p>

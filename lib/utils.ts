@@ -77,3 +77,13 @@ export function cutText(text: string, max: number): string {
   const last = text.charCodeAt(max - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
+
+/**
+ * A path on this site to go to after signing in, or "/app". Refuses anything a browser would treat as
+ * another site: "//evil.com", "/\evil.com" (browsers read a backslash as "/"), and control characters.
+ */
+export function safeNextPath(next: string | null | undefined): string {
+  if (!next || !next.startsWith("/") || next.length > 2000) return "/app";
+  if (/^\/[/\\]/.test(next) || /[\\\u0000-\u001f\u007f]/.test(next)) return "/app";
+  return next;
+}

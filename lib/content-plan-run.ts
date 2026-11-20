@@ -55,6 +55,7 @@ export async function draftPlanPost(contentId: string): Promise<string> {
     cta: settings.cta,
     include: "",
     exclude: "",
+    notes: settings.notes.slice(0, 1000) || undefined,
   };
   let gen;
   try {

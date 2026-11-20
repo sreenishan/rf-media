@@ -11,7 +11,7 @@ import { parseJson, toJson } from "@/lib/json";
 import { generateContent } from "@/lib/ai/generate";
 import { currentFlags, reviewContent } from "@/lib/ai/review";
 import { assertCan, recordUsage, usageThisMonth, aiLimit } from "@/lib/billing/entitlements";
-import { runDueJobs } from "@/lib/jobs/runner";
+import { ownJobs, runDueJobs } from "@/lib/jobs/runner";
 import { logAudit, notify } from "@/lib/activity";
 import { statusMeta } from "@/lib/content";
 import { runRecurringPosts } from "@/lib/recurrence-run";
@@ -247,7 +247,8 @@ export const scheduleContent = workspaceAction("content.publish", scheduleSchema
 
 export const publishNow = workspaceAction("content.publish", idSchema, async ({ id }, ctx) => {
   await scheduleAt(ctx, id, new Date());
-  await runDueJobs(5);
+  // Only this workspace's due posts: never someone else's backlog in this person's request.
+  await runDueJobs(5, ownJobs(ctx.workspace.id, "publish_content"));
   const item = await db.contentItem.findUnique({ where: { id } });
   revalidateContent(id);
   if (item?.status === "published") return { ok: true, message: "Published." };
@@ -288,7 +289,7 @@ export const retryPublish = workspaceAction("content.publish", idSchema, async (
   }
   if (item.platformPostId) throw new UserError("The platform already confirmed this post; it won't be sent again.");
   await scheduleAt(ctx, id, new Date());
-  await runDueJobs(5);
+  await runDueJobs(5, ownJobs(ctx.workspace.id, "publish_content"));
   revalidateContent(id);
   const after = await db.contentItem.findUnique({ where: { id } });
   if (after?.status === "failed") throw new UserError(after.lastError ?? "Publishing failed again.");

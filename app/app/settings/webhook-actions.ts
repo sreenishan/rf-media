@@ -11,7 +11,7 @@ import { decryptSecret, encryptSecret, randomToken } from "@/lib/crypto";
 import { toJson } from "@/lib/json";
 import { assertCan } from "@/lib/billing/entitlements";
 import { enqueue } from "@/lib/jobs/queue";
-import { runDueJobs } from "@/lib/jobs/runner";
+import { ownJobs, runDueJobs } from "@/lib/jobs/runner";
 import { leadPayload, MAX_ATTEMPTS, MAX_ENDPOINTS, WEBHOOK_EVENTS, webhookUrlProblem } from "@/lib/webhooks";
 
 // Module-level schemas: inline functions inside an exported action's arguments would be compiled as
@@ -34,8 +34,8 @@ function done(message: string) {
 }
 
 /** Start delivering after the response is sent, instead of waiting for the next scheduler call. */
-function deliverSoon() {
-  after(() => runDueJobs(5).then(() => undefined).catch(() => undefined));
+function deliverSoon(workspaceId: string) {
+  after(() => runDueJobs(5, ownJobs(workspaceId, "deliver_webhook")).then(() => undefined).catch(() => undefined));
 }
 
 export const createWebhook = workspaceAction("workspace.manage", createSchema, async (input, ctx) => {
@@ -99,7 +99,7 @@ export const sendTestWebhook = workspaceAction("workspace.manage", idSchema, asy
   };
   await db.webhookDelivery.create({ data: { id: deliveryId, endpointId: ep.id, workspaceId: ctx.workspace.id, event: "lead.created", payload: JSON.stringify(payload) } });
   await enqueue("deliver_webhook", `webhook:${deliveryId}`, { deliveryId }, { workspaceId: ctx.workspace.id, maxAttempts: 1 });
-  deliverSoon();
+  deliverSoon(ctx.workspace.id);
   return done("Test sent. Refresh in a few seconds to see the result.");
 });
 
@@ -109,6 +109,6 @@ export const retryWebhookDelivery = workspaceAction("workspace.manage", idSchema
   if (d.status === "succeeded") throw new UserError("This delivery already succeeded.");
   await db.webhookDelivery.update({ where: { id }, data: { status: "pending", attempts: 0 } });
   await enqueue("deliver_webhook", `webhook:${id}`, { deliveryId: id }, { workspaceId: ctx.workspace.id, maxAttempts: MAX_ATTEMPTS, rearm: true });
-  deliverSoon();
+  deliverSoon(ctx.workspace.id);
   return done("Retrying now");
 });
