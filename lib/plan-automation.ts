@@ -29,8 +29,32 @@ import type { GenerateInput } from "@/lib/validation";
  * with the reason. Runs as the "automate_plan_post" job; videos are drawn by the "render_plan_video" job.
  */
 
-/** The look of automatic photos and videos: the same as the Neon Reels. */
-const AUTO_STYLE: StyleId = "neon";
+/**
+ * The looks automatic photos and videos rotate through, so an account's grid doesn't repeat one design.
+ * Order matters: neighbours differ in colour and mood.
+ */
+export const AUTO_STYLES: StyleId[] = ["neon", "mint", "poster", "notebook", "chat", "blueprint", "app"];
+
+/** Pure: the style for an account's nth automatic post. Accounts start at different points, so posts on the same day differ. */
+export function autoStyle(accountId: string, position: number): StyleId {
+  let h = 0;
+  for (const ch of accountId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AUTO_STYLES[(h + position) % AUTO_STYLES.length]!;
+}
+
+/** This post's style: its place among the account's plan posts in date order, so neighbours never match. */
+async function styleFor(item: { id: string; socialAccountId: string | null; scheduledAt: Date | null; createdAt: Date }): Promise<StyleId> {
+  if (!item.socialAccountId) return AUTO_STYLES[0]!;
+  const before = await db.contentItem.count({
+    where: {
+      socialAccountId: item.socialAccountId,
+      contentPlanId: { not: null },
+      id: { not: item.id },
+      ...(item.scheduledAt ? { scheduledAt: { lt: item.scheduledAt } } : { createdAt: { lt: item.createdAt } }),
+    },
+  });
+  return autoStyle(item.socialAccountId, before);
+}
 
 export const automationJobKey = (contentId: string, stage = "run") => `plan-auto:${contentId}:${stage}`;
 
@@ -134,7 +158,7 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
   let altText = post.altText;
   if (!mediaIds.length && post.caption.trim() && isVideoFormat(post.format)) {
     const slides = await designWords(item.workspaceId, plan.createdById, plan.id, post, brand, settings.language, "video", PLAN_VIDEO_SCENES, source);
-    const design: Design = { style: AUTO_STYLE, mode: "video", size: "story", slides, brand: await workspaceBrandMark(item.workspaceId) };
+    const design: Design = { style: await styleFor(item), mode: "video", size: "story", slides, brand: await workspaceBrandMark(item.workspaceId) };
     if (!designProblems(design).length && slides.length >= 2) {
       if (!(await saveFields(item.id, post, flags, mediaIds, altText))) return "skipped: changed while automating";
       if (notes.length) await db.contentActivity.create({ data: { contentItemId: item.id, action: "edited", note: `Automatic mode: ${notes.join(" ")}`.slice(0, 1000) } });
@@ -148,7 +172,7 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
     const mode: DesignMode = post.format === "carousel" ? "carousel" : "single";
     const count = mode === "carousel" ? 5 : 1;
     const slides = await designWords(item.workspaceId, plan.createdById, plan.id, post, brand, settings.language, mode, count, source);
-    const design: Design = { style: AUTO_STYLE, mode, size: post.format === "story" ? "story" : "portrait", slides, brand: await workspaceBrandMark(item.workspaceId) };
+    const design: Design = { style: await styleFor(item), mode, size: post.format === "story" ? "story" : "portrait", slides, brand: await workspaceBrandMark(item.workspaceId) };
     if (designProblems(design).length) return held(item.id, "The photo for this post couldn't be made from its text.");
     const saved = await saveDesignPhotos(item.workspaceId, plan.createdById, design);
     mediaIds = saved.ids;

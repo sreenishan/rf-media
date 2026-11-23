@@ -61,7 +61,7 @@ const browserCanvas: MakeCanvas = (w, h) => {
  * Only the scenes on screen are kept, which keeps memory low on phones.
  */
 export class VideoComposer {
-  private cache = new Map<number, { back: HTMLCanvasElement | null; front: HTMLCanvasElement }>();
+  private cache = new Map<number, { back: HTMLCanvasElement | null; chrome: HTMLCanvasElement; front: HTMLCanvasElement }>();
 
   constructor(
     private design: Design,
@@ -86,11 +86,14 @@ export class VideoComposer {
       let back: HTMLCanvasElement | null = null;
       if (!photo) {
         back = this.makeCanvas(width, height);
-        renderSlide(back.getContext("2d")!, this.design, i, { layer: "back", images: this.images });
+        renderSlide(back.getContext("2d")!, this.design, i, { layer: "bg", images: this.images });
       }
+      // Badge and footer on their own layer: the background moves, they stay exactly where they are.
+      const chrome = this.makeCanvas(width, height);
+      renderSlide(chrome.getContext("2d")!, this.design, i, { layer: "chrome", images: this.images });
       const front = this.makeCanvas(WIDTH, PAGE_HEIGHT);
       renderSlide(front.getContext("2d")!, this.design, i, { layer: "front", images: this.images });
-      l = { back, front };
+      l = { back, chrome, front };
       this.cache.set(i, l);
     }
     return l;
@@ -103,25 +106,59 @@ export class VideoComposer {
     const keep = new Set(visible.map((v) => v.index));
     for (const k of [...this.cache.keys()]) if (!keep.has(k) && !keep.has(k - 1)) this.cache.delete(k);
     const span = this.seconds + FADE;
+    // Three passes: moving backgrounds, then the still badge and footer (so a crossfade never shows two
+    // badges or dims them), then the words.
     for (const v of visible) {
       const l = this.layers(v.index);
       const progress = clamp01(v.local / span);
+      // Scenes alternate the way their background drifts, so cuts read as movement, not a slideshow.
+      const dir = v.index % 2 === 0 ? 1 : -1;
       ctx.save();
       ctx.globalAlpha = v.alpha;
       if (l.back) {
-        // A slow push-in keeps a still background alive.
-        const z = 1 + 0.025 * progress;
-        ctx.drawImage(l.back, (width - width * z) / 2, (height - height * z) / 2, width * z, height * z);
+        // A push-in with a sideways drift keeps a still background alive; an incoming scene also slides
+        // in from the side it drifts towards and settles from a slightly larger size.
+        const enter = 1 - v.alpha;
+        const z = 1.02 + 0.06 * progress + 0.04 * enter;
+        const dx = dir * width * (0.018 * (progress - 0.5) + 0.07 * enter);
+        ctx.drawImage(l.back, (width - width * z) / 2 + dx, (height - height * z) / 2, width * z, height * z);
       } else {
-        renderSlide(ctx, this.design, v.index, { layer: "back", images: this.images, photoZoom: 1 + 0.08 * progress, photoPan: { x: -0.5 + progress, y: -0.3 + 0.6 * progress } });
+        renderSlide(ctx, this.design, v.index, { layer: "bg", images: this.images, photoZoom: 1 + 0.08 * progress, photoPan: { x: -0.5 + progress, y: -0.3 + 0.6 * progress } });
       }
+      ctx.restore();
+    }
+    for (const v of visible) {
+      ctx.save();
+      ctx.globalAlpha = v.alpha;
+      ctx.drawImage(this.layers(v.index).chrome, 0, 0);
+      ctx.restore();
+    }
+    for (const v of visible) {
+      const l = this.layers(v.index);
+      ctx.save();
       // The first scene starts complete, because the first frame is the video's cover. Later scenes'
-      // words rise into place once the outgoing words have faded, so two sets of words never overlap.
-      const p = v.index === 0 ? 1 : easeOut(clamp01((v.local - 0.3) / 0.6));
+      // words are revealed top to bottom, line by line, as they rise into place once the outgoing words
+      // have gone, so two sets of words never overlap.
+      const p = v.index === 0 ? 1 : easeOut(clamp01((v.local - 0.25) / 0.6));
+      const wipe = v.index === 0 ? 1 : easeOut(clamp01((v.local - 0.25) / 0.95));
       const leaving = visible.some((o) => o.index > v.index);
       const out = leaving ? 1 - clamp01((t - ((v.index + 1) * this.seconds - FADE)) / (FADE * 0.6)) : 1;
       ctx.globalAlpha = v.alpha * p * out;
-      ctx.drawImage(l.front, 0, offsetY + (1 - p) * 48);
+      // A slight scale on the cover's words keeps the opening frame moving without changing the cover.
+      const breathe = v.index === 0 ? 1 + 0.015 * Math.sin(Math.min(1, v.local / this.seconds) * Math.PI) : 1;
+      const y = offsetY + (1 - p) * 56 - (1 - out) * 36;
+      if (wipe < 1) {
+        ctx.beginPath();
+        ctx.rect(0, y, WIDTH, PAGE_HEIGHT * wipe);
+        ctx.clip();
+      }
+      if (breathe !== 1) {
+        ctx.translate(WIDTH / 2, y + PAGE_HEIGHT / 2);
+        ctx.scale(breathe, breathe);
+        ctx.drawImage(l.front, -WIDTH / 2, -PAGE_HEIGHT / 2);
+      } else {
+        ctx.drawImage(l.front, 0, y);
+      }
       ctx.restore();
     }
   }

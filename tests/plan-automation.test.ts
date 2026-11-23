@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { stringList, toJson } from "@/lib/json";
 import { getObject } from "@/lib/media";
-import { automatePlanPost, automationJobKey, onVideoFailure, renderPlanVideo } from "@/lib/plan-automation";
+import { AUTO_STYLES, autoStyle, automatePlanPost, automationJobKey, onVideoFailure, renderPlanVideo } from "@/lib/plan-automation";
 import type { Design } from "@/lib/design/types";
 import { flaggedPhrases, removeUnsupported } from "@/lib/post-cleanup";
 
@@ -15,6 +15,14 @@ describe("removing what the AI couldn't confirm", () => {
 
   it("reads the quoted phrase from a review flag", () => {
     expect(flaggedPhrases(["Check this discount or free offer: “Complimentary” wasn't in your brief.", "Mentions a client"])).toEqual(["Complimentary"]);
+  });
+});
+
+describe("design styles for automatic posts", () => {
+  it("rotates through every style, never the same one twice in a row on an account", () => {
+    const styles = Array.from({ length: AUTO_STYLES.length * 2 }, (_, i) => autoStyle("acc-1", i));
+    expect(new Set(styles.slice(0, AUTO_STYLES.length)).size).toBe(AUTO_STYLES.length);
+    for (let i = 1; i < styles.length; i++) expect(styles[i]).not.toBe(styles[i - 1]);
   });
 });
 
@@ -78,6 +86,18 @@ describe("fully automatic plan posts", () => {
     expect((await getObject(video.storagePath)).subarray(4, 8).toString()).toBe("ftyp");
     await db.job.delete({ where: { id: job.id } });
   }, 60_000);
+
+  it("gives an account's posts on neighbouring days different styles", async () => {
+    const own = (await db.socialAccount.create({ data: { workspaceId, platform: "instagram", platformAccountId: `style-${Date.now()}`, username: "style", displayName: "Style", isDemo: true } })).id;
+    const day = 86_400_000;
+    const a = await post({ socialAccountId: own, format: "reel", scheduledAt: new Date(Date.now() + 5 * day) });
+    const b = await post({ socialAccountId: own, format: "reel", scheduledAt: new Date(Date.now() + 6 * day) });
+    expect(await automatePlanPost(a.id)).toBe("making a video");
+    expect(await automatePlanPost(b.id)).toBe("making a video");
+    const styleOf = async (id: string) => (JSON.parse((await db.job.findUniqueOrThrow({ where: { idempotencyKey: automationJobKey(id, "video") } })).payload) as { design: Design }).design.style;
+    expect(await styleOf(a.id)).not.toBe(await styleOf(b.id));
+    await db.job.deleteMany({ where: { idempotencyKey: { in: [automationJobKey(a.id, "video"), automationJobKey(b.id, "video")] } } });
+  });
 
   it("posts a Reel as a photo when its video can't be made", async () => {
     const reel = await post({ format: "reel" });

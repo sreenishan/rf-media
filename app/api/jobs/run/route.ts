@@ -48,8 +48,8 @@ async function run(req: Request) {
   // AI drafting for content plans gets at most what's left of the first 40 seconds, so a long
   // publishing run can't push the call past its limit. Drafts that don't fit wait for the next call.
   const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued || autoStarted.plansStarted ? 10_000 : 30_000, 40_000 - elapsed())) });
-  // A plan post's video (drawing and encoding takes a while): one per run, only with enough time left.
-  const videos = elapsed() < 30_000
+  // A plan post's video (drawing and encoding takes 10–30 s): one per run, only with most of the run left.
+  const videos = elapsed() < 20_000
     ? await runPlanVideos().catch((err) => {
         console.error("[automation] video failed", err instanceof Error ? err.message : err);
         return [];

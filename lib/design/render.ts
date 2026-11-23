@@ -8,8 +8,11 @@ export type Images = Map<string, CanvasImageSource & { width: number; height: nu
 
 export type RenderOptions = {
   images?: Images;
-  /** "back": background, badge and footer · "front": the words and pictures · "all": both. */
-  layer?: "all" | "back" | "front";
+  /**
+   * "back": background, badge and footer · "front": the words and pictures · "all": both.
+   * Videos split "back" further: "bg" (the background alone, which moves) and "chrome" (badge and footer, which stay still).
+   */
+  layer?: "all" | "back" | "front" | "bg" | "chrome";
   /** Zoom on a photo slide's picture (video motion). */
   photoZoom?: number;
   photoPan?: { x: number; y: number };
@@ -136,16 +139,18 @@ export function renderSlide(ctx: Ctx, design: Design, index: number, o: RenderOp
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  if (layer !== "front") {
+  if (layer === "all" || layer === "back" || layer === "bg") {
     if (slide.kind === "photo") photoBack(ctx, style, slide, info, frame, o);
     else style.bg(ctx, info, frame);
+  }
+  if (layer === "all" || layer === "back" || layer === "chrome") {
     ctx.save();
     ctx.translate(0, frame.offsetY);
     if (slide.kind === "photo") photoChrome(ctx, style, info);
     else style.chrome(ctx, info);
     ctx.restore();
   }
-  if (layer !== "back") {
+  if (layer === "all" || layer === "front") {
     ctx.save();
     // A front layer is drawn on its own page-sized canvas; "all" places it on the page.
     if (layer === "all") ctx.translate(0, frame.offsetY);
