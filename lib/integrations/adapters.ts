@@ -22,7 +22,9 @@ export class PublishError extends Error {
 
 export type PublishOutcome =
   | { kind: "published"; platformPostId: string; url: string | null; simulated: boolean }
-  | { kind: "reminder"; reason: string };
+  | { kind: "reminder"; reason: string }
+  /** recoverOnly: no earlier attempt went live, and nothing was sent. */
+  | { kind: "not_published" };
 
 /** How a given account+format will be published. Shown in the UI before scheduling. */
 export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" | "connectionStatus" | "grantedScopes" | "accountType">, format: string) {
@@ -72,9 +74,16 @@ async function savePublishState(contentId: string, key: "instagram" | "facebook"
  * retry after a cut-off run, or after the database write that follows a successful post, can post
  * twice there.
  */
-export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string): Promise<PublishOutcome> {
+/**
+ * `recoverOnly`: the run was held up for hours (the scheduler or the database was down) while this post
+ * was mid-publish. Only an earlier attempt that went live is recorded; nothing new is sent, so the post
+ * neither goes out late nor twice. LinkedIn, reminders and demo accounts have no earlier attempt to find.
+ */
+export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string, opts: { recoverOnly?: boolean } = {}): Promise<PublishOutcome> {
+  const recoverOnly = opts.recoverOnly ?? false;
   const route = publishRouteFor(account, item.format, await postMedia(item));
   if (route.mode === "blocked") throw new PublishError(route.reason, false, "account_disconnected");
+  if (recoverOnly && (route.mode !== "direct" || account.platform === "linkedin")) return { kind: "not_published" };
   if (route.mode === "reminder") return { kind: "reminder", reason: route.reason };
   if (route.mode === "simulated") {
     return { kind: "published", platformPostId: `demo_${idempotencyKey.slice(-12)}`, url: null, simulated: true };
@@ -111,7 +120,9 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
           media,
           state: parsePublishState(parseJson<Record<string, unknown>>(item.platformPayload, {}).instagram, item.id),
           saveState: (state) => savePublishState(item.id, "instagram", state),
+          recoverOnly,
         });
+        if (result.kind === "not_published") return result;
         // Instagram is still processing a video: check again shortly, without using up a retry.
         if (result.kind === "processing") throw new JobDeferred("Instagram is processing the video.", result.retryInMs, result.since);
         return { kind: "published", platformPostId: result.mediaId, url: result.url, simulated: false };
@@ -134,7 +145,9 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
           media,
           state: parseFbPublishState(parseJson<Record<string, unknown>>(item.platformPayload, {}).facebook, item.id),
           saveState: (state) => savePublishState(item.id, "facebook", state),
+          recoverOnly,
         });
+        if (result.kind === "not_published") return result;
         // A video upload Facebook didn't answer isn't on the Page yet: look again later, without using up a retry.
         if (result.kind === "waiting") throw new JobDeferred("Looking for the video Facebook didn't confirm. It isn't on the Page yet.", result.retryInMs, result.since);
         return { kind: "published", platformPostId: result.postId, url: result.url, simulated: false };

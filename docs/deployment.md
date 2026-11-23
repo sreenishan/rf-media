@@ -58,10 +58,12 @@ EMAIL_FROM="RF Media <no-reply@yourdomain.com>"
    To use an S3-compatible bucket instead, see [File storage with an S3-compatible bucket](#file-storage-with-an-s3-compatible-bucket).
 3. **Push the code to GitHub.** The included CI workflow runs tests on SQLite and PostgreSQL on every push.
 4. **Vercel → New Project →** import the repo. `vercel.json` pins functions to Singapore (`sin1`), next to the Neon database. Keep the app and database in the same region: every page makes many queries, and a cross-ocean round trip on each makes the app feel slow. `vercel.json` already sets the build command (`npm run build:pg && npm run db:pg:deploy`, which builds against Postgres and applies migrations). Add the environment variables above.
-5. **Scheduler:** `vercel.json` runs `/api/jobs/run` once a day (daily analytics sync; allowed on every Vercel plan). Vercel adds `Authorization: Bearer $CRON_SECRET` automatically. Scheduled posts need it **every minute** — either upgrade to Vercel Pro and change the schedule to `* * * * *`, or create a free job at cron-job.org:
+5. **Scheduler:** `vercel.json` runs `/api/jobs/run` once a day (daily analytics sync; allowed on every Vercel plan). Vercel adds `Authorization: Bearer $CRON_SECRET` automatically. Scheduled posts need it more often, from a free job at cron-job.org (or Vercel Pro with a more frequent schedule):
    - URL: `https://staging.yourdomain.com/api/jobs/run`
-   - Method: GET, every minute
+   - Method: GET, **every 15 minutes** (minutes 0, 15, 30 and 45) on Neon's Free plan. Every call queries the database, and Neon only lets a compute sleep after 5 idle minutes, so calls every minute keep it running around the clock: about 186 CU-hours a month against the Free plan's 100, and the database is suspended until the next month once they're used up (this happened to staging on 22 Nov 2026). Every 15 minutes uses about 61–63 CU-hours. On a paid database (Neon Launch, about $20 a month always on at 0.25 CU), every minute is fine.
    - Header: `Authorization: Bearer <CRON_SECRET>`
+   - Notifications: tick "execution of the cronjob fails" (after 3–5 failures) and keep "the cronjob will be disabled because of too many failures" ticked. On the free plan cron-job.org disables a job after more than 25 failures in a row.
+   - The `/admin` Scheduler card says **Healthy** while the last call is at most 20 minutes old (`SCHEDULER_GRACE_MINUTES` in `lib/admin.ts`; change it with the schedule).
 6. Deploy, then open `https://staging.yourdomain.com/api/health`. It should return `{"ok":true,"env":"staging"}`.
 
 ## Option B — Railway with Docker (web + worker + Postgres)

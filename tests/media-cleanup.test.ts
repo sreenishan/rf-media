@@ -201,6 +201,9 @@ describe("the cleanup job", () => {
     const after = await db.job.findUniqueOrThrow({ where: { id: job.id } });
     const left = (JSON.parse(after.payload) as { paths: string[] }).paths;
     expect(left.length).toBe(8);
+    // When it first had to wait is kept with its list of files (the 24-hour limit counts from it).
+    const firstWait = (JSON.parse(after.payload) as { deferredSince?: string }).deferredSince;
+    expect(firstWait).toBeTruthy();
     expect(after).toMatchObject({ status: "queued", attempts: 0, lastError: "8 files left to delete." });
     expect(paths.filter(stored).sort()).toEqual([...left].sort());
     // The job after it waits for the next run, untouched, so the run's other jobs (publishing) get their time.
@@ -212,6 +215,9 @@ describe("the cleanup job", () => {
     for (let run = 0; run < 5 && (await pending()); run++) {
       vi.setSystemTime(Date.now() + 61_000);
       await runCleanups();
+      // The cleanup rewrites its own list each run; the first-wait time survives that.
+      const now = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+      if (now.status === "queued") expect((JSON.parse(now.payload) as { deferredSince?: string }).deferredSince).toBe(firstWait);
     }
     for (const id of [job.id, next.id]) expect(await db.job.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "succeeded", attempts: 1 });
     expect([...paths, ...more].some(stored)).toBe(false);

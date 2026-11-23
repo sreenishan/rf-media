@@ -2,6 +2,7 @@ import "server-only";
 import { db, searchText } from "@/lib/db";
 import { getPlan } from "@/lib/billing/plans";
 import { SCHEDULER_HEARTBEAT_KEY } from "@/lib/jobs/queue";
+import { SCHEDULER_GRACE_MINUTES } from "@/lib/admin";
 
 const DAY = 86400_000;
 
@@ -24,7 +25,8 @@ export async function adminOverview(opts: { q?: string } = {}, now = new Date())
     }),
     db.subscription.findMany({ select: { workspaceId: true, planId: true, status: true, currentPeriodEnd: true } }),
     db.job.count({ where: { status: "queued", runAt: { lte: now } } }),
-    db.job.count({ where: { status: "queued", runAt: { lte: new Date(now.getTime() - 10 * 60_000) } } }),
+    // Overdue: waited longer than a scheduler interval plus slack, so the scheduler isn't keeping up.
+    db.job.count({ where: { status: "queued", runAt: { lte: new Date(now.getTime() - SCHEDULER_GRACE_MINUTES * 60_000) } } }),
     db.job.count({ where: { status: "running", lockedAt: { lt: stuckBefore } } }),
     db.job.findMany({ where: { status: { in: ["dead", "failed"] }, updatedAt: { gte: new Date(now.getTime() - 7 * DAY) } }, orderBy: { updatedAt: "desc" }, take: 25 }),
     // attempts > 0: only jobs the runner actually ran. Upload holds are marked succeeded by the upload

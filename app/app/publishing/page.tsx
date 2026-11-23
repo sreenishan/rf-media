@@ -47,6 +47,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   const attempts = count("succeeded") + count("failed");
   const successRate = attempts ? Math.round((count("succeeded") / attempts) * 100) : null;
   const canPublish = ctx.can("content.publish");
+  const logFilter = parseLogFilter(sp.log);
   const canCreate = ctx.can("content.create");
 
   const methodBadge = (q: (typeof queue)[number]) =>
@@ -73,6 +74,8 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
       />
 
 
+      {/* Arriving from a "missed their time" notification: those posts first, where the page opens. */}
+      {logFilter === "missed" && <PublishingLog workspaceId={ws} timeZone={tz} filter={logFilter} canPublish={canPublish} first />}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="In queue" value={queue.length} icon={Clock} />
         <Stat label="Needs attention" value={failed.length} icon={XCircle} hint={failed.length ? "Failed posts below" : "No failures"} />
@@ -227,7 +230,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
         )}
       </Card>
 
-      <PublishingLog workspaceId={ws} timeZone={tz} filter={parseLogFilter(sp.log)} canPublish={canPublish} />
+      {logFilter !== "missed" && <PublishingLog workspaceId={ws} timeZone={tz} filter={logFilter} canPublish={canPublish} />}
     </>
   );
 }

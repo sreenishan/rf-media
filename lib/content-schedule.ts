@@ -68,8 +68,14 @@ export async function assertSchedulable(ctx: ScheduleActor, item: Awaited<Return
   if (errors.length) throw new UserError(errors.map((e) => e.message).join(" "));
 }
 
-export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opts: { note?: string } = {}) {
+/**
+ * `ifScheduledAt`: only reschedule while the post is still scheduled, for this time. Automation moving a
+ * post must never override a person who picked another time, took it off the schedule or cancelled it.
+ */
+export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opts: { note?: string; ifScheduledAt?: Date } = {}) {
   const item = await getItem(ctx, id);
+  const changed = () => new UserError("Someone else changed this post just now. Please try again.");
+  if (opts.ifScheduledAt && (item.status !== "scheduled" || item.scheduledAt?.getTime() !== opts.ifScheduledAt.getTime())) throw changed();
   await assertSchedulable(ctx, item);
   // While publishing is paused, posts can be scheduled for later but not published now.
   if (when.getTime() < Date.now() + 60_000) {
@@ -84,7 +90,7 @@ export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opt
   // scheduling it anyway would publish what nobody approved, or what was cancelled.
   // A new time is a new publish: a reminder sent for the old time no longer applies.
   const moved = await db.contentItem.updateMany({
-    where: { id, status: item.status },
+    where: { id, status: opts.ifScheduledAt ? "scheduled" : item.status, ...(opts.ifScheduledAt ? { scheduledAt: opts.ifScheduledAt } : {}) },
     data: { status: "scheduled", scheduledAt: when, lastError: null, publishMode: "direct", platformPayload: toJson(withoutReminder(item.platformPayload)) },
   });
   if (moved.count === 0) {
@@ -93,6 +99,7 @@ export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opt
     throw new UserError("Someone else changed this post just now. Please try again.");
   }
   // Idempotency key includes the exact time: rescheduling creates a new job and the old one becomes a no-op.
+  // If queuing fails after the write above, the old job's next run queues this one (handlePublish).
   await enqueue("publish_content", `publish:${id}:${when.toISOString()}`, { contentId: id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId: ctx.workspace.id, rearm: true });
   if (firstTime) await recordUsage(ctx.workspace.id, ctx.user.id, "post_scheduled", { contentId: id });
   await activity(id, ctx.user.id, firstTime ? "scheduled" : "rescheduled", opts.note ? `${when.toISOString()} · ${opts.note}` : when.toISOString());

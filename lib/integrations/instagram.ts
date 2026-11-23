@@ -416,12 +416,19 @@ export type IgPublishInput = {
   media: IgPublishMedia[];
   state: IgPublishState | null;
   saveState: (state: IgPublishState | null) => Promise<void>;
+  /**
+   * Only find out whether an earlier attempt went live; never upload or publish anything now. For a post
+   * whose run was held up for hours (the scheduler or the database was down): it mustn't go out late.
+   */
+  recoverOnly?: boolean;
 };
 
 export type IgPublishResult =
   | { kind: "published"; mediaId: string; url: string | null; recovered: boolean }
   /** Instagram is still processing a video: check again after retryInMs. */
-  | { kind: "processing"; since: Date; retryInMs: number };
+  | { kind: "processing"; since: Date; retryInMs: number }
+  /** recoverOnly: no earlier attempt went live, and nothing was sent. */
+  | { kind: "not_published" };
 
 /** Instagram asks for status checks about once a minute. */
 const CHECK_AGAIN_MS = 60_000;
@@ -620,6 +627,8 @@ export async function publishToInstagram(input: IgPublishInput): Promise<IgPubli
   if (state?.containerId) {
     const st = await earlierUploadStatus(input, state);
     if (st.code === "PUBLISHED") return recoverPublished(input, state);
+    // Held up too long to post now: the upload stays saved, so a new time checks it again first.
+    if (input.recoverOnly) return { kind: "not_published" };
     if (st.code === null) {
       // Starting again could post twice if the earlier upload went live, so stop and ask.
       await input.saveState(null);
@@ -635,6 +644,7 @@ export async function publishToInstagram(input: IgPublishInput): Promise<IgPubli
       return (await checkProcessing(input, state, [state.containerId])) ?? publishContainer(input, state);
     } else return publishContainer(input, state);
   } else if (state && state.fingerprint !== fingerprint) state = null;
+  if (input.recoverOnly) return { kind: "not_published" };
 
   // 2. Create the upload(s).
   if (!state) state = { contentId: input.contentId, fingerprint, startedAt: new Date().toISOString() };

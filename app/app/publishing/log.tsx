@@ -12,7 +12,7 @@ import { ParamSelect } from "@/components/param-select";
 import { RetryButton } from "./retry";
 
 /** Every publish attempt in the last 30 days: what was tried, when, and what the platform said. */
-export async function PublishingLog({ workspaceId, timeZone, filter, canPublish }: { workspaceId: string; timeZone: string; filter: LogFilter; canPublish: boolean }) {
+export async function PublishingLog({ workspaceId, timeZone, filter, canPublish, first = false }: { workspaceId: string; timeZone: string; filter: LogFilter; canPublish: boolean; first?: boolean }) {
   const since = new Date(Date.now() - 30 * 86400_000);
   const attempts = await db.publishAttempt.findMany({
     where: { contentItem: { workspaceId }, createdAt: { gte: since }, ...(filter !== "all" && { status: filter }) },
@@ -25,7 +25,7 @@ export async function PublishingLog({ workspaceId, timeZone, filter, canPublish 
   const retryable = new Set(attempts.filter((a) => a.contentItem.status === "failed" && !a.contentItem.platformPostId && !latest.has(a.contentItemId) && latest.add(a.contentItemId)).map((a) => a.id));
 
   return (
-    <Card className="mt-6 overflow-hidden" id="log">
+    <Card className={first ? "mb-6 overflow-hidden" : "mt-6 overflow-hidden"} id="log">
       <CardHeader
         title="Publishing log"
         description="Every attempt in the last 30 days: when it ran, what the platform said, and retries. Newest first, up to 100."
@@ -76,7 +76,7 @@ export async function PublishingLog({ workspaceId, timeZone, filter, canPublish 
                     <Badge tone={out.tone}>{out.label}</Badge>
                   </Td>
                   <Td className="hidden align-top text-xs md:table-cell md:max-w-[320px]">
-                    {a.error && <span className="block text-danger">{a.error}</span>}
+                    {a.error && <span className={a.status === "missed" ? "block text-warning" : "block text-danger"}>{a.error}</span>}
                     {a.retryAt && <span className="block text-muted">Next try {formatInZone(a.retryAt, timeZone)}</span>}
                     {a.url && (
                       <a href={a.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">

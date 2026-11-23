@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ShieldCheck, Search } from "lucide-react";
 import { requireSuperAdmin } from "@/lib/admin-guard";
-import { isSuperAdmin, parseAdminEmails } from "@/lib/admin";
+import { isSuperAdmin, parseAdminEmails, SCHEDULER_GRACE_MINUTES, SCHEDULER_INTERVAL_MINUTES, schedulerHealth } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { adminOverview } from "@/lib/admin-data";
@@ -63,14 +63,18 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <Stat label="Payment overdue" value={formatNumber(t.pastDue)} />
           <Stat
             label="Scheduler"
-            value={schedulerMins === null ? "Never called" : schedulerMins <= 5 ? "Healthy" : `Silent ${formatNumber(schedulerMins)} min`}
+            value={{ never: "Never called", healthy: "Healthy", silent: `Silent ${formatNumber(schedulerMins ?? 0)} min` }[schedulerHealth(schedulerMins)]}
             hint={`Last call ${ago(schedulerMins)} · last job run ${ago(lastJobMins)} · ${formatNumber(j.due)} due · ${formatNumber(j.overdue)} overdue · ${formatNumber(j.stuck)} stuck`}
           />
         </div>
 
         {(j.overdue > 0 || j.stuck > 0) && (
           <div className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning">
-            {j.overdue > 0 && <p>{formatNumber(j.overdue)} job{j.overdue === 1 ? " has" : "s have"} waited over 10 minutes. Check the external scheduler (cron-job.org) is calling /api/jobs/run.</p>}
+            {j.overdue > 0 && (
+              <p>
+                {formatNumber(j.overdue)} job{j.overdue === 1 ? " has" : "s have"} waited over {SCHEDULER_GRACE_MINUTES} minutes. Check that the external scheduler (cron-job.org) is calling /api/jobs/run every {SCHEDULER_INTERVAL_MINUTES} minutes.
+              </p>
+            )}
             {j.stuck > 0 && <p>{formatNumber(j.stuck)} job{j.stuck === 1 ? " is" : "s are"} stuck running; they're released automatically on the next run.</p>}
           </div>
         )}

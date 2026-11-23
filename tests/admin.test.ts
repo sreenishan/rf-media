@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { isSuperAdmin, parseAdminEmails } from "@/lib/admin";
+import { isSuperAdmin, parseAdminEmails, SCHEDULER_GRACE_MINUTES, SCHEDULER_INTERVAL_MINUTES, schedulerHealth } from "@/lib/admin";
+import { enqueue } from "@/lib/jobs/queue";
 import { adminOverview } from "@/lib/admin-data";
 
 describe("super-admin access", () => {
@@ -48,5 +49,27 @@ describe("admin overview (database)", () => {
     expect(w.aiThisMonth).toBe(5);
     expect(w.failedPosts).toBe(1);
     expect(data.totals.users).toBeGreaterThan(0);
+  });
+});
+
+describe("scheduler health on the admin dashboard", () => {
+  it("counts a 15-minute schedule as healthy, with slack for a late call", () => {
+    expect(SCHEDULER_INTERVAL_MINUTES).toBe(15);
+    expect(schedulerHealth(null)).toBe("never");
+    expect(schedulerHealth(0)).toBe("healthy");
+    expect(schedulerHealth(15)).toBe("healthy");
+    expect(schedulerHealth(SCHEDULER_GRACE_MINUTES)).toBe("healthy");
+    expect(schedulerHealth(SCHEDULER_GRACE_MINUTES + 1)).toBe("silent");
+  });
+
+  it("only calls a due job overdue once it has waited longer than an interval plus slack", async () => {
+    const now = new Date();
+    const before = (await adminOverview({}, now)).jobs.overdue;
+    const stamp = Date.now();
+    const onTime = await enqueue("sync_account", `admin-overdue-ok-${stamp}`, { socialAccountId: "x" }, { runAt: new Date(now.getTime() - 15 * 60_000) });
+    const late = await enqueue("sync_account", `admin-overdue-late-${stamp}`, { socialAccountId: "y" }, { runAt: new Date(now.getTime() - 25 * 60_000) });
+    const after = (await adminOverview({}, now)).jobs.overdue;
+    expect(after - before).toBe(1);
+    await db.job.deleteMany({ where: { id: { in: [onTime.id, late.id] } } });
   });
 });

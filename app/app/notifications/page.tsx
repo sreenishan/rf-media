@@ -27,6 +27,7 @@ const TYPE_META: Record<string, TypeMeta> = {
   published: { label: "Publishing", icon: Send, chip: NEUTRAL, cta: "Open post" },
   publish_reminder: { label: "Publishing", icon: BellRing, chip: "bg-primary-soft text-primary", cta: "Open post" },
   publish_failed: { label: "Publishing", icon: AlertTriangle, chip: "bg-danger-soft text-danger", cta: "View failed posts" },
+  publish_missed: { label: "Publishing", icon: AlertTriangle, chip: "bg-warning-soft text-warning", cta: "See which posts" },
   account_reconnect: { label: "Account", icon: Plug, chip: "bg-warning-soft text-warning", cta: "Reconnect" },
   billing: { label: "Billing", icon: CreditCard, chip: NEUTRAL, cta: "View billing" },
   team: { label: "Team", icon: Users, chip: NEUTRAL, cta: "View team" },

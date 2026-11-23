@@ -646,7 +646,7 @@ model PublishAttempt {
   contentItemId String
   jobId         String?
   attemptNumber Int
-  status        String // succeeded | failed | reminder_sent
+  status        String // succeeded | failed | reminder_sent | missed (its time passed before it could start; see lib/late-posts.ts)
   response      String      @default("{}")
   error         String?
   /// The time the post was scheduled for (createdAt is when the attempt actually ran).

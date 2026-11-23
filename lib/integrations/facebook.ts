@@ -149,12 +149,19 @@ export type FbPublishInput = {
   media: FbPublishMedia[];
   state: FbPublishState | null;
   saveState: (state: FbPublishState | null) => Promise<void>;
+  /**
+   * Only find out whether an earlier attempt went live; never post anything now. For a post whose run
+   * was held up for hours (the scheduler or the database was down): it mustn't go out late.
+   */
+  recoverOnly?: boolean;
 };
 
 export type FbPublishResult =
   | { kind: "published"; postId: string; url: string | null; recovered: boolean }
   /** A video upload that went unanswered isn't on the Page yet: look again after retryInMs, without uploading it again. */
-  | { kind: "waiting"; since: Date; retryInMs: number };
+  | { kind: "waiting"; since: Date; retryInMs: number }
+  /** recoverOnly: no earlier attempt went live, and nothing was sent. */
+  | { kind: "not_published" };
 type FbPublished = Extract<FbPublishResult, { kind: "published" }>;
 
 /**
@@ -367,9 +374,12 @@ export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLim
   if (earlier) {
     const found = await findEarlierPost(input, page, earlier, clock, limits);
     if (found) return found;
+    // Held up too long to post now. The attempt stays saved, so a new time looks for it again first.
+    if (input.recoverOnly) return { kind: "not_published" };
     // Its video upload went unanswered: Facebook may still post that video, so it isn't sent again.
     if (earlier.unconfirmedAt) return awaitUnansweredVideo(input, earlier, earlier.unconfirmedAt);
   }
+  if (input.recoverOnly) return { kind: "not_published" };
 
   // 2. Record the attempt before posting, so a lost reply can be recognised next time. A video keeps the
   // first attempt's start, so the check above also covers what earlier attempts may have posted. A video

@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
-import { toJson } from "@/lib/json";
+import { parseJson, toJson } from "@/lib/json";
 import {
   claimDueJobs, completeJob, deferJob, enqueue, failJob, JobDeferred, MAX_DEFER_AGE_MS, releaseJobs, releaseStrandedJobs, retryDelayMs, startJob,
   type JobType,
@@ -19,6 +19,8 @@ import type { Design } from "@/lib/design/types";
 import { findPlaceholder } from "@/lib/ai/review";
 import { runMediaCleanup } from "@/lib/media-cleanup";
 import { withoutReminder } from "@/lib/content-schedule";
+import { isTooLate, ranFarTooLate } from "@/lib/late-posts";
+import { handleLatePost, holdInterruptedPost } from "@/lib/late-posts-run";
 
 type Job = Awaited<ReturnType<typeof claimDueJobs>>[number];
 
@@ -141,11 +143,23 @@ async function processJob(claimed: Job, workerId: string): Promise<JobResult> {
     await completeJob(job.id);
     return { id: job.id, type: job.type, outcome };
   } catch (err) {
-    // A publish job is often created days before it's due, so a handler can say when its wait began.
-    if (err instanceof JobDeferred && Date.now() - (err.since ?? job.createdAt).getTime() < MAX_DEFER_AGE_MS) {
-      await deferJob(job.id, err.delayMs, err.message);
-      if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, err.message, true);
-      return { id: job.id, type: job.type, outcome: "deferred" };
+    // How long the job has been waiting: from the handler when it knows (a publish job's saved progress
+    // says when its wait began), otherwise from its first deferral, kept in the payload. Never from when
+    // the job was created: a job queued days before it's due, or before an outage, would give up at once.
+    // A run that was held up for hours (the scheduler or the database was down) restarts the wait: the
+    // job wasn't waiting its turn meanwhile, nothing ran it.
+    if (err instanceof JobDeferred) {
+      const payload = parseJson<Record<string, unknown>>(job.payload, {});
+      const stored = typeof payload.deferredSince === "string" ? new Date(payload.deferredSince) : null;
+      const firstWait = stored && !Number.isNaN(stored.getTime()) && !ranFarTooLate(claimed.runAt) ? stored : null;
+      const since = err.since ?? firstWait ?? new Date();
+      if (Date.now() - since.getTime() < MAX_DEFER_AGE_MS) {
+        // Written every time, into the job's current payload: a handler may have rewritten it during the
+        // run without this field (media cleanup keeps only its own keys).
+        await deferJob(job.id, err.delayMs, err.message, err.since ? null : since);
+        if (job.type === "generate_plan_post") await onPlanDraftFailure(JSON.parse(job.payload).contentId, err.message, true);
+        return { id: job.id, type: job.type, outcome: "deferred" };
+      }
     }
     const retryable = err instanceof PublishError || err instanceof WebhookError ? err.retryable : true;
     const message = err instanceof Error ? err.message : "Unknown error";
@@ -210,13 +224,32 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
   const item = await db.contentItem.findUnique({ where: { id: contentId }, include: { socialAccount: true } });
   if (!item) return "skipped: content deleted";
   // Stale job: the post was rescheduled, cancelled, or already handled.
-  if (!item.scheduledAt || item.scheduledAt.toISOString() !== scheduledAtIso) return "skipped: rescheduled";
+  if (!item.scheduledAt || item.scheduledAt.toISOString() !== scheduledAtIso) {
+    // If the write that rescheduled it went through but queuing its new job didn't (scheduleAt writes the
+    // post first), the post would never go out: queue it now. Does nothing when that job exists.
+    if (item.status === "scheduled" && item.scheduledAt) {
+      const when = item.scheduledAt;
+      await enqueue("publish_content", `publish:${item.id}:${when.toISOString()}`, { contentId: item.id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId: item.workspaceId });
+    }
+    return "skipped: rescheduled";
+  }
   if (item.status === "published" || item.platformPostId) return "skipped: already published";
   if (!["scheduled", "publishing"].includes(item.status)) return `skipped: status ${item.status}`;
   if (!item.socialAccount) throw new PublishError("No social account selected for this post.", false, "no_account");
   // Paused: hold the post as scheduled. Resuming queues it again (or flags it if its time has passed).
-  const ws = await db.workspace.findUnique({ where: { id: item.workspaceId }, select: { publishingPausedAt: true } });
+  const ws = await db.workspace.findUnique({ where: { id: item.workspaceId }, select: { id: true, publishingPausedAt: true, automationMode: true, requireApproval: true, timezone: true } });
   if (ws?.publishingPausedAt && item.status === "scheduled") return "skipped: publishing paused";
+  // Its reminder already went out (this job ran again after being cut off): don't remind twice.
+  if (item.status === "scheduled" && item.publishMode === "reminder" && parseJson<{ reminderSentAt?: string }>(item.platformPayload, {}).reminderSentAt) {
+    return "skipped: reminder already sent";
+  }
+  // Never start a post more than 2 hours after its time (the scheduler or the database was down): it's
+  // moved, held for a person or skipped instead, and the owners are told.
+  if (item.status === "scheduled" && ws && isTooLate(new Date(scheduledAtIso))) return handleLatePost(job.id, item, ws, new Date(scheduledAtIso));
+  // A post already publishing carries on: a retry or deferral, or a run cut off mid-publish and picked up
+  // minutes later. But if this run itself was held up for hours, it only checks whether the earlier
+  // attempt went live: nothing new goes out late, or twice.
+  const recoverOnly = item.status === "publishing" && ranFarTooLate(job.runAt);
   // Last line of defence (e.g. posts scheduled before this check existed): never post unfilled placeholders.
   const placeholder = findPlaceholder(item);
   if (placeholder) {
@@ -234,9 +267,10 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
     if (moved.count !== 1) return "skipped: claimed elsewhere";
   }
 
-  const outcome = await publishContent(item.socialAccount, item, job.idempotencyKey);
-  const attemptNumber = (await db.publishAttempt.count({ where: { contentItemId: item.id } })) + 1;
+  const outcome = await publishContent(item.socialAccount, item, job.idempotencyKey, { recoverOnly });
   const platformName = getPlatform(item.socialAccount.platform).name;
+  if (outcome.kind === "not_published") return holdInterruptedPost(job.id, item, ws ?? { id: item.workspaceId, timezone: "Asia/Kolkata" }, new Date(scheduledAtIso), platformName);
+  const attemptNumber = (await db.publishAttempt.count({ where: { contentItemId: item.id } })) + 1;
 
   if (outcome.kind === "reminder") {
     await db.$transaction([
@@ -295,6 +329,8 @@ async function onPublishFailure(job: Job, message: string, retryAt: Date | null)
   const { contentId, scheduledAt } = JSON.parse(job.payload) as { contentId: string; scheduledAt?: string };
   const item = await db.contentItem.findUnique({ where: { id: contentId } });
   if (!item || item.status === "published") return;
+  // The post has a new time since (moved after this job failed partway): this job's failure isn't the post's.
+  if (scheduledAt && item.scheduledAt && item.scheduledAt.toISOString() !== scheduledAt) return;
   const attemptNumber = (await db.publishAttempt.count({ where: { contentItemId: item.id } })) + 1;
   await db.publishAttempt.create({
     data: { contentItemId: item.id, jobId: job.id, attemptNumber, status: "failed", error: message, scheduledFor: scheduledAt ? new Date(scheduledAt) : null, retryAt },

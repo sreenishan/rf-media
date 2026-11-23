@@ -118,7 +118,7 @@ Keep staging for testing; customers get a separate site with its own database an
 4. **New secrets** (never reuse staging's): `ENCRYPTION_KEY` (32 random bytes, base64), `CRON_SECRET` (24+ random characters).
 5. Set `APP_ENV=production`. This turns off demo accounts, simulated publishing and simulated checkout, and the server refuses to start with unsafe settings (see [docs/deployment.md](deployment.md)).
 6. Copy the rest: AI key, Resend, file storage (a separate Blob store connected to the production project), LinkedIn/Meta (add the **production redirect URLs** in each provider), Razorpay **live** keys and webhook URL, `SUPERADMIN_EMAILS`.
-7. **Scheduler:** a second cron-job.org job calling `https://<prod-domain>/api/jobs/run` every minute with the production `CRON_SECRET`. Confirm the Scheduler card on `/admin` says **Healthy**.
+7. **Scheduler:** a second cron-job.org job calling `https://<prod-domain>/api/jobs/run` with the production `CRON_SECRET`: every minute if the production database is on a paid plan, every 15 minutes on Neon's Free plan (calls every minute keep the database awake and use up its monthly allowance by mid-month; see [deployment.md](deployment.md)). Turn on its failure emails. Confirm the Scheduler card on `/admin` says **Healthy**.
 
 ## 7. Pre-launch checks and pilot
 

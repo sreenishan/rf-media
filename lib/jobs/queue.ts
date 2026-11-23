@@ -1,7 +1,7 @@
 import "server-only";
 import type { Job } from "@prisma/client";
 import { db } from "@/lib/db";
-import { toJson } from "@/lib/json";
+import { parseJson, toJson } from "@/lib/json";
 
 export type JobType = "publish_content" | "sync_account" | "deliver_webhook" | "generate_plan_post" | "automate_plan_post" | "render_plan_video" | "cleanup_media";
 
@@ -175,9 +175,19 @@ export class JobDeferred extends Error {
 /** Jobs stop being deferred after waiting this long, so a job never waits forever. */
 export const MAX_DEFER_AGE_MS = 24 * 3600_000;
 
-export async function deferJob(id: string, delayMs: number, reason: string) {
+/**
+ * `firstWait`, when given, is recorded in the payload as when the job first had to wait (the runner
+ * measures the 24-hour limit from it). The payload is read again here, not taken from the claimed job:
+ * a handler may have updated it during the run (media cleanup keeps its list of files left there).
+ */
+export async function deferJob(id: string, delayMs: number, reason: string, firstWait: Date | null = null) {
+  let payload: string | undefined;
+  if (firstWait) {
+    const current = await db.job.findUnique({ where: { id }, select: { payload: true } });
+    payload = toJson({ ...parseJson<Record<string, unknown>>(current?.payload, {}), deferredSince: firstWait.toISOString() });
+  }
   await db.job.update({
     where: { id },
-    data: { status: "queued", runAt: new Date(Date.now() + delayMs), attempts: { decrement: 1 }, lockedAt: null, lockedBy: null, lastError: reason.slice(0, 1000) },
+    data: { status: "queued", runAt: new Date(Date.now() + delayMs), attempts: { decrement: 1 }, lockedAt: null, lockedBy: null, lastError: reason.slice(0, 1000), ...(payload ? { payload } : {}) },
   });
 }

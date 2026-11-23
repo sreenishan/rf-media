@@ -52,4 +52,44 @@ describe("rate-limited plan drafts", () => {
     expect(items.every((i) => i.status === "idea")).toBe(true);
     expect(items.filter((i) => i.lastError?.endsWith("Retrying automatically."))).toHaveLength(2);
   });
+
+  it("wait their turn even when queued days ago (say, before an outage), for up to a day from their first wait", async () => {
+    const plan = await db.contentPlan.create({ data: { workspaceId, createdById: userId, name: "Old plan", startDate: "2026-11-09", days: 7, postsPerDay: 1, settings: toJson({ outline: [] }) } });
+    const item = await db.contentItem.create({ data: { workspaceId, createdById: userId, socialAccountId: accountId, contentPlanId: plan.id, title: "Old", status: "idea", scheduledAt: new Date(Date.now() + 86400_000) } });
+    const job = await enqueue("generate_plan_post", `plan-draft:${item.id}`, { contentId: item.id }, { workspaceId, maxAttempts: 3 });
+    await db.job.update({ where: { id: job.id }, data: { createdAt: new Date(Date.now() - 2 * 86400_000), runAt: new Date(Date.now() - 60_000) } });
+    // Only this draft is due.
+    await db.job.updateMany({ where: { type: "generate_plan_post", status: "queued", id: { not: job.id } }, data: { runAt: new Date(Date.now() + 86400_000) } });
+
+    let results = await runPlanDrafts({ budgetMs: 10_000, concurrency: 1 });
+    expect(results.find((r) => r.id === job.id)?.outcome).toBe("deferred");
+    let after = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(after).toMatchObject({ status: "queued", attempts: 0 });
+    const payload = JSON.parse(after.payload) as { contentId: string; deferredSince?: string };
+    expect(payload.contentId).toBe(item.id);
+    expect(Date.now() - new Date(payload.deferredSince!).getTime()).toBeLessThan(60_000);
+
+    // Waiting again keeps the first-wait time, so the limit can't be pushed back forever.
+    await db.job.update({ where: { id: job.id }, data: { runAt: new Date(Date.now() - 1000) } });
+    results = await runPlanDrafts({ budgetMs: 10_000, concurrency: 1 });
+    expect(results.find((r) => r.id === job.id)?.outcome).toBe("deferred");
+    after = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect((JSON.parse(after.payload) as { deferredSince?: string }).deferredSince).toBe(payload.deferredSince);
+
+    // A run held up for hours (the database was down) restarts the wait: the outage doesn't count.
+    await db.job.update({ where: { id: job.id }, data: { runAt: new Date(Date.now() - 3 * 3600_000), payload: toJson({ contentId: item.id, deferredSince: new Date(Date.now() - 30 * 3600_000).toISOString() }) } });
+    results = await runPlanDrafts({ budgetMs: 10_000, concurrency: 1 });
+    expect(results.find((r) => r.id === job.id)?.outcome).toBe("deferred");
+    after = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(after.attempts).toBe(0);
+    expect(Date.now() - new Date((JSON.parse(after.payload) as { deferredSince: string }).deferredSince).getTime()).toBeLessThan(60_000);
+
+    // A day after its first wait it stops waiting and uses an attempt, so it can't wait forever.
+    await db.job.update({ where: { id: job.id }, data: { runAt: new Date(Date.now() - 1000), payload: toJson({ contentId: item.id, deferredSince: new Date(Date.now() - 25 * 3600_000).toISOString() }) } });
+    results = await runPlanDrafts({ budgetMs: 10_000, concurrency: 1 });
+    expect(results.find((r) => r.id === job.id)?.outcome).toBe("retrying");
+    after = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(after.attempts).toBe(1);
+    await db.job.delete({ where: { id: job.id } });
+  });
 });

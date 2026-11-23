@@ -206,7 +206,7 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
 
 /** How soon a late post may go out, and how far apart two posts on one account are kept. */
 const LATE_LEAD_MS = 30 * 60_000;
-const SPACING_MS = 3 * 3600_000;
+export const SPACING_MS = 3 * 3600_000;
 
 /**
  * When the post goes out: its planned time when that is still ahead and at least 3 hours from the
