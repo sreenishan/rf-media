@@ -28,14 +28,27 @@ import { addDesignToMedia, designNotAdded } from "@/lib/design/slides";
 import { scoreContent, type AccountPerformance } from "@/lib/ai/score";
 import { ContentScoreCard } from "@/components/content-score";
 import { RecurrenceCard, type RecurrenceInfo } from "@/components/recurrence-card";
-import { formatInZone, timeZoneLabel, utcToZonedWallTime, zonedWallTimeToUtc } from "@/lib/time";
+import { formatInZone, formatWithZone, nextWeekdayAt, timeZoneLabel, zoneCity } from "@/lib/time";
 import { cn, relativeTime } from "@/lib/utils";
 import {
   approveContent, cancelContent, deleteContent, duplicateContent, generateDraft, markPublished, publishNow, rejectContent,
   restoreVersion, retryPublish, saveContent, finishAutomatically, scheduleContent, submitForReview, unscheduleContent, addComment,
 } from "../content/actions";
+import { fieldValue, pickMoment, pickTyped, skippedTimeNotice, zoneChangeNotice } from "./schedule-time";
 
-export type StudioAccount = { id: string; platform: string; name: string; username: string; isDemo: boolean; status: string; timezone: string; publishingVerified: boolean };
+export type StudioAccount = {
+  id: string;
+  platform: string;
+  name: string;
+  username: string;
+  isDemo: boolean;
+  status: string;
+  /** The zone a post on this account uses: the account's own, or the workspace's when it follows it. */
+  timezone: string;
+  publishingVerified: boolean;
+};
+/** A best posting window: weekday (0 = Sunday) and the window's first hour, in the zone it was worked out in. */
+export type BestTimeChip = { day: number; startHour: number; label: string; confidence: string };
 export type StudioOptions = {
   accounts: StudioAccount[];
   pillars: { id: string; name: string; color: string }[];
@@ -48,7 +61,10 @@ export type StudioOptions = {
   can: { create: boolean; approve: boolean; publish: boolean };
   emailVerified: boolean;
   ai: { provider: "anthropic" | "xai" | "groq" | "offline-template"; used: number; limit: number };
-  bestTimes: { day: number; startHour: number; label: string; confidence: string }[];
+  /** Pooled best windows (each post read in its own account's zone), for a post with no account yet. */
+  bestTimes: BestTimeChip[];
+  /** Each account's own best windows, keyed by account id, worked out in that account's zone. */
+  accountBestTimes: Record<string, BestTimeChip[]>;
   /** Last-90-day results per account, keyed by account id; used by the content score. */
   performance: Record<string, AccountPerformance>;
 };
@@ -106,18 +122,6 @@ function routeFor(account: StudioAccount | undefined, format: string) {
   if (!account.publishingVerified || !meta.apiPublishFormats.includes(format as Format))
     return { mode: "reminder" as const, text: `At the scheduled time you'll get a reminder with everything ready to post on ${meta.name}, then mark it as published.` };
   return { mode: "direct" as const, text: `Published automatically to ${meta.name} via the official API. We only mark it published once ${meta.name} confirms.` };
-}
-
-function nextOccurrence(day: number, hour: number, timeZone: string) {
-  const now = new Date();
-  for (let i = 0; i < 8; i++) {
-    const d = new Date(now.getTime() + i * 86400_000);
-    const wall = utcToZonedWallTime(d, timeZone).slice(0, 10);
-    const candidate = zonedWallTimeToUtc(`${wall}T${String(hour).padStart(2, "0")}:00`, timeZone);
-    const weekday = new Date(`${wall}T12:00:00Z`).getUTCDay();
-    if (weekday === day && candidate.getTime() > now.getTime() + 15 * 60_000) return utcToZonedWallTime(candidate, timeZone);
-  }
-  return "";
 }
 
 export function Studio({ options, item, prefill = {}, added }: { options: StudioOptions; item: StudioItem | null; prefill?: StudioPrefill; added?: StudioAdded }) {
@@ -233,6 +237,10 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
   const fullText = composeCaption(c);
   // The account's own above-average hashtags that aren't on this post yet.
   const suggestedTags = (account ? (options.performance[account.id]?.topHashtags ?? []) : []).filter((t) => !c.hashtags.some((h) => h.toLowerCase() === t.tag)).slice(0, 5);
+  // The post's zone follows its account (the workspace's with no account yet), and so do its best windows:
+  // the time field, the suggested times and the score's timing all read the post in that zone.
+  const timeZone = account?.timezone ?? options.timezone;
+  const bestTimes = account ? (options.accountBestTimes[account.id] ?? []) : options.bestTimes;
   const score = scoreContent({
     platform: platform.id,
     format: c.format,
@@ -244,8 +252,8 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
     reviewFlags: c.reviewFlags,
     pillarName: options.pillars.find((p) => p.id === c.pillarId)?.name ?? null,
     scheduledAt: item?.scheduledAt ?? null,
-    timeZone: options.timezone,
-    bestTimes: options.bestTimes,
+    timeZone,
+    bestTimes,
     performance: account ? (options.performance[account.id] ?? null) : null,
     formatLabel: (f) => FORMAT_LABELS[f as Format] ?? f,
   });
@@ -821,6 +829,8 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
             options={options}
             route={route}
             account={account}
+            timeZone={timeZone}
+            bestTimes={bestTimes}
             errors={errors.length}
             dirty={dirty}
             campaignId={c.campaignId}
@@ -1076,6 +1086,8 @@ function PublishPanel({
   options,
   route,
   account,
+  timeZone,
+  bestTimes,
   errors,
   dirty,
   campaignId,
@@ -1087,6 +1099,9 @@ function PublishPanel({
   options: StudioOptions;
   route: ReturnType<typeof routeFor>;
   account: StudioAccount | undefined;
+  /** The post's zone (its account's), which the field, the suggested times and the labels use. */
+  timeZone: string;
+  bestTimes: BestTimeChip[];
   errors: number;
   dirty: boolean;
   campaignId: string;
@@ -1094,8 +1109,10 @@ function PublishPanel({
   persist: () => Promise<string | null>;
   text: string;
 }) {
-  const tz = account?.timezone ?? options.timezone;
-  const [when, setWhen] = React.useState(item?.scheduledAt ? utcToZonedWallTime(new Date(item.scheduledAt), tz) : "");
+  // The picked moment, kept as a moment: switching the account shows it in the new zone instead of moving it.
+  const [picked, setPicked] = React.useState(() => pickMoment(item?.scheduledAt ?? null, timeZone));
+  const when = fieldValue(picked, timeZone);
+  const timeNotice = zoneChangeNotice(picked, timeZone) ?? (picked.zone === timeZone ? skippedTimeNotice(picked) : null);
   const [rejectOpen, setRejectOpen] = React.useState(false);
   const [publishedOpen, setPublishedOpen] = React.useState(false);
   const submit = useAction(submitForReview);
@@ -1116,10 +1133,15 @@ function PublishPanel({
     const id = await persist();
     if (id) await fn(id);
   };
+  // Labels name the zone as it is at the time shown (GMT or BST), not as it is today.
+  const shownAt = status === "published" && item?.publishedAt ? new Date(item.publishedAt) : (picked.at ?? undefined);
 
   return (
     <Card>
-      <CardHeader title="Schedule or post" description={item?.scheduledAt && status === "scheduled" ? `Scheduled for ${formatInZone(item.scheduledAt, tz)}` : `Times shown in ${timeZoneLabel(tz)}`} />
+      <CardHeader
+        title="Schedule or post"
+        description={item?.scheduledAt && status === "scheduled" ? `Scheduled for ${formatWithZone(item.scheduledAt, timeZone)}` : `Times shown in ${timeZoneLabel(timeZone, shownAt)}`}
+      />
       <CardBody className="space-y-4">
         <div className={cn("flex gap-2.5 rounded-lg px-3 py-2.5 text-xs", route.mode === "direct" ? "bg-success-soft text-success" : route.mode === "blocked" ? "bg-danger-soft text-danger" : route.mode === "none" ? "bg-subtle text-muted" : "bg-info-soft text-info")}>
           <Send className="mt-0.5 size-3.5 shrink-0" />
@@ -1154,7 +1176,7 @@ function PublishPanel({
         {status === "published" ? (
           <div className="space-y-3">
             <p className="flex items-center gap-2 text-sm text-success">
-              <CheckCircle2 className="size-4" /> {item?.simulated ? "Simulated publish" : "Published"} {item?.publishedAt && formatInZone(item.publishedAt, tz)}
+              <CheckCircle2 className="size-4" /> {item?.simulated ? "Simulated publish" : "Published"} {item?.publishedAt && formatInZone(item.publishedAt, timeZone)}
             </p>
             {item?.simulated && <p className="text-xs text-muted">Demo account: nothing was sent to a platform.</p>}
             {item?.publishMode === "reminder" && <p className="text-xs text-muted">Marked as published manually.</p>}
@@ -1208,15 +1230,33 @@ function PublishPanel({
               </div>
             ) : options.can.publish ? (
               <div className="space-y-3">
-                <Field label={status === "scheduled" ? "Reschedule" : "Schedule for"} htmlFor="when" hint={timeZoneLabel(tz)}>
-                  <Input id="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-                </Field>
-                {options.bestTimes.length > 0 && (
+                <div>
+                  <Field label={status === "scheduled" ? "Reschedule" : "Schedule for"} htmlFor="when" hint={timeZoneLabel(timeZone, picked.at ?? undefined)}>
+                    <Input id="when" type="datetime-local" value={when} onChange={(e) => setPicked(pickTyped(e.target.value, timeZone))} />
+                  </Field>
+                  {/* Read out when another account changes the zone the time shows in, or a typed time doesn't exist. */}
+                  <p role="status" className="flex items-start gap-1.5 text-xs text-info [&:not(:empty)]:mt-2">
+                    {timeNotice && (
+                      <>
+                        <Info className="mt-px size-3.5 shrink-0" /> {timeNotice}
+                      </>
+                    )}
+                  </p>
+                </div>
+                {bestTimes.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-muted">Suggested:</span>
-                    {options.bestTimes.map((b) => (
-                      <Tooltip key={b.label} content={`From your posting history (${b.confidence} confidence). Opens the best-time page for details.`}>
-                        <button type="button" onClick={() => setWhen(nextOccurrence(b.day, b.startHour, tz))} className="rounded-md border border-border bg-surface px-2 py-0.5 text-xs text-fg-2 hover:border-primary hover:text-primary">
+                    {bestTimes.map((b) => (
+                      <Tooltip key={b.label} content={`From ${account ? "this account's" : "your"} posting history, in ${zoneCity(timeZone)} time (${b.confidence} confidence). Picks the next one.`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // At least 15 minutes ahead, so there's time to schedule it.
+                            const at = nextWeekdayAt(b.day, b.startHour, timeZone, new Date(Date.now() + 15 * 60_000));
+                            if (at) setPicked(pickMoment(at, timeZone));
+                          }}
+                          className="rounded-md border border-border bg-surface px-2 py-0.5 text-xs text-fg-2 hover:border-primary hover:text-primary"
+                        >
                           {b.label}
                         </button>
                       </Tooltip>
@@ -1227,9 +1267,12 @@ function PublishPanel({
                 <div className="flex gap-2">
                   <Button
                     className="flex-1"
-                    disabled={!when || !!blockedReason}
+                    disabled={!picked.at || !!blockedReason}
                     loading={schedule.pending}
-                    onClick={() => withSave((id) => schedule.run({ id, scheduledAt: zonedWallTimeToUtc(when, tz) }))}
+                    onClick={() => {
+                      const at = picked.at;
+                      if (at) withSave((id) => schedule.run({ id, scheduledAt: at }));
+                    }}
                   >
                     <CalendarClock /> {status === "scheduled" ? "Reschedule" : "Schedule"}
                   </Button>

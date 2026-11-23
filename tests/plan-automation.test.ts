@@ -5,6 +5,7 @@ import { getObject } from "@/lib/media";
 import { AUTO_STYLES, autoStyle, automatePlanPost, automationJobKey, onVideoFailure, renderPlanVideo } from "@/lib/plan-automation";
 import type { Design } from "@/lib/design/types";
 import { flaggedPhrases, removeUnsupported } from "@/lib/post-cleanup";
+import { formatWithZone } from "@/lib/time";
 
 describe("removing what the AI couldn't confirm", () => {
   it("drops only the sentences that hold a placeholder or a flagged phrase", () => {
@@ -136,16 +137,99 @@ describe("fully automatic plan posts", () => {
     // A draft waiting for tomorrow's slot: the late post goes the day after.
     const waiting = await post({ socialAccountId: own, scheduledAt: new Date(planned.getTime() + 86_400_000) });
     const late = await post({ socialAccountId: own, scheduledAt: planned });
-    expect((await nextFreeTime(own, late.id, planned))!.getTime()).toBe(planned.getTime() + 2 * 86_400_000);
+    // India has no clock changes, so here a day is always 24 hours.
+    expect((await nextFreeTime(own, late.id, planned, "Asia/Kolkata"))!.getTime()).toBe(planned.getTime() + 2 * 86_400_000);
     // Something already scheduled at the waiting draft's time: it moves a day on.
     await post({ socialAccountId: own, status: "scheduled", scheduledAt: waiting.scheduledAt });
-    expect((await nextFreeTime(own, waiting.id, waiting.scheduledAt))!.getTime()).toBe(waiting.scheduledAt!.getTime() + 86_400_000);
+    expect((await nextFreeTime(own, waiting.id, waiting.scheduledAt, "Asia/Kolkata"))!.getTime()).toBe(waiting.scheduledAt!.getTime() + 86_400_000);
   });
 
   it("keeps a planned time that is still ahead", async () => {
     const item = await post({ scheduledAt: new Date(Date.now() + 86_400_000) });
     const { nextFreeTime } = await import("@/lib/plan-automation");
-    expect(await nextFreeTime(accountId, item.id, item.scheduledAt)).toEqual(item.scheduledAt);
+    expect(await nextFreeTime(accountId, item.id, item.scheduledAt, "Asia/Kolkata")).toEqual(item.scheduledAt);
+  });
+
+  const freshAccount = async (timezone: string | null = null) =>
+    (await db.socialAccount.create({ data: { workspaceId, platform: "linkedin", platformAccountId: `dst-${Date.now()}-${Math.random()}`, username: "dst", displayName: "DST", isDemo: true, timezone } })).id;
+
+  it("moves a post to the same local time the next day across a clock change (London and New York, autumn and spring)", async () => {
+    const { nextFreeTime } = await import("@/lib/plan-automation");
+    const cases = [
+      // Sat 24 Oct 2026 10:00 BST, missed: Sun 25 Oct 10:00 GMT (24 hours later would be 9:00 am).
+      { zone: "Europe/London", planned: "2026-10-24T09:00:00Z", now: "2026-10-24T10:00:00Z", expected: "2026-10-25T10:00:00.000Z" },
+      // Sat 31 Oct 2026 6:00 pm EDT: Sun 1 Nov 6:00 pm EST.
+      { zone: "America/New_York", planned: "2026-10-31T22:00:00Z", now: "2026-10-31T23:00:00Z", expected: "2026-11-01T23:00:00.000Z" },
+      // Sat 27 Mar 2027 10:00 GMT: Sun 28 Mar 10:00 BST (24 hours later would be 11:00 am).
+      { zone: "Europe/London", planned: "2027-03-27T10:00:00Z", now: "2027-03-27T11:00:00Z", expected: "2027-03-28T09:00:00.000Z" },
+      // Sat 13 Mar 2027 10:00 EST: Sun 14 Mar 10:00 EDT.
+      { zone: "America/New_York", planned: "2027-03-13T15:00:00Z", now: "2027-03-13T16:00:00Z", expected: "2027-03-14T14:00:00.000Z" },
+    ];
+    for (const c of cases) {
+      const own = await freshAccount();
+      const item = await post({ socialAccountId: own, scheduledAt: new Date(c.planned) });
+      expect((await nextFreeTime(own, item.id, item.scheduledAt, c.zone, new Date(c.now)))!.toISOString(), `${c.zone} ${c.planned}`).toBe(c.expected);
+    }
+  });
+
+  it("steps over taken days by local dates too", async () => {
+    const { nextFreeTime } = await import("@/lib/plan-automation");
+    // London: Fri 23 Oct 2026 10:00 BST was missed, and Sat 24 Oct is taken at 10:30 BST, so Sun 25 Oct 10:00 GMT.
+    const own = await freshAccount();
+    const late = await post({ socialAccountId: own, scheduledAt: new Date("2026-10-23T09:00:00Z") });
+    await post({ socialAccountId: own, status: "scheduled", scheduledAt: new Date("2026-10-24T09:30:00Z") });
+    expect((await nextFreeTime(own, late.id, late.scheduledAt, "Europe/London", new Date("2026-10-23T12:00:00Z")))!.toISOString()).toBe("2026-10-25T10:00:00.000Z");
+    // New York: on time, but another post is scheduled at its 6:00 pm on Sat 31 Oct, so Sun 1 Nov 6:00 pm EST.
+    const ny = await freshAccount();
+    const onTime = await post({ socialAccountId: ny, scheduledAt: new Date("2026-10-31T22:00:00Z") });
+    await post({ socialAccountId: ny, status: "scheduled", scheduledAt: new Date("2026-10-31T22:00:00Z") });
+    expect((await nextFreeTime(ny, onTime.id, onTime.scheduledAt, "America/New_York", new Date("2026-10-30T12:00:00Z")))!.toISOString()).toBe("2026-11-01T23:00:00.000Z");
+  });
+
+  it("moves a London account's post by London days in an India workspace, and says so in London time", async () => {
+    const ldn = await freshAccount("Europe/London");
+    // Sat 24 Oct 2026 10:00 BST, an hour ago: Sun 25 Oct 10:00 GMT.
+    const item = await post({ socialAccountId: ldn, scheduledAt: new Date("2026-10-24T09:00:00Z") });
+    expect(await automatePlanPost(item.id, new Date("2026-10-24T10:00:00Z"))).toBe("scheduled");
+    const after = await db.contentItem.findUniqueOrThrow({ where: { id: item.id } });
+    expect(after.scheduledAt!.toISOString()).toBe("2026-10-25T10:00:00.000Z");
+    const { note } = await db.contentActivity.findFirstOrThrow({ where: { contentItemId: item.id, action: "scheduled" } });
+    expect(note).toContain(`Its planned time had passed, so it goes out ${formatWithZone(after.scheduledAt!, "Europe/London")} instead.`);
+    expect(note).toContain("(GMT)");
+    // Its publish job is due already (the date is in the past): leave none for other test files' job runs.
+    await db.job.deleteMany({ where: { idempotencyKey: { startsWith: `publish:${item.id}:` } } });
+  });
+});
+
+describe("fully automatic plan posts in a London workspace", () => {
+  it("moves an India account's post by India days, and one that follows the workspace by London days", async () => {
+    const u = await db.user.create({ data: { email: `autoplan-uk${Date.now()}@example.test`, name: "Owner", passwordHash: "x", emailVerifiedAt: new Date() } });
+    const ws = await db.workspace.create({ data: { name: "UK Bakery", ownerUserId: u.id, automationMode: "automatic", timezone: "Europe/London" } });
+    await db.workspaceMember.create({ data: { workspaceId: ws.id, userId: u.id, role: "owner" } });
+    await db.subscription.create({ data: { workspaceId: ws.id, planId: "growth", status: "trialing", currentPeriodStart: new Date(), currentPeriodEnd: new Date(Date.now() + 14 * 86400_000) } });
+    await db.brandProfile.create({ data: { workspaceId: ws.id, businessName: "Bloom Bakery", productsServices: toJson(["Sourdough"]) } });
+    const plan = await db.contentPlan.create({ data: { workspaceId: ws.id, createdById: u.id, name: "Plan", startDate: "2026-10-20", days: 7, postsPerDay: 1, settings: toJson({ language: "English" }) } });
+    const account = async (timezone: string | null) =>
+      (await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "linkedin", platformAccountId: `uk-${Date.now()}-${Math.random()}`, username: "uk", displayName: "UK", isDemo: true, timezone } })).id;
+    const planPost = async (socialAccountId: string, scheduledAt: string) =>
+      db.contentItem.create({ data: { workspaceId: ws.id, createdById: u.id, socialAccountId, contentPlanId: plan.id, title: "Fresh sourdough", hook: "Fresh sourdough every morning.", caption: "Our sourdough is baked by hand.", format: "post", status: "draft", scheduledAt: new Date(scheduledAt) } });
+
+    // India account: Sat 24 Oct 2026 10:00 IST (04:30Z) missed, so Sun 25 Oct 10:00 IST: still 04:30Z, whatever London's clocks do.
+    const indian = await planPost(await account("Asia/Kolkata"), "2026-10-24T04:30:00Z");
+    expect(await automatePlanPost(indian.id, new Date("2026-10-24T05:30:00Z"))).toBe("scheduled");
+    const indianAfter = await db.contentItem.findUniqueOrThrow({ where: { id: indian.id } });
+    expect(indianAfter.scheduledAt!.toISOString()).toBe("2026-10-25T04:30:00.000Z");
+    expect((await db.contentActivity.findFirstOrThrow({ where: { contentItemId: indian.id, action: "scheduled" } })).note).toContain(`goes out ${formatWithZone(indianAfter.scheduledAt!, "Asia/Kolkata")} instead`);
+
+    // No zone of its own: the workspace's London time, Sat 24 Oct 10:00 BST to Sun 25 Oct 10:00 GMT.
+    const follows = await planPost(await account(null), "2026-10-24T09:00:00Z");
+    expect(await automatePlanPost(follows.id, new Date("2026-10-24T10:00:00Z"))).toBe("scheduled");
+    const followsAfter = await db.contentItem.findUniqueOrThrow({ where: { id: follows.id } });
+    expect(followsAfter.scheduledAt!.toISOString()).toBe("2026-10-25T10:00:00.000Z");
+    expect((await db.contentActivity.findFirstOrThrow({ where: { contentItemId: follows.id, action: "scheduled" } })).note).toContain("(GMT)");
+
+    // Their publish jobs are due already (these dates are in the past): leave none for other test files' job runs.
+    await db.job.deleteMany({ where: { OR: [indian.id, follows.id].map((id) => ({ idempotencyKey: { startsWith: `publish:${id}:` } })) } });
   });
 });
 

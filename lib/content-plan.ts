@@ -30,13 +30,15 @@ export const HASHTAG_PREFS = [
 export type HashtagPref = (typeof HASHTAG_PREFS)[number]["value"];
 
 export type PlanCategory = { key: string; label: string; hint: string; pillarId?: string | null };
-export type PlanAccount = { id: string; platform: string };
 export type BestSlot = { day: number; hour: number }; // day: 0 = Sunday, ranked best first
+/** `best`: the account's own best windows, worked out in its posts' time zone (postZone), so its weekdays and hours are its audience's. */
+export type PlanAccount = { id: string; platform: string; best?: BestSlot[] };
 
 export type PlannedSlot = {
   index: number;
-  date: string; // YYYY-MM-DD, workspace time zone
-  time: string; // HH:mm
+  /** YYYY-MM-DD and HH:mm in the account's time zone (postZone): "10:00" is 10:00 for that account's audience. */
+  date: string;
+  time: string;
   accountId: string;
   platform: string;
   format: Format;
@@ -79,7 +81,11 @@ export function timesForDay(date: string, perDay: number, chosen: string[], best
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }
 
-/** Every post slot in the plan: dates, times, account rotation and a balanced category mix. */
+/**
+ * Every post slot in the plan: dates, times, account rotation and a balanced category mix. Each slot's
+ * date and time are the account's own local ones: chosen times apply to every account in its own zone,
+ * and best windows are each account's own.
+ */
 export function planSlots(input: {
   startDate: string;
   days: number;
@@ -90,7 +96,6 @@ export function planSlots(input: {
   videos?: boolean;
   categories: PlanCategory[];
   times: string[];
-  best: BestSlot[];
 }): PlannedSlot[] {
   const { accounts, categories } = input;
   if (!accounts.length || !categories.length) return [];
@@ -99,10 +104,16 @@ export function planSlots(input: {
   const perAccount = new Map<string, number>();
   for (let d = 0; d < input.days && out.length < MAX_PLAN_POSTS; d++) {
     const date = addDays(input.startDate, d);
-    // Posts per day is per account: each account gets its own post in every time slot.
-    for (const { time, reason } of timesForDay(date, perDay, input.times, input.best)) {
+    // Posts per day is per account: each account gets its own post in every time slot, at the time its
+    // own best windows give (so the nth slot of a day can be at different times for different accounts).
+    const times = accounts.map((account) => timesForDay(date, perDay, input.times, account.best ?? []));
+    const slotsToday = Math.max(...times.map((t) => t.length));
+    for (let k = 0; k < slotsToday; k++) {
       for (const [a, account] of accounts.entries()) {
         if (out.length >= MAX_PLAN_POSTS) break;
+        const slot = times[a]![k];
+        if (!slot) continue;
+        const { time, reason } = slot;
         const i = out.length;
         // Each account cycles through every category (an even mix, never the same one twice in a row
         // when there are two or more), offset per account so posts in the same slot differ.

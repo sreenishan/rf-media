@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { authorize, ForbiddenError } from "@/lib/workspace";
 import { logAudit } from "@/lib/activity";
+import { dayKey, postZone } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export async function GET() {
         db.brandProfile.findUnique({ where }),
         db.socialAccount.findMany({
           where,
-          select: { id: true, platform: true, username: true, displayName: true, accountType: true, connectionStatus: true, isDemo: true, grantedScopes: true, lastSyncAt: true, createdAt: true },
+          select: { id: true, platform: true, username: true, displayName: true, accountType: true, connectionStatus: true, isDemo: true, grantedScopes: true, timezone: true, lastSyncAt: true, createdAt: true },
         }),
         db.contentPillar.findMany({ where }),
         db.contentItem.findMany({ where, include: { versions: true, activities: true } }),
@@ -35,13 +36,16 @@ export async function GET() {
         db.invoice.findMany({ where }),
       ]);
     await logAudit(workspaceId, ctx.user.id, "workspace.exported", "workspace", workspaceId);
+    const now = new Date();
     const body = JSON.stringify(
       {
-        exportedAt: new Date().toISOString(),
+        exportedAt: now.toISOString(),
         workspace,
         members,
         brandProfile,
-        socialAccounts,
+        // Each account's posts are scheduled in its own zone when it has one, otherwise the workspace's.
+        // Both are written out, with where the zone comes from, since a stored null alone says neither.
+        socialAccounts: socialAccounts.map((a) => ({ ...a, timezone: postZone(a, ctx.workspace.timezone), timezoneFrom: a.timezone ? "account" : "workspace" })),
         contentPillars: pillars,
         content,
         mediaAssets: media,
@@ -62,7 +66,8 @@ export async function GET() {
     return new NextResponse(body, {
       headers: {
         "content-type": "application/json; charset=utf-8",
-        "content-disposition": `attachment; filename="workspace-export-${new Date().toISOString().slice(0, 10)}.json"`,
+        // Dated on the workspace's calendar, not UTC's: an export at 02:00 in India is that day's.
+        "content-disposition": `attachment; filename="workspace-export-${dayKey(now, ctx.workspace.timezone)}.json"`,
         "cache-control": "no-store",
       },
     });

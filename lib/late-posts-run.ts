@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/action";
 import { toJson } from "@/lib/json";
-import { formatInZone } from "@/lib/time";
+import { formatWithZone, postZone } from "@/lib/time";
 import { recordUsage } from "@/lib/billing/entitlements";
 import { scheduleAt, type ScheduleActor } from "@/lib/content-schedule";
 import { nextFreeTime, SPACING_MS } from "@/lib/plan-automation";
@@ -11,8 +11,8 @@ import { MAX_MOVE_LATE_MS, MISSED_NOTICE_WINDOW_MS, missedActionOf, missedNotice
 /**
  * A post whose publish job runs more than 2 hours after its time (the scheduler or the database was
  * down) is never posted late. Called by the job runner before a post starts publishing:
- * - a fully automatic plan post up to a day late moves to the same time of day on the next free day,
- *   like any plan post whose time has passed (plan-automation's nextFreeTime); one that can't be moved,
+ * - a fully automatic plan post up to a day late moves to the same local time (in its own zone) on the next
+ *   free day, like any plan post whose time has passed (plan-automation's nextFreeTime); one that can't be moved,
  *   or is more than a day late, is skipped;
  * - any other post goes back to Approved with a note, as when publishing resumes after a pause.
  * A post that was mid-publish when the run was held up is only checked (see the runner's recoverOnly)
@@ -27,28 +27,23 @@ type LateItem = {
   contentPlanId: string | null;
   socialAccountId: string | null;
   scheduledAt: Date | null;
-  socialAccount: { timezone: string } | null;
+  socialAccount: { timezone: string | null } | null;
 };
 type LateWorkspace = { id: string; automationMode: string; requireApproval: boolean; timezone: string };
 
-/** A time as people read it in notes, with its zone, since the log and the calendar may use another one. */
-function when(date: Date, timeZone: string) {
-  const zone = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" }).formatToParts(date).find((p) => p.type === "timeZoneName")?.value;
-  return `${formatInZone(date, timeZone)}${zone ? ` (${zone})` : ""}`;
-}
-
 export async function handleLatePost(jobId: string, item: LateItem, ws: LateWorkspace, planned: Date, now = new Date()): Promise<string> {
-  const tz = item.socialAccount?.timezone || ws.timezone;
-  const missed = `Its time, ${when(planned, tz)}, passed more than 2 hours before RF Media could publish it`;
+  // The post's own zone: notes name it (the log and the calendar may show another one), and a move keeps its local time.
+  const tz = postZone(item.socialAccount, ws.timezone);
+  const missed = `Its time, ${formatWithZone(planned, tz)}, passed more than 2 hours before RF Media could publish it`;
   const automaticPlanPost = ws.automationMode === "automatic" && !ws.requireApproval && !!item.contentPlanId;
 
   let reason = "";
   if (automaticPlanPost) {
     if (now.getTime() - planned.getTime() > MAX_MOVE_LATE_MS) reason = "it is more than a day late";
     else {
-      const moved = await moveToNextFreeTime(item, ws, planned, now, missed);
+      const moved = await moveToNextFreeTime(item, ws, planned, tz, now, missed);
       if (moved.ok) {
-        const note = `${missed}, so it was moved to ${when(moved.at, tz)} instead of being posted late.`;
+        const note = `${missed}, so it was moved to ${formatWithZone(moved.at, tz)} instead of being posted late.`;
         await bookkeeping(jobId, item, planned, "moved", note, { movedTo: moved.at.toISOString() }, now, `Automatic mode: ${note}`);
         return "moved: missed its time";
       }
@@ -78,16 +73,15 @@ export async function handleLatePost(jobId: string, item: LateItem, ws: LateWork
  * since an attempt RF Media couldn't see (LinkedIn keeps no trace of one) may still have gone out.
  */
 export async function holdInterruptedPost(jobId: string, item: LateItem, ws: { id: string; timezone: string }, planned: Date, platformName: string, now = new Date()): Promise<string> {
-  const tz = item.socialAccount?.timezone || ws.timezone;
-  const note = `It was being published when RF Media stopped, and its time, ${when(planned, tz)}, passed more than 2 hours ago, so it wasn't posted late. Check ${platformName} first: if the post isn't there, pick a new time to schedule it.`;
+  const note = `It was being published when RF Media stopped, and its time, ${formatWithZone(planned, postZone(item.socialAccount, ws.timezone))}, passed more than 2 hours ago, so it wasn't posted late. Check ${platformName} first: if the post isn't there, pick a new time to schedule it.`;
   const res = await db.contentItem.updateMany({ where: { id: item.id, status: "publishing" }, data: { status: "approved", lastError: note.slice(0, 1000) } });
   if (res.count !== 1) return "skipped: changed elsewhere";
   await bookkeeping(jobId, item, planned, "held", note, { interrupted: true }, now, note, "unscheduled");
   return "held: missed its time";
 }
 
-/** Reschedules a fully automatic plan post as the member who created its plan, with the usual checks. */
-async function moveToNextFreeTime(item: LateItem, ws: LateWorkspace, planned: Date, now: Date, missed: string): Promise<{ ok: true; at: Date } | { ok: false; reason: string }> {
+/** Reschedules a fully automatic plan post as the member who created its plan, with the usual checks, keeping its local time in `timeZone`. */
+async function moveToNextFreeTime(item: LateItem, ws: LateWorkspace, planned: Date, timeZone: string, now: Date, missed: string): Promise<{ ok: true; at: Date } | { ok: false; reason: string }> {
   const plan = item.contentPlanId ? await db.contentPlan.findUnique({ where: { id: item.contentPlanId }, select: { createdById: true } }) : null;
   if (!plan) return { ok: false, reason: "its plan was removed" };
   const member = await db.workspaceMember.findFirst({
@@ -97,7 +91,7 @@ async function moveToNextFreeTime(item: LateItem, ws: LateWorkspace, planned: Da
   if (!member) return { ok: false, reason: "the person who set up its plan is no longer in the workspace" };
   const actor: ScheduleActor = { user: member.user, workspace: { id: ws.id, requireApproval: ws.requireApproval } };
   const note = `${missed}, so it was moved automatically.`;
-  let at = await nextFreeTime(item.socialAccountId, item.id, planned, now);
+  let at = await nextFreeTime(item.socialAccountId, item.id, planned, timeZone, now);
   if (!at) return { ok: false, reason: "no free time in the next two weeks" };
   try {
     await scheduleAt(actor, item.id, at, { note, ifScheduledAt: planned });
@@ -109,7 +103,7 @@ async function moveToNextFreeTime(item: LateItem, ws: LateWorkspace, planned: Da
         select: { id: true },
       });
       if (!clash) break;
-      const next = await nextFreeTime(item.socialAccountId, item.id, at, now);
+      const next = await nextFreeTime(item.socialAccountId, item.id, at, timeZone, now);
       if (!next) break;
       await scheduleAt(actor, item.id, next, { note, ifScheduledAt: at });
       at = next;

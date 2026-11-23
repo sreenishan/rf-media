@@ -5,7 +5,9 @@ import { enqueue } from "@/lib/jobs/queue";
 import { ownJobs, runDueJobs } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
 import { isTooLate, LATE_PUBLISH_LIMIT_MS, missedNotice, ranFarTooLate } from "@/lib/late-posts";
+import { handleLatePost } from "@/lib/late-posts-run";
 import { attemptOutcome, minutesLate } from "@/lib/publish-log";
+import { formatWithZone } from "@/lib/time";
 
 // The slot finder, with a way to hand out one chosen slot (to stage two runs picking the same one).
 const slot = vi.hoisted(() => ({ forced: null as Date | null }));
@@ -238,6 +240,39 @@ describe("the job runner never posts late", () => {
     const unread = (await notices(autoWs)).filter((n) => !n.readAt);
     expect(unread).toHaveLength(1);
     expect(unread[0]!.body).toMatch(/^1 skipped: couldn't be moved to a new time/);
+  });
+
+  it("moves a late post by local days in its own zone, and names that zone in its notes", async () => {
+    // London's clocks go back on Sun 25 Oct 2026. Each case: the account's zone, the workspace's, the planned time and the move.
+    const ukWs = (await db.workspace.create({ data: { name: "Late London WS", ownerUserId: ownerId, timezone: "Europe/London", automationMode: "automatic", automaticConsentAt: new Date(), automaticConsentById: ownerId } })).id;
+    await db.workspaceMember.create({ data: { workspaceId: ukWs, userId: ownerId, role: "owner" } });
+    const ukPlan = (await db.contentPlan.create({ data: { workspaceId: ukWs, createdById: ownerId, name: "Plan", startDate: "2026-10-20", days: 7, postsPerDay: 1, settings: toJson({}) } })).id;
+    const cases = [
+      // A London account in an India workspace: Sat 10:00 BST, then Sun 10:00 GMT (not 9:00, a fixed 24 hours later).
+      { workspaceId: autoWs, planId: autoPlan, accountZone: "Europe/London", zone: "Europe/London", planned: "2026-10-24T09:00:00Z", movedTo: "2026-10-25T10:00:00.000Z", labels: ["(GMT+1)", "(GMT)"] },
+      // The reverse: an India account in a London workspace keeps 10:00 IST (04:30Z) whatever London's clocks do.
+      { workspaceId: ukWs, planId: ukPlan, accountZone: "Asia/Kolkata", zone: "Asia/Kolkata", planned: "2026-10-24T04:30:00Z", movedTo: "2026-10-25T04:30:00.000Z", labels: ["(GMT+5:30)", "(GMT+5:30)"] },
+      // No zone of its own: it follows the London workspace.
+      { workspaceId: ukWs, planId: ukPlan, accountZone: null, zone: "Europe/London", planned: "2026-10-24T09:00:00Z", movedTo: "2026-10-25T10:00:00.000Z", labels: ["(GMT+1)", "(GMT)"] },
+    ];
+    for (const c of cases) {
+      const account = await db.socialAccount.create({ data: { workspaceId: c.workspaceId, platform: "linkedin", platformAccountId: `late-zone-${Date.now()}-${Math.random()}`, username: "demo", displayName: "Demo", isDemo: true, timezone: c.accountZone } });
+      const planned = new Date(c.planned);
+      const item = await db.contentItem.create({
+        data: { workspaceId: c.workspaceId, createdById: ownerId, socialAccountId: account.id, contentPlanId: c.planId, title: "Late post", caption: "A clean LinkedIn update about our bakery.", format: "post", status: "scheduled", scheduledAt: planned },
+        include: { socialAccount: true },
+      });
+      const ws = await db.workspace.findUniqueOrThrow({ where: { id: c.workspaceId } });
+      // Three hours late.
+      expect(await handleLatePost("late-zone-job", item, ws, planned, new Date(planned.getTime() + 3 * HOUR))).toBe("moved: missed its time");
+      const after = await reload(item.id);
+      expect(after.scheduledAt!.toISOString(), `${c.accountZone} account in ${ws.timezone}`).toBe(c.movedTo);
+      const { note } = await db.contentActivity.findFirstOrThrow({ where: { contentItemId: item.id, action: "edited", actorUserId: null } });
+      expect(note).toBe(`Automatic mode: Its time, ${formatWithZone(planned, c.zone)}, passed more than 2 hours before RF Media could publish it, so it was moved to ${formatWithZone(after.scheduledAt!, c.zone)} instead of being posted late.`);
+      expect(note.indexOf(c.labels[0]!)).toBeLessThan(note.lastIndexOf(c.labels[1]!));
+      // Its new publish job is due already (the date is in the past): leave none behind.
+      await db.job.deleteMany({ where: { idempotencyKey: { startsWith: `publish:${item.id}:` } } });
+    }
   });
 
   it("never moves a post a person rescheduled, unscheduled or cancelled in the meantime", async () => {

@@ -15,8 +15,8 @@ let userId: string;
 let accountId: string;
 
 beforeAll(async () => {
-  // The drafting queue is shared across the test database: start from an empty one.
-  await db.job.deleteMany({ where: { type: "generate_plan_post", status: { in: ["queued", "running"] } } });
+  // The drafting queue (drafts and automatic finishes) is shared across the test database: start from an empty one.
+  await db.job.deleteMany({ where: { type: { in: ["generate_plan_post", "automate_plan_post"] }, status: { in: ["queued", "running"] } } });
   const user = await db.user.create({ data: { email: `defer${Date.now()}@example.test`, name: "Planner", passwordHash: "x", emailVerifiedAt: new Date() } });
   userId = user.id;
   const ws = await db.workspace.create({ data: { name: "Defer WS", ownerUserId: user.id } });

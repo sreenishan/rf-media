@@ -14,7 +14,9 @@ import { applyRazorpayEvent, GRACE_DAYS } from "@/lib/billing/webhook";
 import { verifyWebhookSignature } from "@/lib/billing/razorpay";
 import { composeCaption, reviewContent, validateForPlatform } from "@/lib/ai/review";
 import { offlineTemplate, flagUnsupportedClaims } from "@/lib/ai/generate";
-import { zonedWallTimeToUtc, utcToZonedWallTime, dayKey } from "@/lib/time";
+import {
+  addDaysKey, addLocalDays, canonicalTimeZone, dayKey, formatWithZone, localTimeTag, nextWeekdayAt, postZone, timeZoneLabel, timeZoneLabelFor, timeZoneOptions, utcToZonedWallTime, wallTimeExists, zonedWallTimeToUtc,
+} from "@/lib/time";
 import { generateWeeklyPlan, similarity } from "@/lib/strategy";
 import { signUpSchema, contentSchema } from "@/lib/validation";
 
@@ -399,6 +401,110 @@ describe("timezones", () => {
     expect(zonedWallTimeToUtc("2026-11-02T09:00", "America/New_York").toISOString()).toBe("2026-11-02T14:00:00.000Z");
     expect(zonedWallTimeToUtc("2026-10-31T09:00", "America/New_York").toISOString()).toBe("2026-10-31T13:00:00.000Z");
   });
+
+  it("follows one rule at clock changes everywhere: a skipped time moves forward, a repeated time is the earlier moment", () => {
+    // Skipped hours: New York 14 Mar 2027 02:00→03:00 EDT, London 28 Mar 2027 01:00→02:00 BST. Both move forward by the gap.
+    expect(zonedWallTimeToUtc("2027-03-14T02:30", "America/New_York").toISOString()).toBe("2027-03-14T07:30:00.000Z"); // 03:30 EDT
+    expect(zonedWallTimeToUtc("2027-03-28T01:30", "Europe/London").toISOString()).toBe("2027-03-28T01:30:00.000Z"); // 02:30 BST
+    expect(wallTimeExists("2027-03-14T02:30", "America/New_York")).toBe(false);
+    expect(wallTimeExists("2027-03-14T03:30", "America/New_York")).toBe(true);
+    // Repeated hours: London 25 Oct 2026 and New York 1 Nov 2026 take the earlier (summer-time) moment.
+    expect(zonedWallTimeToUtc("2026-10-25T01:30", "Europe/London").toISOString()).toBe("2026-10-25T00:30:00.000Z");
+    expect(zonedWallTimeToUtc("2026-11-01T01:30", "America/New_York").toISOString()).toBe("2026-11-01T05:30:00.000Z");
+  });
+
+  it("moves by local days, so the local time survives a clock change", () => {
+    expect(addDaysKey("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDaysKey("2028-03-01", -1)).toBe("2028-02-29");
+    // Sat 24 Oct 2026 10:00 BST → Sun 25 Oct 10:00 GMT (25 hours later, not 24).
+    expect(addLocalDays(new Date("2026-10-24T09:00:00Z"), 1, "Europe/London").toISOString()).toBe("2026-10-25T10:00:00.000Z");
+    // Sat 31 Oct 2026 6:00 pm EDT → Sun 1 Nov 6:00 pm EST.
+    expect(addLocalDays(new Date("2026-10-31T22:00:00Z"), 1, "America/New_York").toISOString()).toBe("2026-11-01T23:00:00.000Z");
+    // India has no clock changes: exactly a day.
+    expect(addLocalDays(new Date("2026-11-04T12:30:00Z"), 7, "Asia/Kolkata").toISOString()).toBe("2026-11-11T12:30:00.000Z");
+    // Only the date changes: seconds stay, and so does the clock-change rule (London 28 Mar 2027 01:30 doesn't exist, so 02:30 BST).
+    expect(addLocalDays(new Date("2026-10-24T09:00:30.250Z"), 1, "Europe/London").toISOString()).toBe("2026-10-25T10:00:30.250Z");
+    expect(addLocalDays(new Date("2027-03-27T01:30:00Z"), 1, "Europe/London").toISOString()).toBe("2027-03-28T01:30:00.000Z");
+  });
+
+  it("finds where a weekly window next starts by local dates, also on the day the clocks change", () => {
+    const next = (day: number, hour: number, zone: string, after: string) => nextWeekdayAt(day, hour, zone, new Date(after))?.toISOString();
+    // London, Sat 27 Mar 2027 11:30 pm GMT: "Sun 9 am" is the next morning, 9:00 BST (24-hour steps jumped to 4 Apr).
+    expect(next(0, 9, "Europe/London", "2027-03-27T23:30:00Z")).toBe("2027-03-28T08:00:00.000Z");
+    // New York, Sat 13 Mar 2027 11:30 pm EST: Sun 14 Mar 9:00 am EDT.
+    expect(next(0, 9, "America/New_York", "2027-03-14T04:30:00Z")).toBe("2027-03-14T13:00:00.000Z");
+    // When the clocks go back: London Sun 25 Oct 2026 9:00 GMT, New York Sun 1 Nov 2026 9:00 EST.
+    expect(next(0, 9, "Europe/London", "2026-10-24T22:30:00Z")).toBe("2026-10-25T09:00:00.000Z");
+    expect(next(0, 9, "America/New_York", "2026-11-01T03:30:00Z")).toBe("2026-11-01T14:00:00.000Z");
+    // Later today when it hasn't started yet, a week ahead when it has (Tue 24 Nov 2026, India).
+    expect(next(2, 18, "Asia/Kolkata", "2026-11-24T06:00:00Z")).toBe("2026-11-24T12:30:00.000Z");
+    expect(next(2, 18, "Asia/Kolkata", "2026-11-24T13:00:00Z")).toBe("2026-12-01T12:30:00.000Z");
+    // From 12:05 am on a Sunday, "Sun 12–6 am" has started: the next Sunday's (the old 8-step loop found none).
+    expect(next(0, 0, "Asia/Kolkata", "2026-11-28T18:35:00Z")).toBe("2026-12-05T18:30:00.000Z");
+  });
+
+  it("gives each post its account's zone when set, otherwise the workspace's", () => {
+    expect(postZone({ timezone: "Europe/London" }, "Asia/Kolkata")).toBe("Europe/London");
+    expect(postZone({ timezone: null }, "Asia/Kolkata")).toBe("Asia/Kolkata");
+    expect(postZone(null, "Asia/Kolkata")).toBe("Asia/Kolkata");
+  });
+
+  it("accepts only real zone names, under their current name", () => {
+    expect(canonicalTimeZone("Asia/Calcutta")).toBe("Asia/Kolkata");
+    expect(canonicalTimeZone("  asia/kolkata ")).toBe("Asia/Kolkata");
+    expect(canonicalTimeZone("Europe/Kiev")).toBe("Europe/Kyiv");
+    expect(canonicalTimeZone("utc")).toBe("UTC");
+    for (const bad of ["EST", "IST", "GMT+5:30", "India", "Kolkata", "Etc/GMT+5", "Mars/Olympus", ""]) expect(canonicalTimeZone(bad), bad).toBeNull();
+  });
+
+  it("maps the old names Chrome and Node still list to the current ones, whichever name comes in", () => {
+    for (const [old, current] of [
+      ["America/Godthab", "America/Nuuk"],
+      ["America/Indianapolis", "America/Indiana/Indianapolis"],
+      ["America/Louisville", "America/Kentucky/Louisville"],
+      ["America/Cordoba", "America/Argentina/Cordoba"],
+      ["Pacific/Enderbury", "Pacific/Kanton"],
+    ]) {
+      expect(canonicalTimeZone(old!), old).toBe(current);
+      expect(canonicalTimeZone(current!), current).toBe(current);
+    }
+    expect(canonicalTimeZone("US/Eastern")).toBe("America/New_York");
+  });
+
+  it("lists every zone for the picker once, under its canonical name, with UTC", () => {
+    const zones = timeZoneOptions();
+    expect(zones.length).toBeGreaterThan(300);
+    expect(zones).toEqual(expect.arrayContaining(["UTC", "Asia/Kolkata", "Europe/London", "America/New_York", "America/Nuuk", "Europe/Kyiv"]));
+    for (const old of ["Asia/Calcutta", "America/Godthab", "Europe/Kiev"]) expect(zones, old).not.toContain(old);
+    expect(new Set(zones).size).toBe(zones.length);
+    expect([...zones].sort()).toEqual(zones);
+    // What the picker offers is exactly what the server stores.
+    expect(zones.filter((z) => canonicalTimeZone(z) !== z)).toEqual([]);
+  });
+
+  it("labels a zone with the offset of the time shown, and tags a post's own local time only when it differs", () => {
+    expect(timeZoneLabel("Europe/London", new Date("2026-12-01T10:00:00Z"))).toBe("Europe/London (GMT)");
+    expect(timeZoneLabel("Europe/London", new Date("2027-07-01T10:00:00Z"))).not.toBe("Europe/London (GMT)");
+    expect(localTimeTag("2026-12-01T04:30:00Z", "Europe/London", "Asia/Kolkata")).toBe("4:30 am London");
+    expect(localTimeTag("2026-12-01T04:30:00Z", "Asia/Kolkata", "Asia/Kolkata")).toBeNull();
+    // Different names, same time at that moment (London and Lisbon in winter): nothing to tag.
+    expect(localTimeTag("2026-12-01T10:00:00Z", "Europe/Lisbon", "Europe/London")).toBeNull();
+    expect(formatWithZone("2026-12-01T04:30:00Z", "Asia/Kolkata")).toMatch(/10:00\s?am \(GMT\+5:30\)$/i);
+  });
+
+  it("labels a page of many times with each offset in force at them, in time order", () => {
+    const days = (start: string, n: number) => Array.from({ length: n }, (_, k) => `${addDaysKey(start, k)}T12:00:00Z`);
+    // The October 2026 month grid (28 Sep to 8 Nov) spans London's clock change on 25 Oct; November's doesn't.
+    expect(timeZoneLabelFor("Europe/London", days("2026-09-28", 42))).toBe("Europe/London (GMT+1 / GMT)");
+    expect(timeZoneLabelFor("Europe/London", days("2026-10-26", 42))).toBe("Europe/London (GMT)");
+    // A week grid: 19–25 Oct 2026 includes the change, 26 Oct–1 Nov doesn't. New York's March 2027 changes on the 14th.
+    expect(timeZoneLabelFor("Europe/London", days("2026-10-19", 7))).toBe("Europe/London (GMT+1 / GMT)");
+    expect(timeZoneLabelFor("America/New_York", days("2027-03-01", 42))).toBe("America/New York (EST / EDT)");
+    expect(timeZoneLabelFor("Asia/Kolkata", days("2026-10-01", 42))).toBe("Asia/Kolkata (GMT+5:30)");
+    // Times in any order are read in time order; with none, the label for now.
+    expect(timeZoneLabelFor("Europe/London", ["2027-07-01T10:00:00Z", "2026-12-01T10:00:00Z"])).toBe("Europe/London (GMT / GMT+1)");
+    expect(timeZoneLabelFor("Asia/Kolkata", [])).toBe(timeZoneLabel("Asia/Kolkata"));
+  });
 });
 
 describe("weekly planning", () => {
@@ -410,12 +516,11 @@ describe("weekly planning", () => {
     const items = generateWeeklyPlan({
       weekStart: "2026-11-09",
       postsPerWeek: 3,
-      accounts: [{ id: "a1", platform: "instagram", formats: ["post", "reel"], bestFormat: "reel" }],
+      accounts: [{ id: "a1", platform: "instagram", formats: ["post", "reel"], bestFormat: "reel", bestSlots: [{ day: 3, hour: 18 }] }],
       pillars: [
         { id: "p1", name: "Education", objective: "awareness", engagementRate: 6, posts: 10 },
         { id: "p2", name: "Offers", objective: "sales", engagementRate: 3, posts: 8 },
       ],
-      bestSlots: [{ day: 3, hour: 18 }],
       products: ["weekend brunch"],
       existingTitles: ["A quick tip about weekend brunch"],
       existingDays: [],
@@ -426,6 +531,64 @@ describe("weekly planning", () => {
     expect(wed?.time).toBe("18:00");
     expect(items.every((i) => i.format === "reel")).toBe(true);
     expect(items.some((i) => i.duplicateOf)).toBe(true);
+  });
+
+  const weekBase = { pillars: [{ id: "p1", name: "Education", objective: "awareness", engagementRate: 6, posts: 10 }], products: [], existingTitles: [], existingDays: [] };
+  const weekday = (key: string) => new Date(`${key}T12:00:00Z`).getUTCDay();
+
+  it("puts every slot on its own weekday, whichever day the week starts", () => {
+    // Wed 25 Nov 2026: the week runs to Tue 1 Dec, so Monday's best window is Mon 30 Nov (never Wed 25 Nov).
+    const items = generateWeeklyPlan({
+      ...weekBase,
+      weekStart: "2026-11-25",
+      postsPerWeek: 3,
+      accounts: [{ id: "a1", platform: "instagram", formats: ["post"], bestFormat: null, bestSlots: [{ day: 1, hour: 18 }] }],
+    });
+    expect(items.map((i) => [i.date, weekday(i.date), i.time])).toEqual([
+      ["2026-11-25", 3, "18:00"],
+      ["2026-11-27", 5, "10:00"],
+      ["2026-11-30", 1, "18:00"],
+    ]);
+    expect(items.find((i) => i.date === "2026-11-30")!.why).toMatch(/best-performing windows/);
+    // A Monday start is unchanged: Mon 9 Nov to Sun 15 Nov.
+    const monday = generateWeeklyPlan({ ...weekBase, weekStart: "2026-11-09", postsPerWeek: 7, accounts: [{ id: "a1", platform: "instagram", formats: ["post"], bestFormat: null }] });
+    expect(monday.map((i) => [i.date, weekday(i.date)])).toEqual([1, 2, 3, 4, 5, 6, 0].map((d, i) => [addDaysKey("2026-11-09", i), d]));
+  });
+
+  it("places each account's ideas in that account's own best windows", () => {
+    const items = generateWeeklyPlan({
+      ...weekBase,
+      weekStart: "2026-11-09",
+      postsPerWeek: 3,
+      accounts: [
+        { id: "ldn", platform: "instagram", formats: ["post"], bestFormat: null, bestSlots: [{ day: 2, hour: 18 }] },
+        { id: "ind", platform: "linkedin", formats: ["post"], bestFormat: null, bestSlots: [{ day: 4, hour: 12 }] },
+      ],
+    });
+    // ldn takes its Tuesday evening, ind its Thursday noon; ldn's second idea has no best day left, so a default time.
+    expect(items.map((i) => [i.accountId, i.date, i.time])).toEqual([
+      ["ldn", "2026-11-09", "10:00"],
+      ["ldn", "2026-11-10", "18:00"],
+      ["ind", "2026-11-12", "12:00"],
+    ]);
+  });
+
+  it("flags a day that already has a post by the account's own dates, not the workspace's", () => {
+    // A post at Mon 9 Nov 8:30 pm New York is Tue 10 Nov in an India workspace: for a New York account it's Monday.
+    const items = generateWeeklyPlan({
+      ...weekBase,
+      existingDays: ["2026-11-10"],
+      weekStart: "2026-11-09",
+      postsPerWeek: 2,
+      accounts: [{ id: "ny", platform: "linkedin", formats: ["post"], bestFormat: null, busyDays: ["2026-11-09"] }],
+    });
+    const why = (date: string) => items.find((i) => i.date === date)!.why;
+    expect(items.map((i) => i.date)).toEqual(["2026-11-09", "2026-11-11"]);
+    expect(why("2026-11-09")).toMatch(/already have a post this day/);
+    expect(why("2026-11-11")).not.toMatch(/already have a post/);
+    // Without its own busy days (older callers), the workspace's days are used.
+    const plain = generateWeeklyPlan({ ...weekBase, existingDays: ["2026-11-09"], weekStart: "2026-11-09", postsPerWeek: 1, accounts: [{ id: "a1", platform: "linkedin", formats: ["post"], bestFormat: null }] });
+    expect(plain[0]!.why).toMatch(/already have a post this day/);
   });
 });
 

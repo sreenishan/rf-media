@@ -4,6 +4,7 @@ import { toJson, stringList } from "@/lib/json";
 import { aggregateEngagementRate, engagements, groupBy, percentChange, sum } from "@/lib/analytics/metrics";
 import { computeBestTimes, type Metric } from "@/lib/analytics/best-time";
 import { runAudit } from "@/lib/analytics/audit";
+import { postZone } from "@/lib/time";
 
 export type Range = { from: Date; to: Date; days: number };
 
@@ -20,7 +21,8 @@ export async function loadPosts(workspaceId: string, opts: { accountIds?: string
       ...(opts.accountIds && { socialAccountId: { in: opts.accountIds } }),
       publishedAt: { gte: opts.from, lte: opts.to },
     },
-    include: { pillar: { select: { name: true, color: true } }, socialAccount: { select: { platform: true, username: true, isDemo: true } } },
+    // The account's own zone (null: follows the workspace's): best times read each post in it.
+    include: { pillar: { select: { name: true, color: true } }, socialAccount: { select: { platform: true, username: true, isDemo: true, timezone: true } } },
     orderBy: { publishedAt: "desc" },
   });
 }
@@ -116,6 +118,10 @@ export async function overview(workspaceId: string, range: Range, accountIds?: s
   };
 }
 
+/**
+ * Best posting windows from the last 180 days. Each post is read in its own account's zone, so pooled
+ * windows mean each account's local time; `timeZone` is the workspace's, for accounts that follow it.
+ */
 export async function bestTimeFor(workspaceId: string, opts: { accountIds?: string[]; metric?: Metric; format?: string; timeZone: string }) {
   const posts = await loadPosts(workspaceId, { accountIds: opts.accountIds, from: new Date(Date.now() - 180 * 86400_000) });
   const filtered = opts.format ? posts.filter((p) => p.format === opts.format) : posts;
@@ -124,13 +130,13 @@ export async function bestTimeFor(workspaceId: string, opts: { accountIds?: stri
 
 /** Runs and stores an audit for one account, then syncs recommendations from its opportunities. */
 export async function auditAccount(workspaceId: string, socialAccountId: string) {
-  const account = await db.socialAccount.findFirstOrThrow({ where: { id: socialAccountId, workspaceId } });
+  const account = await db.socialAccount.findFirstOrThrow({ where: { id: socialAccountId, workspaceId }, include: { workspace: { select: { timezone: true } } } });
   const [brand, posts, days] = await Promise.all([
     db.brandProfile.findUnique({ where: { workspaceId } }),
     loadPosts(workspaceId, { accountIds: [account.id], from: new Date(Date.now() - 90 * 86400_000) }),
     db.accountMetricDaily.findMany({ where: { socialAccountId: account.id, date: { gte: new Date(Date.now() - 90 * 86400_000) } } }),
   ]);
-  const bestTime = computeBestTimes(posts, { timeZone: account.timezone });
+  const bestTime = computeBestTimes(posts, { timeZone: postZone(account, account.workspace.timezone) });
   const result = runAudit({
     platform: account.platform,
     posts: posts.map((p) => ({ ...p, pillarName: p.pillar?.name ?? null })),

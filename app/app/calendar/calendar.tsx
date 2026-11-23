@@ -12,14 +12,16 @@ import { Select, Field, Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { EmptyState, Table, Td, Th } from "@/components/ui/misc";
 import { PlatformIcon, StatusBadge } from "@/components/domain";
+import { LocalTimeTag } from "@/components/local-time-tag";
 import { useAction } from "@/components/use-action";
 import { CONTENT_STATUSES, STATUS_META, statusMeta } from "@/lib/content";
 import { FORMAT_LABELS, platformList, type Format } from "@/lib/platforms";
-import { timeZoneLabel, zonedWallTimeToUtc } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { quickCreate, scheduleContent, setPlannedDate } from "../content/actions";
+import { dropTarget, plannedTime, type ItemTimes } from "./calendar-time";
 
-export type CalItem = {
+/** A post on the calendar. Its times (ItemTimes) are on the workspace's clock and in its own zone. */
+export type CalItem = ItemTimes & {
   id: string;
   title: string;
   status: string;
@@ -29,11 +31,13 @@ export type CalItem = {
   pillar: { name: string; color: string } | null;
   campaign: string | null;
   scheduledAt: string | null;
-  localTime: string | null; // YYYY-MM-DDTHH:mm in workspace tz
+  /** The post's zone (postZone): its account's own zone, or the workspace's. */
+  timeZone: string;
   publishMode: string;
 };
 
-type Opt = { id: string; label: string; platform?: string };
+/** A filter or form option. Accounts carry the zone their posts use. */
+type Opt = { id: string; label: string; platform?: string; timeZone?: string };
 
 function addDays(key: string, n: number) {
   const d = new Date(`${key}T12:00:00Z`);
@@ -52,6 +56,8 @@ export function CalendarView(props: {
   start: string;
   today: string;
   timezone: string;
+  /** "Asia/Kolkata (GMT+5:30)": the workspace's zone with the offsets in force in the period shown. */
+  zoneLabel: string;
   items: CalItem[];
   total: number;
   page: number;
@@ -86,14 +92,14 @@ export function CalendarView(props: {
     const item = props.items.find((i) => i.id === id);
     if (!item || item.localTime?.slice(0, 10) === dayKeyTarget) return;
     if (["published", "publishing"].includes(item.status)) return toast.error("Published posts can't be moved.");
-    const time = item.localTime?.slice(11, 16) ?? "10:00";
-    const when = zonedWallTimeToUtc(`${dayKeyTarget}T${time}`, props.timezone);
+    // The post moves by whole days in its own zone and keeps the local time its audience sees.
+    const { at: when, day } = dropTarget(item, dayKeyTarget, props.timezone);
     if (item.status === "scheduled") {
       if (!props.canPublish) return toast.error("Your role can't reschedule posts.");
-      setMoving({ id, day: dayKeyTarget });
+      setMoving({ id, day });
       await reschedule.run({ id, scheduledAt: when });
     } else {
-      setMoving({ id, day: dayKeyTarget });
+      setMoving({ id, day });
       await plan.run({ id, date: when });
     }
   };
@@ -145,7 +151,7 @@ export function CalendarView(props: {
             <h2 className="text-[17px] font-semibold tracking-tight">All content</h2>
           )}
           <div className="flex items-center gap-3">
-          <span className="hidden text-xs text-muted sm:inline">Times in {timeZoneLabel(props.timezone)}</span>
+          <span className="hidden text-xs text-muted sm:inline">Times in {props.zoneLabel}</span>
           <div role="group" aria-label="View" className="inline-flex items-center gap-0.5 rounded-2xl border border-border bg-subtle p-0.5">
             {([["month", CalendarDays, "Month"], ["week", CalendarRange, "Week"], ["list", List, "List"]] as const).map(([v, Icon, label]) => (
               <Link
@@ -166,7 +172,7 @@ export function CalendarView(props: {
             <Filter /> Filters
             {activeCount > 0 && <Badge tone="primary">{activeCount}</Badge>}
           </Button>
-          <span className="ml-auto text-xs text-muted sm:hidden">Times in {timeZoneLabel(props.timezone)}</span>
+          <span className="ml-auto text-xs text-muted sm:hidden">Times in {props.zoneLabel}</span>
           <span className="mr-1 hidden items-center gap-1.5 text-xs font-medium text-muted sm:flex">
             <Filter className="size-3.5" /> Filter
           </span>
@@ -315,7 +321,7 @@ export function CalendarView(props: {
                               href={`/app/studio/${it.id}`}
                               draggable={!["published", "publishing"].includes(it.status)}
                               onDragStart={(e) => e.dataTransfer.setData("text/plain", it.id)}
-                              title={`${it.title} · ${statusMeta(it.status).label}${it.localTime ? ` · ${fmtTime(it.localTime)}` : ""}`}
+                              title={`${it.title} · ${statusMeta(it.status).label}${it.localTime ? ` · ${fmtTime(it.localTime)}${it.localTag ? ` (${it.localTag})` : ""}` : ""}`}
                               className={cn(
                                 "flex items-start gap-1.5 rounded-md border border-border px-1 py-0.5 text-[11px] transition-colors hover:border-border-strong hover:bg-subtle sm:px-1.5 sm:py-1",
                                 // Unwritten ideas read as placeholders, not finished posts.
@@ -336,6 +342,8 @@ export function CalendarView(props: {
                                     {it.localTime && `${fmtTime(it.localTime)} · `}
                                     {statusMeta(it.status).label}
                                   </span>
+                                  {/* A post whose account is in another zone also shows the time its audience sees. */}
+                                  <LocalTimeTag tag={it.localTag} className="flex text-[11px] text-muted" />
                                   <span className="line-clamp-2 text-xs leading-snug">{it.title}</span>
                                 </span>
                               ) : (
@@ -343,7 +351,7 @@ export function CalendarView(props: {
                                   <span className={cn("hidden min-w-0 flex-1 sm:line-clamp-2 sm:leading-snug", idea ? "text-fg-2" : "text-fg")}>{it.title}</span>
                                   <span className="sr-only">
                                     , {statusMeta(it.status).label}
-                                    {it.localTime ? `, ${fmtTime(it.localTime)}` : ""}
+                                    {it.localTime ? `, ${fmtTime(it.localTime)}${it.localTag ? ` (${it.localTag})` : ""}` : ""}
                                   </span>
                                 </>
                               )}
@@ -465,6 +473,7 @@ function ListView(props: Parameters<typeof CalendarView>[0] & { href: (p: Record
                       </span>
                     )}
                     <span className="tabular sm:hidden">{when ?? "Not planned"}</span>
+                    <LocalTimeTag tag={i.localTag} className="sm:hidden" />
                   </div>
                 </Td>
                 <Td className="hidden sm:table-cell">
@@ -490,7 +499,10 @@ function ListView(props: Parameters<typeof CalendarView>[0] & { href: (p: Record
                     <span className="text-faint">—</span>
                   )}
                 </Td>
-                <Td className="hidden whitespace-nowrap tabular sm:table-cell">{when ?? <span className="text-faint">Not planned</span>}</Td>
+                <Td className="hidden whitespace-nowrap tabular sm:table-cell">
+                  {when ?? <span className="text-faint">Not planned</span>}
+                  <LocalTimeTag tag={i.localTag} className="flex text-xs text-muted" />
+                </Td>
               </tr>
             );
           })}
@@ -513,8 +525,12 @@ function ListView(props: Parameters<typeof CalendarView>[0] & { href: (p: Record
 
 function QuickCreate({ date, timezone, options, onClose }: { date: string; timezone: string; options: { accounts: Opt[]; pillars: Opt[] }; onClose: () => void }) {
   const [accountId, setAccountId] = React.useState(options.accounts[0]?.id ?? "");
-  const platform = options.accounts.find((a) => a.id === accountId)?.platform;
+  const [time, setTime] = React.useState("10:00");
+  const account = options.accounts.find((a) => a.id === accountId);
+  const platform = account?.platform;
   const formats = platform ? platformList.find((p) => p.id === platform)!.formats : (["post"] as Format[]);
+  // The time is the chosen account's local time, as Studio will show it ("Decide later": the workspace's).
+  const planned = plannedTime(date, time, account, timezone);
   const create = useAction(quickCreate, {
     onSuccess: () => {
       onClose();
@@ -522,7 +538,7 @@ function QuickCreate({ date, timezone, options, onClose }: { date: string; timez
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Plan a post" description={`${fmtDay(date, { weekday: "long", day: "numeric", month: "long" })} · ${timezone.replace(/_/g, " ")}`}>
+      <DialogContent title="Plan a post" description={fmtDay(date, { weekday: "long", day: "numeric", month: "long" })}>
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -533,7 +549,7 @@ function QuickCreate({ date, timezone, options, onClose }: { date: string; timez
               socialAccountId: accountId || null,
               contentPillarId: (f.get("pillar") as string) || null,
               format: String(f.get("format")) as Format,
-              plannedFor: zonedWallTimeToUtc(`${date}T${f.get("time") || "10:00"}`, timezone),
+              plannedFor: planned.at,
             });
           }}
         >
@@ -570,8 +586,8 @@ function QuickCreate({ date, timezone, options, onClose }: { date: string; timez
                 ))}
               </Select>
             </Field>
-            <Field label="Planned time" htmlFor="qtime">
-              <Input id="qtime" name="time" type="time" defaultValue="10:00" />
+            <Field label="Planned time" htmlFor="qtime" hint={planned.hint}>
+              <Input id="qtime" name="time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
             </Field>
           </div>
           <p className="text-xs text-muted">This adds an idea to the calendar. Open it to write the post and schedule it.</p>

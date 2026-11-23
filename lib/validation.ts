@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ROLES } from "@/lib/permissions";
 import { FORMATS, PLATFORM_IDS } from "@/lib/platforms";
 import { CONTENT_STATUSES } from "@/lib/content";
+import { canonicalTimeZone } from "@/lib/time";
 
 export const email = z.string().trim().toLowerCase().email("Enter a valid email address").max(254);
 export const password = z
@@ -29,11 +30,29 @@ const optionalUrl = z
   .refine((v) => v === "" || /^https?:\/\/\S+\.\S+/.test(v), "Enter a full URL starting with https://")
   .default("");
 
+/**
+ * A time zone as someone picked or typed it, stored under its canonical IANA name (canonicalTimeZone):
+ * spaces trimmed and old names such as Asia/Calcutta replaced. Abbreviations ("EST", "BST") and offsets
+ * ("GMT+5:30") are refused, since they ignore daylight saving or mean another country; a name Intl can't
+ * read would break every page and background run that shows a time for the workspace.
+ */
+export const timeZoneSchema = z
+  .string()
+  .max(64)
+  .transform((value, ctx) => {
+    const zone = canonicalTimeZone(value);
+    if (!zone) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Choose a time zone from the list, such as Asia/Kolkata" });
+      return z.NEVER;
+    }
+    return zone;
+  });
+
 export const workspaceSchema = z.object({
   name: z.string().trim().min(2, "Enter a workspace name").max(80),
   category: z.string().trim().min(1, "Choose a category").max(80),
   website: optionalUrl,
-  timezone: z.string().min(1).max(64).default("Asia/Kolkata"),
+  timezone: timeZoneSchema.default("Asia/Kolkata"),
 });
 
 export const brandSchema = z.object({

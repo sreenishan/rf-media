@@ -11,12 +11,13 @@ import { growthAdvice } from "@/lib/analytics/advisor";
 import { GrowthAdvisorCard } from "@/components/growth-advisor";
 import { parseJson } from "@/lib/json";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
-import { formatInZone } from "@/lib/time";
+import { formatInZone, localTimeTag, postZone, timeZoneLabelFor } from "@/lib/time";
 import { formatNumber, formatPercent } from "@/lib/utils";
 import { PageHeader, Stat, EmptyState, Progress, Notice } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
 import { DataSource, PlatformIcon, PriorityBadge, StatusBadge, ConfidenceBadge, EffortBadge } from "@/components/domain";
+import { LocalTimeTag } from "@/components/local-time-tag";
 import { TrendChart } from "@/components/charts";
 import { RangeLinks } from "@/components/range-links";
 import { CreateShortcuts } from "@/components/create-options";
@@ -40,7 +41,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     bestTimeFor(ws, { timeZone: tz }),
     db.contentItem.findMany({
       where: { workspaceId: ws, scheduledAt: { gte: new Date() }, status: { in: ["idea", "draft", "review", "approved", "scheduled"] } },
-      include: { socialAccount: { select: { platform: true } } },
+      include: { socialAccount: { select: { platform: true, timezone: true } } },
       orderBy: { scheduledAt: "asc" },
       take: 6,
     }),
@@ -263,7 +264,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Card>
           <CardHeader
             title="Upcoming content"
-            description={`Times in ${tz.replace(/_/g, " ")}`}
+            description={`Times in ${timeZoneLabelFor(tz, upcoming.map((u) => u.scheduledAt!))}`}
             action={
               <ButtonLink href="/app/calendar" variant="link" size="sm">
                 Calendar
@@ -281,7 +282,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       {u.socialAccount ? <PlatformIcon platform={u.socialAccount.platform} size="sm" /> : <span className="size-5 rounded bg-subtle" />}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm text-fg">{u.title || u.hook || "Untitled post"}</p>
-                        <p className="text-xs text-muted">{formatInZone(u.scheduledAt!, tz, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
+                        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+                          {formatInZone(u.scheduledAt!, tz, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                          {/* A post whose account is in another zone also shows the time its audience sees. */}
+                          <LocalTimeTag tag={localTimeTag(u.scheduledAt!, postZone(u.socialAccount, tz), tz)} />
+                        </p>
                       </div>
                       <StatusBadge status={u.status} />
                     </Link>

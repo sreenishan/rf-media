@@ -1,4 +1,5 @@
 import "server-only";
+import { postZone } from "@/lib/time";
 import { autoFinishable } from "@/lib/automation-rules";
 import { db } from "@/lib/db";
 import type { WorkspaceContext } from "@/lib/workspace";
@@ -10,17 +11,22 @@ import { env } from "@/lib/env";
 import { resolveAiProvider } from "@/lib/ai/provider";
 import { uploadsEnabled } from "@/lib/media";
 import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlements";
-import { bestTimeFor, loadPosts } from "@/lib/analytics/queries";
+import { loadPosts } from "@/lib/analytics/queries";
 import { aggregateEngagementRate, groupBy } from "@/lib/analytics/metrics";
 import type { AccountPerformance } from "@/lib/ai/score";
 import { hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
-import { WINDOWS } from "@/lib/analytics/best-time";
-import { describeRecurrence } from "@/lib/recurrence";
-import type { StudioOptions, StudioItem } from "./studio";
+import { computeBestTimes, WINDOWS, type BestTimeResult } from "@/lib/analytics/best-time";
+import { describeRecurrence, untilDay } from "@/lib/recurrence";
+import type { BestTimeChip, StudioOptions, StudioItem } from "./studio";
+
+/** Best windows as Studio chips: weekday (0 = Sunday) and the window's first hour, in the zone they were worked out in. */
+function chips(best: BestTimeResult): BestTimeChip[] {
+  return best.status === "ok" ? best.recommendations.map((r) => ({ day: r.day, startHour: WINDOWS[r.window]!.start, label: r.label, confidence: r.confidence })) : [];
+}
 
 export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOptions> {
   const ws = ctx.workspace.id;
-  const [accounts, pillars, campaigns, brand, media, ent, used, best, recentPosts] = await Promise.all([
+  const [accounts, pillars, campaigns, brand, media, ent, used, posts] = await Promise.all([
     db.socialAccount.findMany({ where: { workspaceId: ws, connectionStatus: { not: "disconnected" } }, orderBy: { createdAt: "asc" } }),
     db.contentPillar.findMany({ where: { workspaceId: ws, active: true }, orderBy: { createdAt: "asc" } }),
     db.campaign.findMany({ where: { workspaceId: ws, status: { in: ["planned", "active"] } }, orderBy: { createdAt: "desc" } }),
@@ -28,9 +34,17 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
     db.mediaAsset.findMany({ where: { workspaceId: ws }, orderBy: { createdAt: "desc" }, take: 200 }),
     getEntitlements(ws),
     usageThisMonth(ws, "ai_generation"),
-    bestTimeFor(ws, { timeZone: ctx.workspace.timezone }),
-    loadPosts(ws, { from: new Date(Date.now() - 90 * 86400_000) }),
+    // The 180 days bestTimeFor reads, loaded once for the pooled and per-account windows; the score's results use the last 90.
+    loadPosts(ws, { from: new Date(Date.now() - 180 * 86400_000) }),
   ]);
+  // Best windows read each post in its own account's zone. A post on an account gets that account's own
+  // windows, in its zone, which is the zone its chips are filled and its timing scored in. A post with no
+  // account yet gets the pooled list, filled in the workspace's zone.
+  const best = computeBestTimes(posts, { timeZone: ctx.workspace.timezone });
+  const accountBestTimes: Record<string, BestTimeChip[]> = {};
+  for (const a of accounts) accountBestTimes[a.id] = chips(computeBestTimes(posts.filter((p) => p.socialAccountId === a.id), { timeZone: ctx.workspace.timezone }));
+  const recentFrom = Date.now() - 90 * 86400_000;
+  const recentPosts = posts.filter((p) => p.publishedAt.getTime() >= recentFrom);
   // Per-account format and pillar results (last 90 days) for the content score.
   const performance: Record<string, AccountPerformance> = {};
   for (const a of accounts) {
@@ -52,7 +66,8 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
       username: a.username,
       isDemo: a.isDemo,
       status: a.connectionStatus,
-      timezone: a.timezone,
+      // The zone a post on this account uses: its own zone when set, otherwise the workspace's.
+      timezone: postZone(a, ctx.workspace.timezone),
       // Direct only when switched on here and the account allowed posting (as publishRoute decides).
       publishingVerified:
         integrationStatus(getPlatform(a.platform).id).publishingVerified &&
@@ -84,10 +99,8 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
     can: { create: ctx.can("content.create"), approve: ctx.can("content.approve"), publish: ctx.can("content.publish") },
     emailVerified: !!ctx.user.emailVerifiedAt,
     ai: { provider: resolveAiProvider(env), used, limit: aiLimit(ent.plan) },
-    bestTimes:
-      best?.status === "ok"
-        ? best.recommendations.map((r) => ({ day: r.day, startHour: WINDOWS[r.window]!.start, label: r.label, confidence: r.confidence }))
-        : [],
+    bestTimes: chips(best),
+    accountBestTimes,
     performance,
   };
 }
@@ -95,7 +108,12 @@ export async function loadStudioOptions(ctx: WorkspaceContext): Promise<StudioOp
 export async function loadStudioItem(ctx: WorkspaceContext, id: string): Promise<StudioItem | null> {
   const item = await db.contentItem.findFirst({
     where: { id, workspaceId: ctx.workspace.id },
-    include: { versions: { orderBy: { versionNumber: "desc" }, take: 20 }, activities: { orderBy: { createdAt: "desc" }, take: 50 }, publishAttempts: { orderBy: { createdAt: "desc" }, take: 10 } },
+    include: {
+      versions: { orderBy: { versionNumber: "desc" }, take: 20 },
+      activities: { orderBy: { createdAt: "desc" }, take: 50 },
+      publishAttempts: { orderBy: { createdAt: "desc" }, take: 10 },
+      socialAccount: { select: { timezone: true } },
+    },
   });
   if (!item) return null;
   const userIds = [...new Set([...item.activities.map((a) => a.actorUserId), ...item.versions.map((v) => v.createdById)].filter(Boolean) as string[])];
@@ -131,10 +149,16 @@ export async function loadStudioItem(ctx: WorkspaceContext, id: string): Promise
     createdById: item.createdById,
     recurrence: {
       recurrence: item.recurrence,
-      until: item.recurrenceUntil?.toISOString() ?? null,
+      // The end date as picked ("YYYY-MM-DD"), not shifted into any zone.
+      until: item.recurrenceUntil ? untilDay(item.recurrenceUntil) : null,
       sourceId: item.recurrenceSourceId,
       hasDate: !!item.scheduledAt,
-      summary: describeRecurrence(item.recurrence, item.recurrenceUntil, ctx.workspace.timezone),
+      // In the post's zone, which copies follow, and naming it.
+      summary: describeRecurrence(item.recurrence, {
+        base: item.scheduledAt,
+        until: item.recurrenceUntil ? untilDay(item.recurrenceUntil) : null,
+        timeZone: postZone(item.socialAccount, ctx.workspace.timezone),
+      }),
     },
     versions: item.versions.map((v) => ({ versionNumber: v.versionNumber, createdAt: v.createdAt.toISOString(), by: nameOf(v.createdById) })),
     activities: item.activities.map((a) => ({ id: a.id, action: a.action, note: a.note, by: nameOf(a.actorUserId), createdAt: a.createdAt.toISOString() })),

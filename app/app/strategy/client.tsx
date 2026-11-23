@@ -16,10 +16,13 @@ import { FORMULAS } from "@/lib/analytics/metrics";
 import { GOALS } from "@/lib/content";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
 import type { ProposedItem } from "@/lib/strategy";
+import { zoneCity } from "@/lib/time";
 import { cn, formatPercent } from "@/lib/utils";
 import { addPlanToCalendar, deletePillar, proposeWeek, savePillar } from "./actions";
 
 type Pillar = { id: string; name: string; description: string; objective: string; color: string; active: boolean; posts: number; engagementRate: number | null };
+/** An idea with the zone its date and time are in: its account's (postZone). */
+type Proposed = ProposedItem & { timeZone: string };
 
 const COLORS = ["#4f46e5", "#0284c7", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#db2777", "#0d9488"];
 const fmtDay = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -283,15 +286,18 @@ function WeeklyPlanner({
   const [weekStart, setWeekStart] = React.useState(defaultWeekStart);
   const [perWeek, setPerWeek] = React.useState(3);
   const [selected, setSelected] = React.useState(accounts.map((a) => a.id));
-  const [items, setItems] = React.useState<ProposedItem[] | null>(null);
-  const propose = useAction(proposeWeek, { onSuccess: (r) => setItems((r.data as { items: ProposedItem[] }).items) });
+  const [items, setItems] = React.useState<Proposed[] | null>(null);
+  const propose = useAction(proposeWeek, { onSuccess: (r) => setItems((r.data as { items: Proposed[] }).items) });
   const add = useAction(addPlanToCalendar, { onSuccess: () => { setItems(null); router.push(`/app/calendar?view=week&week=${weekStart}`); } });
   // Once ideas exist, "Add to calendar" is the one primary action.
   const hasIdeas = !!items && items.length > 0;
 
   return (
     <Card>
-      <CardHeader title="Plan a week" description={`Generates a balanced set of ideas across your pillars and best times (${timezone.replace(/_/g, " ")}). You review everything before it's added.`} />
+      <CardHeader
+        title="Plan a week"
+        description={`Generates a balanced set of ideas across your pillars and best times, in each account's time zone (${timezone.replace(/_/g, " ")} unless the account has its own). You review everything before it's added.`}
+      />
       <CardBody className="space-y-5">
         {accounts.length === 0 ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -376,7 +382,10 @@ function WeeklyPlanner({
                       <li key={idx} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start">
                         <div className="w-32 shrink-0 text-xs">
                           <p className="font-medium text-fg">{fmtDay(it.date)}</p>
-                          <p className="text-muted">{it.time}</p>
+                          <p className="text-muted">
+                            {it.time}
+                            {it.timeZone && it.timeZone !== timezone ? ` ${zoneCity(it.timeZone)} time` : ""}
+                          </p>
                         </div>
                         <div className="min-w-0 flex-1">
                           <Input

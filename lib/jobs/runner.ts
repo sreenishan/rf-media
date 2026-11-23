@@ -244,15 +244,16 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
     throw new PublishError("No social account selected for this post.", false, "no_account");
   }
   // Paused: hold the post as scheduled. Resuming queues it again (or flags it if its time has passed).
-  const ws = await db.workspace.findUnique({ where: { id: item.workspaceId }, select: { id: true, publishingPausedAt: true, automationMode: true, requireApproval: true, timezone: true } });
-  if (ws?.publishingPausedAt && item.status === "scheduled") return "skipped: publishing paused";
+  // The post can't outlive its workspace (it's deleted with it), so the workspace is always there: its zone is the fallback for notes.
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { id: true, publishingPausedAt: true, automationMode: true, requireApproval: true, timezone: true } });
+  if (ws.publishingPausedAt && item.status === "scheduled") return "skipped: publishing paused";
   // Its reminder already went out (this job ran again after being cut off): don't remind twice.
   if (item.status === "scheduled" && item.publishMode === "reminder" && parseJson<{ reminderSentAt?: string }>(item.platformPayload, {}).reminderSentAt) {
     return "skipped: reminder already sent";
   }
   // Never start a post more than 2 hours after its time (the scheduler or the database was down): it's
   // moved, held for a person or skipped instead, and the owners are told.
-  if (item.status === "scheduled" && ws && isTooLate(new Date(scheduledAtIso))) return handleLatePost(job.id, item, ws, new Date(scheduledAtIso));
+  if (item.status === "scheduled" && isTooLate(new Date(scheduledAtIso))) return handleLatePost(job.id, item, ws, new Date(scheduledAtIso));
   // A post already publishing carries on: a retry or deferral, or a run cut off mid-publish and picked up
   // minutes later. But if this run itself was held up for hours, it only checks whether the earlier
   // attempt went live: nothing new goes out late, or twice.
@@ -276,7 +277,7 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
 
   const outcome = await publishContent(item.socialAccount, item, job.idempotencyKey, { recoverOnly });
   const platformName = getPlatform(item.socialAccount.platform).name;
-  if (outcome.kind === "not_published") return holdInterruptedPost(job.id, item, ws ?? { id: item.workspaceId, timezone: "Asia/Kolkata" }, new Date(scheduledAtIso), platformName);
+  if (outcome.kind === "not_published") return holdInterruptedPost(job.id, item, ws, new Date(scheduledAtIso), platformName);
   const attemptNumber = (await db.publishAttempt.count({ where: { contentItemId: item.id } })) + 1;
 
   if (outcome.kind === "reminder") {

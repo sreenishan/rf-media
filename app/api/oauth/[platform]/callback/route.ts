@@ -61,9 +61,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
         tokenExpiresAt: tokens.expiresAt ?? null,
         lastError: null,
       };
+      // A new account gets no time zone of its own (null), so it follows the workspace's zone, including
+      // after the workspace's zone changes; a copy made now would go stale. Reconnecting keeps a zone
+      // someone set on the account.
       const account = await db.socialAccount.upsert({
         where: { workspaceId_platform_platformAccountId: { workspaceId: ctx.workspace.id, platform, platformAccountId: p.platformAccountId } },
-        create: { ...data, workspaceId: ctx.workspace.id, platform, platformAccountId: p.platformAccountId, timezone: ctx.workspace.timezone },
+        create: { ...data, workspaceId: ctx.workspace.id, platform, platformAccountId: p.platformAccountId },
         update: data,
       });
       await logAudit(ctx.workspace.id, ctx.user.id, "social_account.connected", "social_account", account.id, { platform, scopes: tokens.scopes });

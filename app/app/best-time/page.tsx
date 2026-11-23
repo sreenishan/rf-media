@@ -5,7 +5,7 @@ import { bestTimeFor } from "@/lib/analytics/queries";
 import { MIN_TOTAL_POSTS, WEEKDAYS, WINDOWS, type Metric } from "@/lib/analytics/best-time";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
-import { timeZoneLabel } from "@/lib/time";
+import { postZone, timeZoneLabel } from "@/lib/time";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export default async function BestTimePage({ searchParams }: { searchParams: Pro
   const ent = await getEntitlements(ctx.workspace.id);
   const accounts = await db.socialAccount.findMany({ where: { workspaceId: ctx.workspace.id, connectionStatus: { not: "disconnected" } } });
   const account = accounts.find((a) => a.id === sp.account);
-  const tz = account?.timezone ?? ctx.workspace.timezone;
+  const tz = postZone(account, ctx.workspace.timezone);
   const metric: Metric = sp.metric === "reach" ? "reach" : "engagementRate";
   const formats = [...new Set(accounts.flatMap((a) => getPlatform(a.platform).formats))];
 
@@ -43,7 +43,8 @@ export default async function BestTimePage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const result = accounts.length ? await bestTimeFor(ctx.workspace.id, { accountIds: account ? [account.id] : undefined, metric, format: sp.format, timeZone: tz }) : null;
+  // Each post is read in its own account's zone; the workspace's is for accounts that follow it.
+  const result = accounts.length ? await bestTimeFor(ctx.workspace.id, { accountIds: account ? [account.id] : undefined, metric, format: sp.format, timeZone: ctx.workspace.timezone }) : null;
   const metricLabel = metric === "reach" ? "reach" : "engagement rate";
   const lastSync = accounts.reduce<Date | null>((m, a) => (a.lastSyncAt && (!m || a.lastSyncAt > m) ? a.lastSyncAt : m), null);
   // Links that keep the current account/format filters (empty values left out).

@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { ChoiceChips, TagInput } from "@/components/tag-input";
+import { LocalTimePreview, TimeZoneSelect } from "@/components/time-zone-select";
 import { useAction } from "@/components/use-action";
 import { BUSINESS_CATEGORIES, GOALS, LANGUAGES, TONES } from "@/lib/content";
+import { canonicalTimeZone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { completeOnboarding, createWorkspaceAction, saveOnboardingBrand } from "./actions";
 
@@ -44,8 +46,14 @@ export function OnboardingWizard({
     name: "",
     category: "",
     website: "",
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
+    timezone: "Asia/Kolkata",
   });
+  // The browser's zone is only known in the browser, so the server renders the default and the zone is
+  // filled in after mount, under its current name (Chrome reports India's zone as Asia/Calcutta).
+  React.useEffect(() => {
+    const detected = canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone ?? "");
+    if (detected) setBusiness((b) => ({ ...b, timezone: detected }));
+  }, []);
   const [audience, setAudience] = React.useState({ audienceDescription: "", location: "", goals: ["engagement"] as string[] });
   const [voice, setVoice] = React.useState({
     tone: "friendly",
@@ -123,8 +131,20 @@ export function OnboardingWizard({
                 <Field label="Website" htmlFor="website" optional error={create.fieldErrors.website}>
                   <Input id="website" type="url" value={business.website} onChange={(e) => setBusiness({ ...business, website: e.target.value })} placeholder="https://" />
                 </Field>
-                <Field label="Timezone" htmlFor="tz" tip="Used for scheduling and best-time analysis. Times are always shown with this timezone.">
-                  <Input id="tz" value={business.timezone} onChange={(e) => setBusiness({ ...business, timezone: e.target.value })} />
+                <Field
+                  label="Time zone"
+                  htmlFor="tz"
+                  error={create.fieldErrors.timezone}
+                  tip="Posts are scheduled in this time zone, and the calendar and post lists show it. If an account's audience is somewhere else, you can give that account its own zone later, on the Accounts page."
+                >
+                  <TimeZoneSelect
+                    id="tz"
+                    value={business.timezone}
+                    onChange={(timezone) => setBusiness({ ...business, timezone })}
+                    aria-describedby={create.fieldErrors.timezone ? "tz-msg" : undefined}
+                    aria-invalid={create.fieldErrors.timezone ? true : undefined}
+                  />
+                  <LocalTimePreview timezone={business.timezone} />
                 </Field>
               </div>
               <div className="flex justify-end pt-2">

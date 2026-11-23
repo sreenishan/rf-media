@@ -180,7 +180,9 @@ model SocialAccount {
   encryptedAccessToken  String?
   encryptedRefreshToken String?
   tokenExpiresAt        DateTime?
-  timezone              String    @default("Asia/Kolkata")
+  /// The account's own time zone, for an audience outside the workspace's zone. Null (the usual case):
+  /// it follows the workspace's zone. A post's zone is postZone() in lib/time.ts.
+  timezone              String?
   lastSyncAt            DateTime?
   lastError             String?
   createdAt             DateTime  @default(now())
@@ -248,8 +250,10 @@ model ContentItem {
   approvedAt           DateTime?
   /// weekly | monthly. Future copies are created as drafts for review, never published automatically.
   recurrence           String?
+  /// The last date copies are made for, inclusive, in the post's zone: a date stored at 12:00 UTC.
   recurrenceUntil      DateTime?
-  /// On a copy: the post it repeats, and the occurrence it was created for (one copy per occurrence).
+  /// On a copy: the post it repeats, and the local date it was made for, stored at 12:00 UTC (one copy
+  /// per date). Older copies hold their moment instead, read as its date in the post's zone (occurrenceDay).
   recurrenceSourceId   String?
   recurrenceOccurrence DateTime?
   /// The multi-day content plan this post was generated in (optional).

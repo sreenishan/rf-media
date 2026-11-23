@@ -50,6 +50,7 @@ const AUDIT_LABELS: Record<string, string> = {
   "content.deleted": "Deleted a post",
   "social_account.connected": "Connected an account",
   "social_account.disconnected": "Disconnected an account",
+  "social_account.timezone_changed": "Changed an account's time zone",
   "member.invited": "Invited a teammate",
   "member.invite_revoked": "Revoked an invitation",
   "member.joined": "Joined the workspace",
@@ -117,7 +118,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       {tab === "workspace" && (
         <Card className="max-w-2xl">
-          <CardHeader title="Workspace" description="The timezone is used for scheduling, the calendar and best-time analysis." />
+          <CardHeader
+            title="Workspace"
+            description="The calendar and post lists show this time zone, and posts are scheduled in it unless their account has its own zone (set on the Accounts page, for an audience somewhere else)."
+          />
           <CardBody>
             <WorkspaceForm name={ctx.workspace.name} timezone={ctx.workspace.timezone} />
           </CardBody>

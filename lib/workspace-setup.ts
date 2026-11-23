@@ -1,6 +1,8 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
+import { UserError } from "@/lib/action";
+import { canonicalTimeZone } from "@/lib/time";
 
 export const DEFAULT_PILLARS = [
   { name: "Education", description: "Practical tips and answers to common customer questions.", objective: "awareness", color: "#4f46e5" },
@@ -18,9 +20,13 @@ export async function createWorkspace(
   input: { name: string; category: string; website: string; timezone: string },
 ) {
   const now = new Date();
+  // Every time shown or computed for this workspace reads this zone, and a name Intl can't read breaks
+  // those pages and the background runs for every workspace after it, so only a canonical name is stored.
+  const timezone = canonicalTimeZone(input.timezone);
+  if (!timezone) throw new UserError("Choose a time zone from the list, such as Asia/Kolkata.");
   return db.$transaction(async (tx) => {
     const workspace = await tx.workspace.create({
-      data: { name: input.name, ownerUserId: userId, timezone: input.timezone, planId: "trial" },
+      data: { name: input.name, ownerUserId: userId, timezone, planId: "trial" },
     });
     await tx.workspaceMember.create({ data: { workspaceId: workspace.id, userId, role: "owner" } });
     await tx.brandProfile.create({

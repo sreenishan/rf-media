@@ -30,7 +30,7 @@ describe("videos in a content plan", () => {
       { id: "a", platform: "instagram" },
       { id: "b", platform: "facebook" },
     ];
-    const base = { startDate: "2026-11-20", days: 9, postsPerDay: 1, accounts, format: "auto", categories: cats("tip", "faq"), times: [], best: [] };
+    const base = { startDate: "2026-11-20", days: 9, postsPerDay: 1, accounts, format: "auto", categories: cats("tip", "faq"), times: [] };
     const off = planSlots(base);
     expect(off.every((s) => s.format === "post")).toBe(true);
     const on = planSlots({ ...base, videos: true });

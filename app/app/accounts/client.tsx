@@ -7,29 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { Field, Input } from "@/components/ui/input";
+import { Field } from "@/components/ui/input";
 import { PlatformIcon } from "@/components/domain";
 import { useAction } from "@/components/use-action";
+import { LocalTimePreview, TimeZoneSelect } from "@/components/time-zone-select";
 import { disconnectAccount, syncAccount, updateAccountTimezone } from "./actions";
 
 type PlatformInfo = { id: string; name: string; analyticsNotes: string; publishingNotes: string; docsUrl: string; scopes: { scope: string; reason: string }[] };
-
-const TIMEZONE_SUGGESTIONS = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
-
-/** Display-only "Local time there" line. Computed after mount (no hydration mismatch); shows nothing while the value isn't a valid zone. */
-function LocalTimePreview({ timezone }: { timezone: string }) {
-  const [now, setNow] = React.useState<Date | null>(null);
-  React.useEffect(() => setNow(new Date()), []);
-  const zone = timezone.trim();
-  if (!now || !zone) return null;
-  let time: string;
-  try {
-    time = new Intl.DateTimeFormat("en-IN", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(now);
-  } catch {
-    return null;
-  }
-  return <p className="mt-1.5 text-xs text-muted">Local time there: {time}</p>;
-}
 
 export function ConnectPlatform({
   platform,
@@ -106,9 +90,12 @@ export function ConnectPlatform({
 
 export function AccountActions({
   account,
+  workspaceTimeZone,
   scopes,
 }: {
-  account: { id: string; platform: string; name: string; status: string; isDemo: boolean; timezone: string };
+  /** `timezone` is the account's own zone, or null when it follows the workspace's. */
+  account: { id: string; platform: string; name: string; status: string; isDemo: boolean; timezone: string | null };
+  workspaceTimeZone: string;
   scopes: string[];
 }) {
   const sync = useAction(syncAccount);
@@ -117,8 +104,8 @@ export function AccountActions({
   const [tzOpen, setTzOpen] = React.useState(false);
   const [scopesOpen, setScopesOpen] = React.useState(false);
   const [confirm, setConfirm] = React.useState<null | "disconnect" | "purge">(null);
-  // Display-only mirror of the uncontrolled timezone input, used for the local-time preview.
-  const [tzDraft, setTzDraft] = React.useState(account.timezone);
+  // The zone picked in the dialog: "" while the account follows the workspace's zone.
+  const [tzDraft, setTzDraft] = React.useState(account.timezone ?? "");
   const moreRef = React.useRef<HTMLButtonElement>(null);
   const restoreFocus = (e: Event) => {
     e.preventDefault();
@@ -149,11 +136,11 @@ export function AccountActions({
           </MenuItem>
           <MenuItem
             onSelect={() => {
-              setTzDraft(account.timezone);
+              setTzDraft(account.timezone ?? "");
               setTzOpen(true);
             }}
           >
-            <Globe /> Change timezone
+            <Globe /> Change time zone
           </MenuItem>
           <MenuSeparator />
           {account.status !== "disconnected" && !account.isDemo && (
@@ -204,31 +191,36 @@ export function AccountActions({
       </Dialog>
 
       <Dialog open={tzOpen} onOpenChange={setTzOpen}>
-        <DialogContent title="Account timezone" description="Used to schedule posts and analyse best times for this account.">
+        <DialogContent
+          title="Account time zone"
+          description="This account's posts are scheduled in the workspace's time zone unless you choose another here. Choose one only when this account's audience is somewhere else, such as a UK page run from India."
+        >
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const r = await tz.run({ id: account.id, timezone: String(new FormData(e.currentTarget).get("tz")) });
+              const r = await tz.run({ id: account.id, timezone: tzDraft || null });
               if (r?.ok) setTzOpen(false);
             }}
             className="space-y-4"
           >
-            <Field label="Timezone" htmlFor="tz" hint="Region/City, e.g. Asia/Kolkata for India. Start typing to see suggestions.">
-              <Input
-                id="tz"
-                name="tz"
-                defaultValue={account.timezone}
-                required
-                list={`tz-list-${account.id}`}
-                aria-describedby="tz-msg"
-                onChange={(e) => setTzDraft(e.target.value)}
+            <Field
+              label="Time zone"
+              htmlFor={`tz-${account.id}`}
+              error={tz.fieldErrors.timezone}
+              hint="Changing it doesn't move posts that are already scheduled: they go out at the same moment and show in the new zone."
+            >
+              <TimeZoneSelect
+                id={`tz-${account.id}`}
+                value={tzDraft}
+                onChange={setTzDraft}
+                follow={`Same as workspace (${workspaceTimeZone})`}
+                aria-describedby={`tz-${account.id}-msg`}
+                aria-invalid={tz.fieldErrors.timezone ? true : undefined}
               />
-              <datalist id={`tz-list-${account.id}`}>
-                {TIMEZONE_SUGGESTIONS.map((t) => (
-                  <option key={t} value={t} />
-                ))}
-              </datalist>
-              <LocalTimePreview timezone={tzDraft} />
+              <LocalTimePreview timezone={tzDraft || workspaceTimeZone} />
+              {tzDraft === workspaceTimeZone && (
+                <p className="mt-1.5 text-xs text-muted">This is the workspace's zone today. The account keeps it if the workspace's zone changes; choose “Same as workspace” to follow the workspace instead.</p>
+              )}
             </Field>
             <div className="flex justify-end">
               <Button type="submit" loading={tz.pending}>

@@ -7,11 +7,12 @@ import { workspaceAction, UserError } from "@/lib/action";
 import { assertCan } from "@/lib/billing/entitlements";
 import { generateWeeklyPlan, type ProposedItem } from "@/lib/strategy";
 import { groupBy } from "@/lib/analytics/metrics";
-import { bestTimeFor, loadPosts } from "@/lib/analytics/queries";
-import { WINDOWS } from "@/lib/analytics/best-time";
+import { loadPosts } from "@/lib/analytics/queries";
+import { bestSlotsByAccount } from "@/lib/content-plan-create";
+import { isDateKey } from "@/lib/recurrence";
 import { getPlatform } from "@/lib/platforms";
 import { stringList } from "@/lib/json";
-import { dayKey, zonedWallTimeToUtc } from "@/lib/time";
+import { addDaysKey, dayKey, postZone, zonedWallTimeToUtc } from "@/lib/time";
 import { formatSchema } from "@/lib/validation";
 
 const pillarSchema = z.object({
@@ -45,7 +46,8 @@ export const deletePillar = workspaceAction("content.create", z.object({ id: z.s
 
 export const proposeWeek = workspaceAction(
   "content.create",
-  z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), postsPerWeek: z.number().int().min(1).max(7), accountIds: z.array(z.string().uuid()).min(1, "Choose at least one account") }),
+  // The week runs for 7 days from weekStart, on whatever weekday it falls (generateWeeklyPlan places each weekday by its real date).
+  z.object({ weekStart: z.string().refine(isDateKey, "Pick the week's first day"), postsPerWeek: z.number().int().min(1).max(7), accountIds: z.array(z.string().uuid()).min(1, "Choose at least one account") }),
   async (input, ctx) => {
     await assertCan(ctx.workspace.id, { write: true });
     const ws = ctx.workspace.id;
@@ -59,10 +61,14 @@ export const proposeWeek = workspaceAction(
     if (!pillars.length) throw new UserError("Add at least one active content pillar first.");
     const posts = await loadPosts(ws, { accountIds: accounts.map((a) => a.id), from: new Date(Date.now() - 90 * 86400_000) });
     const byPillar = groupBy(posts, (p) => p.contentPillarId);
-    const best = await bestTimeFor(ws, { accountIds: accounts.map((a) => a.id), timeZone: tz });
-    const weekEnd = zonedWallTimeToUtc(`${input.weekStart}T00:00`, tz);
+    // Each idea's date and time are its account's local ones, placed in that account's own best windows.
+    const best = await bestSlotsByAccount(ws, accounts, tz);
+    const zoneOf = new Map(accounts.map((a) => [a.id, postZone(a, tz)]));
+    // A day either side of the week: an account in another zone can have a post on its week's first or last day that falls outside it here.
+    const weekFrom = zonedWallTimeToUtc(`${addDaysKey(input.weekStart, -1)}T00:00`, tz);
+    const weekTo = zonedWallTimeToUtc(`${addDaysKey(input.weekStart, 8)}T00:00`, tz);
     const existing = await db.contentItem.findMany({
-      where: { workspaceId: ws, OR: [{ createdAt: { gte: new Date(Date.now() - 60 * 86400_000) } }, { scheduledAt: { gte: weekEnd, lt: new Date(weekEnd.getTime() + 7 * 86400_000) } }] },
+      where: { workspaceId: ws, OR: [{ createdAt: { gte: new Date(Date.now() - 60 * 86400_000) } }, { scheduledAt: { gte: weekFrom, lt: weekTo } }] },
       select: { title: true, hook: true, scheduledAt: true },
     });
     const items = generateWeeklyPlan({
@@ -70,18 +76,20 @@ export const proposeWeek = workspaceAction(
       postsPerWeek: input.postsPerWeek,
       accounts: accounts.map((a) => {
         const fm = groupBy(posts.filter((p) => p.socialAccountId === a.id), (p) => p.format).filter((f) => f.posts >= 3);
-        return { id: a.id, platform: a.platform, formats: getPlatform(a.platform).formats, bestFormat: fm[0]?.key ?? null };
+        // Its ideas' dates are its own local ones, so the days that already hold posts are read in its zone too.
+        const busyDays = existing.filter((e) => e.scheduledAt).map((e) => dayKey(e.scheduledAt!, zoneOf.get(a.id)!));
+        return { id: a.id, platform: a.platform, formats: getPlatform(a.platform).formats, bestFormat: fm[0]?.key ?? null, bestSlots: best.get(a.id), busyDays };
       }),
       pillars: pillars.map((p) => {
         const g = byPillar.find((b) => b.key === p.id);
         return { id: p.id, name: p.name, objective: p.objective, engagementRate: g?.engagementRate ?? null, posts: g?.posts ?? 0 };
       }),
-      bestSlots: best.status === "ok" ? best.recommendations.map((r) => ({ day: r.day, hour: WINDOWS[r.window]!.start })) : [],
       products: stringList(brand?.productsServices),
       existingTitles: existing.map((e) => e.title || e.hook).filter(Boolean),
       existingDays: existing.filter((e) => e.scheduledAt).map((e) => dayKey(e.scheduledAt!, tz)),
     });
-    return { ok: true, data: { items } };
+    // The zone each idea's time is in, for the list (adding them to the calendar works it out again on the server).
+    return { ok: true, data: { items: items.map((item) => ({ ...item, timeZone: zoneOf.get(item.accountId)! })) } };
   },
 );
 
@@ -96,8 +104,11 @@ export const addPlanToCalendar = workspaceAction(
   async ({ items }, ctx) => {
     await assertCan(ctx.workspace.id, { write: true });
     const ws = ctx.workspace.id;
-    const valid = await db.socialAccount.count({ where: { workspaceId: ws, id: { in: [...new Set(items.map((i) => i.accountId))] } } });
-    if (valid !== new Set(items.map((i) => i.accountId)).size) throw new UserError("Unknown account in plan.");
+    const ids = [...new Set(items.map((i) => i.accountId))];
+    const accounts = await db.socialAccount.findMany({ where: { workspaceId: ws, id: { in: ids } }, select: { id: true, timezone: true } });
+    if (accounts.length !== ids.length) throw new UserError("Unknown account in plan.");
+    // An idea's date and time are its account's local ones (proposeWeek), so each becomes a moment in that account's zone.
+    const zoneOf = new Map(accounts.map((a) => [a.id, postZone(a, ctx.workspace.timezone)]));
     for (const i of items as (ProposedItem & { pillarId: string | null })[]) {
       const created = await db.contentItem.create({
         data: {
@@ -109,7 +120,7 @@ export const addPlanToCalendar = workspaceAction(
           goal: i.goal,
           title: i.title,
           status: "idea",
-          scheduledAt: zonedWallTimeToUtc(`${i.date}T${i.time}`, ctx.workspace.timezone),
+          scheduledAt: zonedWallTimeToUtc(`${i.date}T${i.time}`, zoneOf.get(i.accountId)!),
         },
       });
       await db.contentActivity.create({ data: { contentItemId: created.id, actorUserId: ctx.user.id, action: "created", note: "Added from the weekly plan." } });

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { sendWeeklyDigests, unsubscribeUrl } from "@/lib/digest/send";
 
@@ -75,5 +75,34 @@ describe("weekly digest sending", () => {
     await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "linkedin", platformAccountId: `lapsed-${stamp}`, username: "l", displayName: "L", isDemo: true } });
     await sendWeeklyDigests();
     expect(await outboxFor("lapsed")).toHaveLength(0);
+  });
+
+  it("builds each workspace's digest on its own, so one that fails doesn't stop the others", async () => {
+    /** A workspace in `timeZone` with a plan, an account and an opted-in owner called `who`. */
+    async function shop(who: string, timeZone: string) {
+      const owner = await db.user.create({ data: { email: email(who), name: `${who} Tester`, passwordHash: "x", emailVerifiedAt: new Date() } });
+      const ws = await db.workspace.create({ data: { name: `${who} shop`, ownerUserId: owner.id, timezone: timeZone } });
+      await db.workspaceMember.create({ data: { workspaceId: ws.id, userId: owner.id, role: "owner" } });
+      const now = new Date();
+      await db.subscription.create({ data: { workspaceId: ws.id, planId: "growth", status: "trialing", currentPeriodStart: now, currentPeriodEnd: new Date(now.getTime() + 14 * 86400_000) } });
+      await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "linkedin", platformAccountId: `${who}-${stamp}`, username: who, displayName: who, isDemo: true } });
+      return ws;
+    }
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A stored zone Intl can't read (free text saved before zones were checked could be), and a London workspace.
+    const bad = await shop("badzone", "Not/AZone");
+    await shop("goodzone", "Europe/London");
+    try {
+      const summary = await sendWeeklyDigests(new Date());
+      expect(await outboxFor("goodzone")).toHaveLength(1);
+      expect(await outboxFor("badzone")).toHaveLength(0);
+      expect(summary.failed).toBeGreaterThanOrEqual(1);
+      expect(errors).toHaveBeenCalledWith("[digest] couldn't build the digest", bad.id, expect.stringMatching(/time zone/i));
+      // Not marked as sent, so the next run tries again.
+      expect((await db.workspaceMember.findFirstOrThrow({ where: { workspaceId: bad.id } })).lastDigestSentAt).toBeNull();
+    } finally {
+      errors.mockRestore();
+      await db.workspace.delete({ where: { id: bad.id } });
+    }
   });
 });

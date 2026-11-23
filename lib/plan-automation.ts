@@ -12,7 +12,7 @@ import { currentFlags, findPlaceholder, reviewContent } from "@/lib/ai/review";
 import { SLIDES_SYSTEM, buildSlidesPrompt, slidesSchema, toEditorSlides } from "@/lib/ai/slides";
 import { parsePlanSettings } from "@/lib/content-plan";
 import { scheduleAt } from "@/lib/content-schedule";
-import { formatInZone } from "@/lib/time";
+import { addLocalDays, formatWithZone, postZone } from "@/lib/time";
 import { enqueue, JobDeferred } from "@/lib/jobs/queue";
 import { isVideoFormat } from "@/lib/platforms";
 import { fallbackScenes, PLAN_VIDEO_SCENES, PLAN_VIDEO_SECONDS, planVideoTopic } from "@/lib/plan-video";
@@ -109,7 +109,7 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
   if (item.status !== "draft") return `skipped: status ${item.status}`;
   const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId } });
   if (!plan) return "skipped: plan removed";
-  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { id: true, automationMode: true, requireApproval: true } });
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: item.workspaceId }, select: { id: true, automationMode: true, requireApproval: true, timezone: true } });
   if (ws.automationMode !== "automatic" || ws.requireApproval) return "skipped: not in fully automatic mode";
   const settings = parsePlanSettings(plan.settings);
   const platform = item.socialAccount.platform;
@@ -185,16 +185,17 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
 
   // 3. Schedule it at its planned time, with the same checks as scheduling by hand.
   if (flags.length) return held(item.id, `It still has ${flags.length} item${flags.length === 1 ? "" : "s"} to check after the automatic fix.`);
-  const when = await nextFreeTime(item.socialAccountId, item.id, item.scheduledAt, now);
+  // The post's own zone: a move keeps its local time for the account's audience, and the note says which zone.
+  const tz = postZone(item.socialAccount, ws.timezone);
+  const when = await nextFreeTime(item.socialAccountId, item.id, item.scheduledAt, tz, now);
   if (!when) return held(item.id, "Its planned time has passed and no free time was found in the next two weeks.");
   const moved = !item.scheduledAt || when.getTime() !== item.scheduledAt.getTime();
   const late = !item.scheduledAt || item.scheduledAt.getTime() < now.getTime() + 5 * 60_000;
   const member = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: plan.createdById, status: "active" }, include: { user: { select: { id: true, emailVerifiedAt: true } } } });
   if (!member) return held(item.id, "The person who set up this plan is no longer in the workspace.");
   try {
-    const tz = item.socialAccount.timezone || "Asia/Kolkata";
     const note = moved
-      ? `Scheduled automatically (fully automatic mode). ${late ? "Its planned time had passed" : "Another post was already scheduled close to its planned time"}, so it goes out ${formatInZone(when, tz)} instead.`
+      ? `Scheduled automatically (fully automatic mode). ${late ? "Its planned time had passed" : "Another post was already scheduled close to its planned time"}, so it goes out ${formatWithZone(when, tz)} instead.`
       : "Scheduled automatically (fully automatic mode)";
     await scheduleAt({ user: member.user, workspace: ws }, item.id, when, { note });
     return "scheduled";
@@ -207,6 +208,7 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
 /** How soon a late post may go out, and how far apart two posts on one account are kept. */
 const LATE_LEAD_MS = 30 * 60_000;
 export const SPACING_MS = 3 * 3600_000;
+const DAY_MS = 86_400_000;
 
 /**
  * When the post goes out: its planned time when that is still ahead and at least 3 hours from the
@@ -214,23 +216,35 @@ export const SPACING_MS = 3 * 3600_000;
  * 30 minutes away and 3 hours from the account's other posts. A late post also keeps clear of the
  * times other unfinished posts are planned for, so it never takes a slot another post is waiting for.
  * Looks two weeks ahead at most.
+ *
+ * "The same time of day" is the planned local time in `timeZone`, the post's zone (postZone), on each
+ * following local date: never a 24-hour step, which would put it an hour off after a clock change.
  */
-export async function nextFreeTime(accountId: string | null, contentId: string, planned: Date | null, now = new Date()): Promise<Date | null> {
+export async function nextFreeTime(accountId: string | null, contentId: string, planned: Date | null, timeZone: string, now = new Date()): Promise<Date | null> {
   const earliest = now.getTime() + LATE_LEAD_MS;
   const onTime = !!planned && planned.getTime() >= now.getTime() + 5 * 60_000;
-  let t = planned?.getTime() ?? earliest;
-  while (!onTime && t < earliest) t += 86_400_000;
+  const base = planned ?? new Date(earliest);
+  const candidate = (days: number) => (days === 0 ? base : addLocalDays(base, days, timeZone));
+  let first = 0;
+  if (!onTime && planned) {
+    // Start a day or two short of the first time far enough ahead (local days aren't all 24 hours), then step to it.
+    first = Math.max(0, Math.floor((earliest - planned.getTime()) / DAY_MS) - 1);
+    while (candidate(first).getTime() < earliest) first++;
+  }
+  const start = candidate(first);
   const others = await db.contentItem.findMany({
     where: {
       socialAccountId: accountId,
       id: { not: contentId },
       status: { in: onTime ? ["scheduled", "publishing"] : ["scheduled", "publishing", "draft", "review", "approved"] },
-      scheduledAt: { gte: new Date(t - SPACING_MS), lte: new Date(t + 15 * 86_400_000) },
+      // A span of time that covers the 14 candidates and the spacing either side, whatever the clock changes.
+      scheduledAt: { gte: new Date(start.getTime() - SPACING_MS), lte: new Date(start.getTime() + 15 * DAY_MS) },
     },
     select: { scheduledAt: true },
   });
-  for (let day = 0; day < 14; day++, t += 86_400_000) {
-    if (!others.some((o) => Math.abs(o.scheduledAt!.getTime() - t) < SPACING_MS)) return new Date(t);
+  for (let day = first; day < first + 14; day++) {
+    const t = candidate(day);
+    if (!others.some((o) => Math.abs(o.scheduledAt!.getTime() - t.getTime()) < SPACING_MS)) return t;
   }
   return null;
 }

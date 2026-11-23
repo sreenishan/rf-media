@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { toJson } from "@/lib/json";
 import { enqueue } from "@/lib/jobs/queue";
@@ -6,7 +6,7 @@ import { runDueJobs } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
 import { afterPlanDraft, pausePublishing, resumePublishing, runAutoContinue, runAutoStart, setAutomationMode, stopAllScheduled } from "@/lib/automation";
 import { addDays, type PlanSettings } from "@/lib/content-plan";
-import { dayKey } from "@/lib/time";
+import { dayKey, formatWithZone } from "@/lib/time";
 
 let workspaceId: string;
 let user: { id: string; name: string; emailVerifiedAt: Date | null };
@@ -61,6 +61,19 @@ describe("pause and resume publishing", () => {
     expect(missed.lastError).toMatch(/passed while publishing was paused/);
     expect((await db.contentItem.findUniqueOrThrow({ where: { id: future.id } })).status).toBe("scheduled");
     expect(await db.auditLog.count({ where: { workspaceId, action: { in: ["automation.publishing_paused", "automation.publishing_resumed"] } } })).toBe(2);
+  });
+
+  it("gives a missed post's time in its own zone, named", async () => {
+    // A London account in this India workspace, and the workspace's own account.
+    const london = await db.socialAccount.create({ data: { workspaceId, platform: "linkedin", platformAccountId: `demo-ldn-${Date.now()}`, username: "ldn", displayName: "London", isDemo: true, timezone: "Europe/London" } });
+    await pausePublishing(workspaceId, user.id);
+    const theirs = await post("scheduled", new Date(Date.now() - 60_000), { socialAccountId: london.id });
+    const ours = await post("scheduled", new Date(Date.now() - 60_000));
+    await resumePublishing(workspaceId, user.id);
+    const noteOf = async (id: string) => (await db.contentItem.findUniqueOrThrow({ where: { id } })).lastError;
+    expect(await noteOf(theirs.id)).toBe(`Its time (${formatWithZone(theirs.scheduledAt!, "Europe/London")}) passed while publishing was paused. Pick a new time to schedule it.`);
+    expect(await noteOf(ours.id)).toContain(`(${formatWithZone(ours.scheduledAt!, "Asia/Kolkata")})`);
+    expect(await noteOf(ours.id)).toContain("(GMT+5:30)");
   });
 });
 
@@ -126,6 +139,8 @@ describe("drafts in auto-continued plans", () => {
     expect(await db.job.count({ where: { type: "automate_plan_post", idempotencyKey: { in: [`plan-auto:${own.id}:run`, `plan-auto:${continued.id}:run`] } } })).toBe(2);
     // Nothing is scheduled yet: the job fixes, illustrates and schedules (tests/plan-automation.test.ts).
     expect((await db.contentItem.findUniqueOrThrow({ where: { id: own.id } })).status).toBe("draft");
+    // Leave no queued jobs behind for other test files that run the drafting queue.
+    await db.job.deleteMany({ where: { idempotencyKey: { in: [`plan-auto:${own.id}:run`, `plan-auto:${continued.id}:run`] } } });
     await db.workspace.update({ where: { id: workspaceId }, data: { automationMode: "approval" } });
   });
 });
@@ -184,6 +199,46 @@ describe("auto-start", () => {
     expect(await db.contentPlan.count({ where: { workspaceId: ws.id } })).toBe(1);
 
     const ids = (await db.contentItem.findMany({ where: { contentPlanId: plan.id }, select: { id: true } })).map((i) => `plan-draft:${i.id}`);
+    await db.job.deleteMany({ where: { idempotencyKey: { in: ids } } });
+  });
+});
+
+describe("one workspace's problem never stops the others", () => {
+  it("logs a plan or workspace whose zone can't be read, and still continues and starts the rest", async () => {
+    const settings: Partial<PlanSettings> = { accountIds: [], categories: ["tip", "faq"], goal: "engagement", tone: "friendly", language: "English", format: "auto", length: "medium", hashtags: "few", cta: "", times: ["10:00"], notes: "", campaignId: null, outline: [] };
+    /** A fully automatic workspace with a connected account and a plan ending in 2 days, set to continue. */
+    async function automaticWorkspace(timezone: string) {
+      const u = await db.user.create({ data: { email: `iso${Date.now()}${Math.random()}@example.test`, name: "Owner", passwordHash: "x", emailVerifiedAt: new Date() } });
+      const ws = await db.workspace.create({ data: { name: `Iso ${timezone}`, ownerUserId: u.id, automationMode: "automatic", timezone } });
+      await db.workspaceMember.create({ data: { workspaceId: ws.id, userId: u.id, role: "owner" } });
+      await db.subscription.create({ data: { workspaceId: ws.id, planId: "growth", status: "trialing", currentPeriodStart: new Date(), currentPeriodEnd: new Date(Date.now() + 14 * 86400_000) } });
+      const acc = await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "linkedin", platformAccountId: `iso-${Date.now()}-${Math.random()}`, username: "iso", displayName: "Iso" } });
+      const today = dayKey(new Date(), "Asia/Kolkata");
+      const plan = await db.contentPlan.create({ data: { workspaceId: ws.id, createdById: u.id, name: "Ending", startDate: addDays(today, -5), days: 7, postsPerDay: 1, settings: toJson({ ...settings, accountIds: [acc.id] }), autoContinue: true } });
+      return { ws, plan };
+    }
+    // Created first, so it comes first in both runs: a zone stored before zones were checked, which the server can't read.
+    const bad = await automaticWorkspace("Not/AZone");
+    const good = await automaticWorkspace("Europe/London");
+    // For auto-start: a workspace after the bad one with no plan at all.
+    const fresh = await automaticWorkspace("America/New_York");
+    await db.contentPlan.delete({ where: { id: fresh.plan.id } });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runAutoContinue({ limit: 5 });
+      expect(errors).toHaveBeenCalledWith("[automation] couldn't continue a plan", bad.plan.id, expect.stringMatching(/time zone/i));
+      expect((await db.contentPlan.findUniqueOrThrow({ where: { id: good.plan.id } })).nextPlanId).not.toBeNull();
+      expect((await db.contentPlan.findUniqueOrThrow({ where: { id: bad.plan.id } })).nextPlanId).toBeNull();
+
+      // Auto-start: the bad workspace is logged and skipped, and the one after it still gets its plan.
+      await runAutoStart({ limit: 50 });
+      expect(errors).toHaveBeenCalledWith("[automation] couldn't start a plan", bad.ws.id, expect.stringMatching(/time zone/i));
+      expect(await db.contentPlan.count({ where: { workspaceId: fresh.ws.id } })).toBe(1);
+    } finally {
+      errors.mockRestore();
+    }
+    // Leave no queued drafting jobs behind for other test files that run the drafting queue.
+    const ids = (await db.contentItem.findMany({ where: { workspaceId: { in: [bad.ws.id, good.ws.id, fresh.ws.id] } }, select: { id: true } })).map((i) => `plan-draft:${i.id}`);
     await db.job.deleteMany({ where: { idempotencyKey: { in: ids } } });
   });
 });

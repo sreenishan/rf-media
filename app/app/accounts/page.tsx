@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleDashed, CircleMinus, FlaskConical, Plug, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleMinus, FlaskConical, Globe, Plug, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { integrationStatus, requestedScopes } from "@/lib/integrations/oauth";
@@ -9,6 +9,7 @@ import { PageHeader, EmptyState, Notice } from "@/components/ui/misc";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { relativeTime } from "@/lib/utils";
+import { timeZoneLabel, zoneCity } from "@/lib/time";
 import { AccountActions, ConnectPlatform } from "./client";
 import { AccountAvatar } from "@/components/account-avatar";
 import { accountCapabilities, tokenWarning, type CapabilityLevel } from "@/lib/account-capabilities";
@@ -102,10 +103,20 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                         <Badge tone={status.tone} dot>
                           {status.label}
                         </Badge>
-                       
+                        {/* An account with its own zone stands out, since its posts follow that zone instead of the workspace's. */}
+                        {a.timezone && (
+                          <span title={`Own time zone, ${timeZoneLabel(a.timezone)}: this account's posts are scheduled in it, whatever the workspace's zone.`}>
+                            <Badge tone="info">
+                              <Globe className="size-3" aria-hidden />
+                              <span className="sr-only">Own time zone: </span>
+                              {zoneCity(a.timezone)} time
+                            </Badge>
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted">
-                        {meta.name} · {a.username} · {ACCOUNT_TYPES[a.accountType] ?? a.accountType} · Timezone {a.timezone}
+                        {meta.name} · {a.username} · {ACCOUNT_TYPES[a.accountType] ?? a.accountType}
+                        {!a.timezone && ` · Time zone: follows workspace (${ctx.workspace.timezone})`}
                       </p>
                       <p className="mt-0.5 text-xs text-muted">
                         Last sync {relativeTime(a.lastSyncAt)}
@@ -136,6 +147,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                   {canManage && (
                     <AccountActions
                       account={{ id: a.id, platform: a.platform, name: a.displayName, status: a.connectionStatus, isDemo: a.isDemo, timezone: a.timezone }}
+                      workspaceTimeZone={ctx.workspace.timezone}
                       scopes={scopes}
                     />
                   )}

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { ScrollText } from "lucide-react";
 import { db } from "@/lib/db";
-import { formatInZone } from "@/lib/time";
+import { formatInZone, localTimeTag, postZone } from "@/lib/time";
 import { getPlatform } from "@/lib/platforms";
 import { LOG_FILTERS, attemptOutcome, minutesLate, type LogFilter } from "@/lib/publish-log";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, Table, Td, Th } from "@/components/ui/misc";
 import { PlatformIcon } from "@/components/domain";
+import { LocalTimeTag } from "@/components/local-time-tag";
 import { ParamSelect } from "@/components/param-select";
 import { RetryButton } from "./retry";
 
@@ -16,7 +17,7 @@ export async function PublishingLog({ workspaceId, timeZone, filter, canPublish,
   const since = new Date(Date.now() - 30 * 86400_000);
   const attempts = await db.publishAttempt.findMany({
     where: { contentItem: { workspaceId }, createdAt: { gte: since }, ...(filter !== "all" && { status: filter }) },
-    include: { contentItem: { select: { id: true, title: true, hook: true, status: true, platformPostId: true, socialAccount: { select: { platform: true, displayName: true } } } } },
+    include: { contentItem: { select: { id: true, title: true, hook: true, status: true, platformPostId: true, socialAccount: { select: { platform: true, displayName: true, timezone: true } } } } },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
@@ -70,6 +71,8 @@ export async function PublishingLog({ workspaceId, timeZone, filter, canPublish,
                   </Td>
                   <Td className="hidden whitespace-nowrap align-top text-xs lg:table-cell">
                     {a.scheduledFor ? formatInZone(a.scheduledFor, timeZone) : "—"}
+                    {/* The post's own local time: a missed post's details name its time in that zone. */}
+                    {a.scheduledFor && <LocalTimeTag tag={localTimeTag(a.scheduledFor, postZone(acct, timeZone), timeZone)} className="flex text-muted" />}
                     {late !== null && <span className="block text-warning">Ran {late} min late</span>}
                   </Td>
                   <Td className="hidden align-top sm:table-cell">

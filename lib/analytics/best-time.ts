@@ -1,9 +1,12 @@
 import { engagementRate, median, type PostMetrics } from "@/lib/analytics/metrics";
+import { postZone } from "@/lib/time";
 
 /**
  * Best-time-to-post estimation (pure, transparent heuristic — see PRD §5.9).
  *
- * 1. Convert each post's timestamp to the account timezone.
+ * 1. Convert each post's timestamp to its own zone: its account's, or the workspace's when the account
+ *    follows it (postZone). A window such as "Tue 6–9 pm" is then each account's local time, also when
+ *    posts from accounts in different zones are pooled, and it keeps its local hour across clock changes.
  * 2. Group into weekday × time window (3-hour windows).
  * 3. Score each window by the median of a per-post "performance index": the post's metric divided by
  *    the account's overall median for that metric (so windows are compared relative to the account's norm,
@@ -24,7 +27,8 @@ export const WINDOWS = [
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 export type Metric = "reach" | "engagementRate" | "engagements";
-export type BestTimePost = PostMetrics & { publishedAt: Date; format?: string };
+/** A published post. `socialAccount.timezone` is its account's own zone; null or missing: the account follows the workspace's. */
+export type BestTimePost = PostMetrics & { publishedAt: Date; format?: string; socialAccount?: { timezone?: string | null } | null };
 
 export type Cell = { day: number; window: number; samples: number; index: number | null };
 export type Recommendation = {
@@ -71,6 +75,16 @@ function metricValue(p: BestTimePost, metric: Metric): number | null {
   return p.likes === null && p.comments === null ? null : e;
 }
 
+/** Whether Intl can read the zone. An account zone saved before zones were checked (free text) may not be. */
+function readableZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function weightedMedian(values: { v: number; w: number }[]): number | null {
   if (!values.length) return null;
   const s = [...values].sort((a, b) => a.v - b.v);
@@ -83,6 +97,10 @@ function weightedMedian(values: { v: number; w: number }[]): number | null {
   return s[s.length - 1]!.v;
 }
 
+/**
+ * Best posting windows from published posts. Each post is read in its own zone (step 1 above);
+ * `timeZone` is the workspace's, for posts whose account follows it.
+ */
 export function computeBestTimes(
   posts: BestTimePost[],
   opts: { timeZone: string; metric?: Metric; now?: Date; minSamples?: number },
@@ -110,12 +128,21 @@ export function computeBestTimes(
     return empty(`Not enough data yet: ${valued.length} posts with ${metric === "reach" ? "reach" : "engagement"} data. We need at least ${MIN_TOTAL_POSTS} to estimate posting windows.`);
   }
 
+  // A London account's 6:30 pm posts count as 6:30 pm in an India workspace too. An account zone Intl
+  // can't read falls back to the workspace's, so one account can't break the dashboard or the digest.
+  const zones = new Map<string, string>();
+  const zoneOf = (p: BestTimePost) => {
+    const zone = postZone(p.socialAccount, opts.timeZone);
+    if (!zones.has(zone)) zones.set(zone, readableZone(zone) ? zone : opts.timeZone);
+    return zones.get(zone)!;
+  };
+
   type Sample = { v: number; w: number };
   const cellSamples = new Map<string, Sample[]>();
   const daySamples = new Map<number, Sample[]>();
   const winSamples = new Map<number, Sample[]>();
   for (const { p, v } of valued) {
-    const { day, hour } = localDayHour(p.publishedAt, opts.timeZone);
+    const { day, hour } = localDayHour(p.publishedAt, zoneOf(p));
     const window = windowOf(hour);
     const ageDays = (now.getTime() - p.publishedAt.getTime()) / 86400_000;
     const sample = { v: v / base, w: ageDays <= 30 ? 2 : 1 };

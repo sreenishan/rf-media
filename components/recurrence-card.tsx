@@ -11,15 +11,16 @@ import { useAction } from "@/components/use-action";
 import { RECURRENCES } from "@/lib/recurrence";
 import { setRecurrence } from "@/app/app/content/actions";
 
+/** `until` is the end date as picked ("YYYY-MM-DD"): a date, not a moment, so it never shifts with a zone. */
 export type RecurrenceInfo = { recurrence: string | null; until: string | null; sourceId: string | null; hasDate: boolean; summary: string | null };
 
 /** Studio card to make a post repeat weekly or monthly. Copies are drafts for review, never auto-published. */
 export function RecurrenceCard({ itemId, info, readOnly }: { itemId: string; info: RecurrenceInfo; readOnly: boolean }) {
   const router = useRouter();
   const [rule, setRule] = React.useState(info.recurrence ?? "");
-  const [until, setUntil] = React.useState(info.until?.slice(0, 10) ?? "");
+  const [until, setUntil] = React.useState(info.until ?? "");
   const { run, pending } = useAction(setRecurrence, { onSuccess: () => router.refresh() });
-  const changed = rule !== (info.recurrence ?? "") || until !== (info.until?.slice(0, 10) ?? "");
+  const changed = rule !== (info.recurrence ?? "") || until !== (info.until ?? "");
 
   if (info.sourceId) {
     return (
@@ -73,7 +74,7 @@ export function RecurrenceCard({ itemId, info, readOnly }: { itemId: string; inf
                 size="sm"
                 loading={pending}
                 disabled={!changed}
-                onClick={() => run({ id: itemId, recurrence: (rule || null) as "weekly" | "monthly" | null, until: rule && until ? `${until}T12:00:00` : null } as never)}
+                onClick={() => run({ id: itemId, recurrence: (rule || null) as "weekly" | "monthly" | null, until: rule && until ? until : null })}
               >
                 Save repeat
               </Button>

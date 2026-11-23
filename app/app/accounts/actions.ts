@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
-import { platformSchema } from "@/lib/validation";
+import { platformSchema, timeZoneSchema } from "@/lib/validation";
 import { logAudit } from "@/lib/activity";
 import { enqueue } from "@/lib/jobs/queue";
 import { ownJobs, runDueJobs } from "@/lib/jobs/runner";
@@ -61,18 +61,26 @@ export const disconnectAccount = workspaceAction(
   },
 );
 
+/**
+ * Sets an account's own time zone, for an audience outside the workspace's zone, or clears it (null) so
+ * the account follows the workspace's zone again. A zone picked explicitly is kept even when it equals
+ * the workspace's today, so the account stays on it if the workspace's zone changes later. Posts already
+ * scheduled keep their moment; recurrences, plans and new times for this account use the new zone.
+ */
 export const updateAccountTimezone = workspaceAction(
   "accounts.manage",
-  z.object({ id: z.string().uuid(), timezone: z.string().min(1).max(64) }),
+  z.object({ id: z.string().uuid(), timezone: timeZoneSchema.nullable() }),
   async ({ id, timezone }, ctx) => {
-    try {
-      new Intl.DateTimeFormat("en", { timeZone: timezone });
-    } catch {
-      throw new UserError("Unknown timezone. Use a name like Asia/Kolkata.");
-    }
-    const res = await db.socialAccount.updateMany({ where: { id, workspaceId: ctx.workspace.id }, data: { timezone } });
-    if (!res.count) throw new UserError("Account not found.");
-    revalidatePath("/app/accounts");
-    return { ok: true, message: "Timezone updated." };
+    const account = await db.socialAccount.findFirst({ where: { id, workspaceId: ctx.workspace.id }, select: { displayName: true, timezone: true } });
+    if (!account) throw new UserError("Account not found.");
+    const message = timezone
+      ? `${account.displayName} now uses ${timezone} time. Posts already scheduled still go out at the same moment.`
+      : `${account.displayName} now follows the workspace's time zone (${ctx.workspace.timezone}).`;
+    if (account.timezone === timezone) return { ok: true, message };
+    await db.socialAccount.update({ where: { id }, data: { timezone } });
+    await logAudit(ctx.workspace.id, ctx.user.id, "social_account.timezone_changed", "social_account", id, { from: account.timezone, to: timezone, workspaceTimezone: ctx.workspace.timezone });
+    // Studio, the calendar and every list read the account's zone, so the whole app is refreshed.
+    revalidatePath("/app", "layout");
+    return { ok: true, message };
   },
 );

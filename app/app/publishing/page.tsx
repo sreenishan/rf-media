@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock, Send, XCircle, BellRing, WandSparkles, CalendarDays } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
-import { formatInZone, timeZoneLabel } from "@/lib/time";
+import { formatInZone, localTimeTag, postZone, timeZoneLabelFor } from "@/lib/time";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
 import { relativeTime } from "@/lib/utils";
 import { PageHeader, EmptyState, Table, Td, Th, Stat } from "@/components/ui/misc";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/tooltip";
 import { PlatformIcon, StatusBadge} from "@/components/domain";
+import { LocalTimeTag } from "@/components/local-time-tag";
 import { MarkPublishedButton, RetryButton } from "./retry";
 import { PublishingLog } from "./log";
 import { parseLogFilter } from "@/lib/publish-log";
@@ -26,7 +27,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   const [queue, failed, history, counts] = await Promise.all([
     db.contentItem.findMany({
       where: { workspaceId: ws, status: { in: ["scheduled", "publishing"] } },
-      include: { socialAccount: { select: { platform: true, displayName: true, isDemo: true } } },
+      include: { socialAccount: { select: { platform: true, displayName: true, isDemo: true, timezone: true } } },
       orderBy: { scheduledAt: "asc" },
       take: 50,
     }),
@@ -37,7 +38,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
     }),
     db.contentItem.findMany({
       where: { workspaceId: ws, status: "published" },
-      include: { socialAccount: { select: { platform: true, displayName: true } } },
+      include: { socialAccount: { select: { platform: true, displayName: true, timezone: true } } },
       orderBy: { publishedAt: "desc" },
       take: 30,
     }),
@@ -49,6 +50,9 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   const canPublish = ctx.can("content.publish");
   const logFilter = parseLogFilter(sp.log);
   const canCreate = ctx.can("content.create");
+  // Times show on the workspace's clock; a post whose account is in another zone also shows its own local time.
+  const tag = (at: Date | null, account: { timezone: string | null } | null) => (at ? localTimeTag(at, postZone(account, tz), tz) : null);
+  const shownTimes = [...queue.map((q) => q.scheduledAt), ...history.map((h) => h.publishedAt)].filter((d): d is Date => !!d);
 
   const methodBadge = (q: (typeof queue)[number]) =>
     q.publishMode === "reminder" ? (
@@ -70,7 +74,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
     <>
       <PageHeader
         title="Post status"
-        description={`Your queue and publishing history. Posts are only marked published when the platform confirms it. Times in ${timeZoneLabel(tz)}.`}
+        description={`Your queue and publishing history. Posts are only marked published when the platform confirms it. Times in ${timeZoneLabelFor(tz, shownTimes)}.`}
       />
 
 
@@ -174,6 +178,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
                           {formatInZone(q.scheduledAt, tz)} · {relativeTime(q.scheduledAt)}
                         </span>
                       )}
+                      <LocalTimeTag tag={tag(q.scheduledAt, q.socialAccount)} className="sm:hidden" />
                       <span className="sm:hidden">{methodBadge(q)}</span>
                       <span className="sm:hidden">
                         <StatusBadge status={q.status} />
@@ -183,6 +188,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
                   <Td className="hidden md:table-cell">{q.socialAccount && <span className="flex items-center gap-2 whitespace-nowrap"><PlatformIcon platform={q.socialAccount.platform} size="sm" />{q.socialAccount.displayName}</span>}</Td>
                   <Td className="hidden whitespace-nowrap sm:table-cell">
                     {q.scheduledAt && formatInZone(q.scheduledAt, tz)}
+                    <LocalTimeTag tag={tag(q.scheduledAt, q.socialAccount)} className="flex text-xs text-muted" />
                     <span className="block text-xs text-muted">{q.scheduledAt && relativeTime(q.scheduledAt)}</span>
                   </Td>
                   <Td className="hidden sm:table-cell">{methodBadge(q)}</Td>
@@ -225,11 +231,15 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
                         </span>
                       )}
                       {h.publishedAt && <span className="whitespace-nowrap sm:hidden">{formatInZone(h.publishedAt, tz)}</span>}
+                      <LocalTimeTag tag={tag(h.publishedAt, h.socialAccount)} className="sm:hidden" />
                       <span className="sm:hidden">{confirmation(h)}</span>
                     </div>
                   </Td>
                   <Td className="hidden md:table-cell">{h.socialAccount && <span className="flex items-center gap-2 whitespace-nowrap"><PlatformIcon platform={h.socialAccount.platform} size="sm" />{h.socialAccount.displayName}</span>}</Td>
-                  <Td className="hidden whitespace-nowrap sm:table-cell">{h.publishedAt && formatInZone(h.publishedAt, tz)}</Td>
+                  <Td className="hidden whitespace-nowrap sm:table-cell">
+                    {h.publishedAt && formatInZone(h.publishedAt, tz)}
+                    <LocalTimeTag tag={tag(h.publishedAt, h.socialAccount)} className="flex text-xs text-muted" />
+                  </Td>
                   <Td className="hidden text-xs sm:table-cell">{confirmation(h)}</Td>
                 </tr>
               ))}

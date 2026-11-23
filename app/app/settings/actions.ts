@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { logAudit } from "@/lib/activity";
-import { password as passwordSchema } from "@/lib/validation";
+import { password as passwordSchema, timeZoneSchema } from "@/lib/validation";
 import { rateLimit } from "@/lib/rate-limit";
 import { WORKSPACE_COOKIE } from "@/lib/workspace";
 import { SESSION_COOKIE } from "@/lib/auth/session";
@@ -16,26 +16,23 @@ import { cleanColor, cleanLogoUrl } from "@/lib/report-branding";
 import { getEntitlements } from "@/lib/billing/entitlements";
 import { workspaceCleanupJobs } from "@/lib/media-cleanup";
 
-function isValidTimezone(tz: string) {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export const updateWorkspace = workspaceAction(
   "workspace.manage",
   z.object({
     name: z.string().trim().min(2, "Enter a workspace name").max(80),
-    timezone: z.string().trim().min(1).max(64).refine(isValidTimezone, "Enter a valid IANA timezone, e.g. Asia/Kolkata"),
+    timezone: timeZoneSchema,
   }),
   async (input, ctx) => {
+    // Only the workspace row changes. Posts already scheduled keep their moment and simply show in the new
+    // zone; accounts without their own zone follow it, and recurrences and plans use it from now on.
     await db.workspace.update({ where: { id: ctx.workspace.id }, data: input });
-    await logAudit(ctx.workspace.id, ctx.user.id, "workspace.updated", "workspace", ctx.workspace.id, input);
+    const zoneChanged = input.timezone !== ctx.workspace.timezone;
+    await logAudit(ctx.workspace.id, ctx.user.id, "workspace.updated", "workspace", ctx.workspace.id, { ...input, ...(zoneChanged && { previousTimezone: ctx.workspace.timezone }) });
     revalidatePath("/app", "layout");
-    return { ok: true, message: "Workspace settings saved" };
+    return {
+      ok: true,
+      message: zoneChanged ? `Workspace settings saved. Posts already scheduled still go out at the same moment, now shown in ${input.timezone} time.` : "Workspace settings saved",
+    };
   },
 );
 

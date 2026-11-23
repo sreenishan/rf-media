@@ -5,7 +5,7 @@ import { logAudit, notify } from "@/lib/activity";
 import { enqueue } from "@/lib/jobs/queue";
 import { createPlanFromInput, planSchema } from "@/lib/content-plan-create";
 import { addDays, parsePlanSettings } from "@/lib/content-plan";
-import { dayKey, formatInZone } from "@/lib/time";
+import { dayKey, formatWithZone, postZone } from "@/lib/time";
 
 export const AUTOMATION_MODES = ["approval", "automatic"] as const;
 export type AutomationMode = (typeof AUTOMATION_MODES)[number];
@@ -34,7 +34,10 @@ export async function resumePublishing(workspaceId: string, userId: string, now 
   await db.workspace.update({ where: { id: workspaceId }, data: { publishingPausedAt: null, publishingPausedById: null } });
   // Includes posts that fell due just before the pause but weren't run yet. Posts whose reminder was
   // already sent stay "scheduled" until someone marks them published, so they're left alone.
-  const scheduled = await db.contentItem.findMany({ where: { workspaceId, status: "scheduled", scheduledAt: { not: null } }, select: { id: true, scheduledAt: true, publishMode: true } });
+  const scheduled = await db.contentItem.findMany({
+    where: { workspaceId, status: "scheduled", scheduledAt: { not: null } },
+    select: { id: true, scheduledAt: true, publishMode: true, socialAccount: { select: { timezone: true } } },
+  });
   let requeued = 0;
   let missed = 0;
   for (const item of scheduled) {
@@ -44,7 +47,8 @@ export async function resumePublishing(workspaceId: string, userId: string, now 
       await enqueue("publish_content", `publish:${item.id}:${when.toISOString()}`, { contentId: item.id, scheduledAt: when.toISOString() }, { runAt: when, workspaceId, rearm: true });
       requeued++;
     } else {
-      const note = `Its time (${formatInZone(when, ws.timezone)}) passed while publishing was paused. Pick a new time to schedule it.`;
+      // In the post's own zone, named, as Studio shows it.
+      const note = `Its time (${formatWithZone(when, postZone(item.socialAccount, ws.timezone))}) passed while publishing was paused. Pick a new time to schedule it.`;
       const moved = await db.contentItem.updateMany({ where: { id: item.id, status: "scheduled" }, data: { status: "approved", lastError: note } });
       if (moved.count) {
         await db.contentActivity.create({ data: { contentItemId: item.id, actorUserId: userId, action: "unscheduled", note } });
@@ -133,67 +137,77 @@ export async function runAutoContinue(opts: { now?: Date; limit?: number } = {})
   let created = 0;
   for (const plan of plans) {
     if (created >= (opts.limit ?? 1)) break;
-    const tz = plan.workspace.timezone;
-    const today = dayKey(now, tz);
-    const nextStart = addDays(plan.startDate, plan.days);
-    if (today < addDays(nextStart, -CONTINUE_DAYS_BEFORE_END)) continue;
-    const settings = parsePlanSettings(plan.settings);
-    const startDate = nextStart > today ? nextStart : addDays(today, 1);
-    const note = async (text: string) => {
-      if (plan.autoContinueNote === text) return;
-      await db.contentPlan.update({ where: { id: plan.id }, data: { autoContinueNote: text } });
-      await notify(plan.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, { type: "automation", title: `Couldn't plan the next ${plan.days} days`, body: text, link: `/app/studio/plan/${plan.id}` });
-    };
-    const member = await db.workspaceMember.findFirst({ where: { workspaceId: plan.workspaceId, userId: plan.createdById, status: "active" } });
-    if (!member) {
-      await note("The person who set up this plan is no longer in the workspace. Turn auto-continue on again from your own account.");
-      continue;
-    }
-    // Fully automatic mode covers every connected account (newly connected ones join the next period).
-    const accounts =
-      plan.workspace.automationMode === "automatic"
-        ? await automaticAccounts(plan.workspaceId)
-        : await db.socialAccount.findMany({ where: { id: { in: settings.accountIds }, workspaceId: plan.workspaceId, connectionStatus: { not: "disconnected" } }, select: { id: true } });
-    const parsed = planSchema.safeParse({
-      name: "",
-      accountIds: accounts.map((a) => a.id),
-      days: plan.days,
-      startDate,
-      postsPerDay: plan.postsPerDay,
-      categories: settings.categories,
-      goal: settings.goal,
-      tone: settings.tone,
-      language: settings.language,
-      format: settings.format,
-      videos: settings.videos,
-      length: settings.length,
-      hashtags: settings.hashtags,
-      cta: settings.cta,
-      times: settings.times,
-      notes: settings.notes,
-      campaignId: settings.campaignId,
-    });
-    if (!parsed.success) {
-      await note(accounts.length ? "This plan's settings are no longer valid. Create the next plan by hand." : "None of this plan's accounts are connected any more.");
-      continue;
-    }
+    // Each plan on its own: one that fails unexpectedly (say its workspace's zone can't be read) is
+    // logged and tried again next run, and never stops the other plans from continuing.
     try {
-      const { planId, posts } = await createPlanFromInput({ id: plan.workspaceId, timezone: tz }, plan.createdById, parsed.data, { continuedFromId: plan.id, autoContinue: true });
-      await db.contentPlan.update({ where: { id: plan.id }, data: { nextPlanId: planId, autoContinueNote: null } });
-      await logAudit(plan.workspaceId, null, "content_plan.continued", "content_plan", planId, { from: plan.id, posts, mode: plan.workspace.automationMode });
-      await notify(plan.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, {
-        type: "automation",
-        title: `The next ${plan.days} days were planned automatically`,
-        body:
-          plan.workspace.automationMode === "automatic"
-            ? `${posts} posts are being written, illustrated and scheduled automatically.`
-            : `${posts} posts are being written and will go to Approvals for review.`,
-        link: `/app/studio/plan/${planId}`,
+      const tz = plan.workspace.timezone;
+      const today = dayKey(now, tz);
+      const nextStart = addDays(plan.startDate, plan.days);
+      if (today < addDays(nextStart, -CONTINUE_DAYS_BEFORE_END)) continue;
+      const settings = parsePlanSettings(plan.settings);
+      const startDate = nextStart > today ? nextStart : addDays(today, 1);
+      const note = async (text: string) => {
+        if (plan.autoContinueNote === text) return;
+        await db.contentPlan.update({ where: { id: plan.id }, data: { autoContinueNote: text } });
+        await notify(plan.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, { type: "automation", title: `Couldn't plan the next ${plan.days} days`, body: text, link: `/app/studio/plan/${plan.id}` });
+      };
+      const member = await db.workspaceMember.findFirst({ where: { workspaceId: plan.workspaceId, userId: plan.createdById, status: "active" } });
+      if (!member) {
+        await note("The person who set up this plan is no longer in the workspace. Turn auto-continue on again from your own account.");
+        continue;
+      }
+      // Fully automatic mode covers every connected account (newly connected ones join the next period).
+      const accounts =
+        plan.workspace.automationMode === "automatic"
+          ? await automaticAccounts(plan.workspaceId)
+          : await db.socialAccount.findMany({ where: { id: { in: settings.accountIds }, workspaceId: plan.workspaceId, connectionStatus: { not: "disconnected" } }, select: { id: true } });
+      const parsed = planSchema.safeParse({
+        name: "",
+        accountIds: accounts.map((a) => a.id),
+        days: plan.days,
+        startDate,
+        postsPerDay: plan.postsPerDay,
+        categories: settings.categories,
+        goal: settings.goal,
+        tone: settings.tone,
+        language: settings.language,
+        format: settings.format,
+        videos: settings.videos,
+        length: settings.length,
+        hashtags: settings.hashtags,
+        cta: settings.cta,
+        times: settings.times,
+        notes: settings.notes,
+        campaignId: settings.campaignId,
       });
+      if (!parsed.success) {
+        await note(accounts.length ? "This plan's settings are no longer valid. Create the next plan by hand." : "None of this plan's accounts are connected any more.");
+        continue;
+      }
+      // Counted before it's made, so a failure partway (even after the plan is saved) can't start another plan,
+      // and AI call, this run. A UserError comes before anything is saved, so it gives the count back.
       created++;
+      try {
+        // The plan's times are converted in each account's own zone (createPlanFromInput); the workspace's zone sets its days.
+        const { planId, posts } = await createPlanFromInput({ id: plan.workspaceId, timezone: tz }, plan.createdById, parsed.data, { continuedFromId: plan.id, autoContinue: true });
+        await db.contentPlan.update({ where: { id: plan.id }, data: { nextPlanId: planId, autoContinueNote: null } });
+        await logAudit(plan.workspaceId, null, "content_plan.continued", "content_plan", planId, { from: plan.id, posts, mode: plan.workspace.automationMode });
+        await notify(plan.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, {
+          type: "automation",
+          title: `The next ${plan.days} days were planned automatically`,
+          body:
+            plan.workspace.automationMode === "automatic"
+              ? `${posts} posts are being written, illustrated and scheduled automatically.`
+              : `${posts} posts are being written and will go to Approvals for review.`,
+          link: `/app/studio/plan/${planId}`,
+        });
+      } catch (err) {
+        if (!(err instanceof UserError)) throw err;
+        created--;
+        await note(err.message);
+      }
     } catch (err) {
-      if (!(err instanceof UserError)) throw err;
-      await note(err.message);
+      console.error("[automation] couldn't continue a plan", plan.id, err instanceof Error ? err.message : err);
     }
   }
   return { plansContinued: created };
@@ -223,44 +237,52 @@ export async function runAutoStart(opts: { now?: Date; limit?: number } = {}) {
   let started = 0;
   for (const ws of workspaces) {
     if (started >= (opts.limit ?? 1)) break;
-    const today = dayKey(now, ws.timezone);
-    const plans = await db.contentPlan.findMany({ where: { workspaceId: ws.id }, select: { startDate: true, days: true } });
-    if (plans.some((p) => addDays(p.startDate, p.days) > today)) continue;
-    const owner = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: ws.ownerUserId, status: "active" }, include: { user: { select: { emailVerifiedAt: true } } } });
-    if (!owner?.user.emailVerifiedAt) continue;
-    const [accounts, pillars, brand] = await Promise.all([
-      automaticAccounts(ws.id),
-      db.contentPillar.findMany({ where: { workspaceId: ws.id }, select: { id: true }, take: 10 }),
-      db.brandProfile.findUnique({ where: { workspaceId: ws.id }, select: { tone: true, languages: true } }),
-    ]);
-    const languages = (() => {
-      try {
-        return JSON.parse(brand?.languages ?? "[]") as string[];
-      } catch {
-        return [];
-      }
-    })();
-    const parsed = planSchema.safeParse({
-      name: "",
-      accountIds: accounts.map((a) => a.id),
-      days: AUTO_START_DAYS,
-      startDate: addDays(today, 1),
-      postsPerDay: 1,
-      categories: pillars.length ? pillars.map((p) => `pillar:${p.id}`) : ["tip", "spotlight", "faq", "engage"],
-      goal: "engagement",
-      tone: brand?.tone || "friendly",
-      language: languages[0] || "English",
-      format: "auto",
-      videos: true,
-      length: "medium",
-      hashtags: "recommended",
-      cta: "",
-      times: [],
-      notes: "",
-      campaignId: null,
-    });
-    if (!parsed.success) continue;
+    let counted = false;
+    // Each workspace on its own: one that fails (say its zone can't be read) is logged and tried again
+    // next run, and never stops the others from getting their plans.
     try {
+      const today = dayKey(now, ws.timezone);
+      const plans = await db.contentPlan.findMany({ where: { workspaceId: ws.id }, select: { startDate: true, days: true } });
+      if (plans.some((p) => addDays(p.startDate, p.days) > today)) continue;
+      const owner = await db.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: ws.ownerUserId, status: "active" }, include: { user: { select: { emailVerifiedAt: true } } } });
+      if (!owner?.user.emailVerifiedAt) continue;
+      const [accounts, pillars, brand] = await Promise.all([
+        automaticAccounts(ws.id),
+        db.contentPillar.findMany({ where: { workspaceId: ws.id }, select: { id: true }, take: 10 }),
+        db.brandProfile.findUnique({ where: { workspaceId: ws.id }, select: { tone: true, languages: true } }),
+      ]);
+      const languages = (() => {
+        try {
+          return JSON.parse(brand?.languages ?? "[]") as string[];
+        } catch {
+          return [];
+        }
+      })();
+      const parsed = planSchema.safeParse({
+        name: "",
+        accountIds: accounts.map((a) => a.id),
+        days: AUTO_START_DAYS,
+        startDate: addDays(today, 1),
+        postsPerDay: 1,
+        categories: pillars.length ? pillars.map((p) => `pillar:${p.id}`) : ["tip", "spotlight", "faq", "engage"],
+        goal: "engagement",
+        tone: brand?.tone || "friendly",
+        language: languages[0] || "English",
+        format: "auto",
+        videos: true,
+        length: "medium",
+        hashtags: "recommended",
+        cta: "",
+        times: [],
+        notes: "",
+        campaignId: null,
+      });
+      if (!parsed.success) continue;
+      // Counted before it's made, so a failure partway (even after the plan is saved) can't start another plan,
+      // and AI call, this run. A UserError comes before anything is saved, so it gives the count back (below).
+      started++;
+      counted = true;
+      // Starts tomorrow in the workspace's days; each account's posts go out at its own best or default times in its own zone.
       const { planId, posts } = await createPlanFromInput({ id: ws.id, timezone: ws.timezone }, ws.ownerUserId, parsed.data, { autoContinue: true });
       await logAudit(ws.id, null, "content_plan.auto_started", "content_plan", planId, { posts });
       await notify(ws.id, { userIds: [ws.ownerUserId], roles: ["owner", "admin"] }, {
@@ -269,10 +291,10 @@ export async function runAutoStart(opts: { now?: Date; limit?: number } = {}) {
         body: `${posts} posts for the next ${AUTO_START_DAYS} days are being written, illustrated and scheduled.`,
         link: `/app/studio/plan/${planId}`,
       });
-      started++;
     } catch (err) {
-      if (!(err instanceof UserError)) throw err;
-      console.warn("[automation] couldn't start a plan", ws.id, err.message);
+      if (err instanceof UserError && counted) started--;
+      if (err instanceof UserError) console.warn("[automation] couldn't start a plan", ws.id, err.message);
+      else console.error("[automation] couldn't start a plan", ws.id, err instanceof Error ? err.message : err);
     }
   }
   return { plansStarted: started };

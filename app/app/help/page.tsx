@@ -24,7 +24,7 @@ const GUIDES = [
     icon: ChartLine,
     title: "How recommendations and best times are calculated",
     body: [
-      "Best-time insights use your own posts: timestamps are converted to your workspace timezone, grouped by weekday and time window, and compared on engagement per reach.",
+      "Best-time insights use your own posts: each post's time is read in its account's time zone (the workspace's, unless the account has its own), grouped by weekday and time window, and compared on engagement per reach.",
       "Windows need a minimum number of posts before we recommend them. Each recommendation shows its sample size and a confidence level; with too little data we say “not enough data yet” instead of guessing.",
       "Recommendations list the evidence behind them. They indicate an expected direction of impact, not a guarantee.",
     ],
@@ -36,6 +36,7 @@ const GUIDES = [
       "Where a platform's official API supports a format and the integration is verified, scheduled posts publish automatically and we store the platform's post ID and link.",
       "Otherwise the post uses the reminder workflow: at the scheduled time we notify you with the ready-to-copy caption and media so you can post it yourself, then mark it published.",
       "A post is only marked Published when the platform confirms it. Failed posts show the reason and a retry option; retries never create duplicates.",
+      "A post goes out at its time in its account's time zone: the workspace's, unless you gave the account its own zone on the Accounts page for an audience somewhere else. The calendar and post lists show the workspace's time, and add a post's own local time when it differs.",
     ],
   },
   {

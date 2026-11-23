@@ -74,6 +74,8 @@ async function workspaceDigestData(workspaceId: string, timeZone: string, now: D
 /**
  * Sends the weekly digest to every active, verified member who hasn't turned it off and hasn't
  * received one in the last 6 days. Workspaces with a lapsed plan or nothing to report are skipped.
+ * A workspace whose digest can't be built (a stored zone Intl can't read, say) is logged and its
+ * members counted as failed; the other workspaces still get theirs, and the next run tries it again.
  */
 export async function sendWeeklyDigests(now = new Date()) {
   const members = await db.workspaceMember.findMany({
@@ -91,8 +93,16 @@ export async function sendWeeklyDigests(now = new Date()) {
   const summary = { workspaces: 0, sent: 0, skipped: 0, failed: 0 };
   for (const [workspaceId, group] of byWorkspace) {
     const ws = group[0]!.workspace;
-    const ent = await getEntitlements(workspaceId);
-    const data = ent.readOnly ? null : await workspaceDigestData(workspaceId, ws.timezone, now);
+    let data: Awaited<ReturnType<typeof workspaceDigestData>>;
+    try {
+      const ent = await getEntitlements(workspaceId);
+      data = ent.readOnly ? null : await workspaceDigestData(workspaceId, ws.timezone, now);
+    } catch (err) {
+      // Its members aren't marked as sent, so they're tried again next run.
+      console.error("[digest] couldn't build the digest", workspaceId, err instanceof Error ? err.message : err);
+      summary.failed += group.length;
+      continue;
+    }
     if (!data) {
       summary.skipped += group.length;
       continue;

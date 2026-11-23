@@ -7,7 +7,7 @@ import { computeBestTimes } from "@/lib/analytics/best-time";
 import { hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
 import { aggregateEngagementRate, engagementRate, groupBy, sum } from "@/lib/analytics/metrics";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
-import { formatInZone } from "@/lib/time";
+import { formatInZone, postZone } from "@/lib/time";
 import type { FactBlock } from "@/lib/assistant";
 import { ANALYTICS_ADAPTERS } from "@/lib/account-capabilities";
 
@@ -21,8 +21,8 @@ const fmtLabel = (f: string) => FORMAT_LABELS[f as Format] ?? f;
  * database (the rule-based audit is computed, not saved). Missing data is stated as missing.
  */
 export async function gatherAccountFacts(workspaceId: string, socialAccountId: string, now = new Date()): Promise<FactBlock[]> {
-  const account = await db.socialAccount.findFirstOrThrow({ where: { id: socialAccountId, workspaceId } });
-  const tz = account.timezone;
+  const account = await db.socialAccount.findFirstOrThrow({ where: { id: socialAccountId, workspaceId }, include: { workspace: { select: { timezone: true } } } });
+  const tz = postZone(account, account.workspace.timezone);
   const since = new Date(now.getTime() - PERIOD_DAYS * 86400_000);
   const [brand, posts, days] = await Promise.all([
     db.brandProfile.findUnique({ where: { workspaceId } }),

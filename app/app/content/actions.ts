@@ -17,7 +17,8 @@ import { statusMeta } from "@/lib/content";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { loadBrandContext } from "@/lib/brand-context";
 import { scheduleAt } from "@/lib/content-schedule";
-import { describeRecurrence } from "@/lib/recurrence";
+import { dateAtNoonUtc, describeRecurrence, isDateKey } from "@/lib/recurrence";
+import { dayKey, postZone } from "@/lib/time";
 import { enqueue } from "@/lib/jobs/queue";
 import { automationJobKey } from "@/lib/plan-automation";
 import { autoFinishable } from "@/lib/automation-rules";
@@ -413,20 +414,29 @@ export const setPlannedDate = workspaceAction(
 
 /**
  * Turns repeating on or off for a post. Copies are drafts on the calendar, created up to 14 days
- * ahead; turning it off keeps copies already made (they're drafts, so nothing publishes on its own).
+ * ahead in the post's zone; turning it off keeps copies already made (they're drafts, so nothing
+ * publishes on its own). The end date is a date ("YYYY-MM-DD"), not a moment, so no zone shifts it:
+ * copies run to the end of that day in the post's zone.
  */
 export const setRecurrence = workspaceAction(
   "content.create",
-  z.object({ id: z.string().uuid(), recurrence: z.enum(["weekly", "monthly"]).nullable(), until: z.coerce.date().nullable().optional() }),
+  z.object({
+    id: z.string().uuid(),
+    recurrence: z.enum(["weekly", "monthly"]).nullable(),
+    until: z.string().refine(isDateKey, "Pick an end date").nullable().optional(),
+  }),
   async ({ id, recurrence, until }, ctx) => {
     await assertCan(ctx.workspace.id, { write: true });
     const item = await getItem(ctx, id);
     if (item.recurrenceSourceId) throw new UserError("This is a copy of a recurring post. Change the repeat on the original post.");
     if (item.status === "cancelled") throw new UserError("Cancelled posts can't repeat.");
     if (recurrence && !item.scheduledAt) throw new UserError("Pick a date for this post first, then set it to repeat.");
-    if (recurrence && until && item.scheduledAt && until < item.scheduledAt) throw new UserError("The end date must be after the post's date.");
-    await db.contentItem.update({ where: { id }, data: { recurrence, recurrenceUntil: recurrence ? (until ?? null) : null } });
-    await activity(id, ctx.user.id, "recurrence", describeRecurrence(recurrence, until ?? null, ctx.workspace.timezone) ?? "Stopped repeating.");
+    const zone = postZone(item.socialAccount, ctx.workspace.timezone);
+    const end = recurrence ? (until ?? null) : null;
+    // Dates compare as dates: the post's own date counts in its zone, the end date as picked.
+    if (end && item.scheduledAt && end < dayKey(item.scheduledAt, zone)) throw new UserError("The end date can't be before the post's date.");
+    await db.contentItem.update({ where: { id }, data: { recurrence, recurrenceUntil: end ? dateAtNoonUtc(end) : null } });
+    await activity(id, ctx.user.id, "recurrence", describeRecurrence(recurrence, { base: item.scheduledAt, until: end, timeZone: zone }) ?? "Stopped repeating.");
     const { recurringDraftsCreated } = recurrence ? await runRecurringPosts(new Date(), { sourceId: id }) : { recurringDraftsCreated: 0 };
     revalidateContent(id);
     const made = recurringDraftsCreated ? ` ${recurringDraftsCreated} upcoming cop${recurringDraftsCreated === 1 ? "y is" : "ies are"} on the calendar as drafts.` : "";

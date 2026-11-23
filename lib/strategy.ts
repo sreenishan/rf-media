@@ -3,12 +3,16 @@
  * format per platform, places posts in best-time windows when known, and flags duplicates.
  */
 export type PlanPillar = { id: string; name: string; objective: string; engagementRate: number | null; posts: number };
-export type PlanAccount = { id: string; platform: string; formats: string[]; bestFormat: string | null };
 export type PlanSlot = { day: number; hour: number }; // day: 0=Sun
+/**
+ * `bestSlots`: the account's own best windows, ranked, worked out in its posts' time zone (postZone).
+ * `busyDays`: the dates, in that zone, that already hold a post (its ideas' dates are local to it too).
+ */
+export type PlanAccount = { id: string; platform: string; formats: string[]; bestFormat: string | null; bestSlots?: PlanSlot[]; busyDays?: string[] };
 
 export type ProposedItem = {
-  date: string; // YYYY-MM-DD (local)
-  time: string; // HH:mm (local)
+  date: string; // YYYY-MM-DD in the account's time zone (postZone)
+  time: string; // HH:mm in the account's time zone
   accountId: string;
   pillarId: string | null;
   pillarName: string;
@@ -49,34 +53,37 @@ function addDays(key: string, n: number) {
 }
 
 export function generateWeeklyPlan(input: {
-  weekStart: string; // Monday YYYY-MM-DD
+  weekStart: string; // YYYY-MM-DD, the week's first day (any weekday; the form suggests a Monday)
   postsPerWeek: number;
   accounts: PlanAccount[];
   pillars: PlanPillar[];
-  bestSlots: PlanSlot[];
   products: string[];
   existingTitles: string[];
-  existingDays: string[]; // days already holding posts
+  existingDays: string[]; // days already holding posts (an account's own busyDays, in its zone, take precedence)
 }): ProposedItem[] {
   const { accounts, pillars } = input;
   if (!accounts.length || !pillars.length) return [];
-  // Spread posts across the week: prefer best-time days, then fill evenly; skip already-busy days first.
+  // Spread posts across the week, one a day: each post prefers its own account's best-time days, then
+  // fills evenly.
   const dayOrder = [1, 3, 5, 2, 4, 6, 0];
-  const preferredDays = [...new Set([...input.bestSlots.map((s) => s.day), ...dayOrder])];
-  const days = preferredDays.slice(0, Math.min(7, input.postsPerWeek));
+  const used = new Set<number>();
+  // Each weekday's date is its first one on or after weekStart, so a slot always lands on its own weekday.
+  const firstDay = new Date(`${input.weekStart}T12:00:00Z`).getUTCDay();
   // Pillar rotation ordered by past engagement rate; every active pillar appears when there are enough slots.
   const sorted = [...pillars].sort((a, b) => (b.engagementRate ?? 0) - (a.engagementRate ?? 0));
   // Best performers come first in each cycle, so they get the extra slots when posts don't divide evenly.
   const rotation = Array.from({ length: input.postsPerWeek }, (_, i) => sorted[i % sorted.length]!);
   const topics = input.products.length ? input.products : ["our services"];
   const out: ProposedItem[] = [];
-  days.forEach((day, i) => {
+  for (let i = 0; i < Math.min(7, input.postsPerWeek); i++) {
     const pillar = rotation[i]!;
     const account = accounts[i % accounts.length]!;
-    const slot = input.bestSlots.find((s) => s.day === day);
+    const best = account.bestSlots ?? [];
+    const day = [...best.map((s) => s.day), ...dayOrder].find((d) => !used.has(d))!;
+    used.add(day);
+    const slot = best.find((s) => s.day === day);
     const hour = slot?.hour ?? (i % 2 === 0 ? 10 : 18);
-    const offset = (day + 6) % 7; // Monday=0
-    const date = addDays(input.weekStart, offset);
+    const date = addDays(input.weekStart, (day - firstDay + 7) % 7);
     const goal = pillar.objective in PROMPTS ? pillar.objective : "engagement";
     const variants = PROMPTS[goal]!;
     const topic = topics[i % topics.length]!;
@@ -87,11 +94,11 @@ export function generateWeeklyPlan(input: {
       pillar.engagementRate !== null ? `“${pillar.name}” averages ${pillar.engagementRate.toFixed(1)}% engagement over ${pillar.posts} posts` : `Keeps “${pillar.name}” in your mix`,
       slot ? "scheduled in one of your best-performing windows" : "default time — not enough data for a best-time window",
       account.bestFormat === format ? `${format} is your strongest format on this account` : null,
-      input.existingDays.includes(date) ? "note: you already have a post this day" : null,
+      (account.busyDays ?? input.existingDays).includes(date) ? "note: you already have a post this day" : null,
     ]
       .filter(Boolean)
       .join("; ");
     out.push({ date, time: `${String(hour).padStart(2, "0")}:00`, accountId: account.id, pillarId: pillar.id, pillarName: pillar.name, format, goal, title, why, duplicateOf: dup });
-  });
+  }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }

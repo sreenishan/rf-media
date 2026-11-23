@@ -105,6 +105,10 @@ tests/                Vitest unit + integration tests
 
 Scheduling enqueues a durable job (`Job` table) keyed by `publish:<contentId>:<scheduledAt>`. The runner atomically claims jobs, then moves content `scheduled → publishing` with a conditional update, so concurrent runners or retries can never publish twice (covered by `tests/publishing.test.ts`). Rescheduled posts make old jobs no-ops. Failures retry with exponential backoff, then mark the post **failed** with an explanation and notify the team. A post is only marked **published** when the platform returns a post ID. Instagram publishes in steps (upload, video processing, publish): each step is saved on the post, so a retry picks up where the last one stopped, and waiting for a video doesn't use up a retry. Where direct publishing isn't verified or supported, the post goes through the **reminder workflow**: at the scheduled time the team is notified with the content ready to copy, and marks it published manually.
 
+### Time zones
+
+Each post runs on one clock: its account's own time zone when one is set, otherwise the workspace's (`postZone` in `lib/time.ts`). New accounts follow the workspace. Scheduling, recurring posts, content plans, the late-post safeguard, best times and suggested times all use that zone, and dates step by local calendar days, so 10:00 stays 10:00 across daylight-saving changes. Lists and the calendar show workspace time, with a post's own local time beside it when the zones differ. Changing a zone never moves posts already scheduled.
+
 ### Metrics & recommendations
 
 - Formulas live in `lib/analytics/metrics.ts` and are shown in the UI (engagement rate = Σ engagements ÷ Σ reach × 100).

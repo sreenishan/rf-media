@@ -5,12 +5,13 @@ import { requireWorkspace } from "@/lib/workspace";
 import { stringList } from "@/lib/json";
 import { composeCaption } from "@/lib/ai/review";
 import { FORMAT_LABELS, type Format } from "@/lib/platforms";
-import { formatInZone } from "@/lib/time";
+import { formatInZone, localTimeTag, postZone, timeZoneLabelFor } from "@/lib/time";
 import { relativeTime } from "@/lib/utils";
 import { PageHeader, EmptyState, Notice } from "@/components/ui/misc";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PlatformIcon, StatusBadge } from "@/components/domain";
+import { LocalTimeTag } from "@/components/local-time-tag";
 import { ApprovalActions, CaptionPreview } from "./actions-client";
 
 export const metadata = { title: "Approvals" };
@@ -18,10 +19,11 @@ export const metadata = { title: "Approvals" };
 export default async function ApprovalsPage() {
   const ctx = await requireWorkspace();
   const ws = ctx.workspace.id;
+  const tz = ctx.workspace.timezone;
   const [pending, mine, recent] = await Promise.all([
     db.contentItem.findMany({
       where: { workspaceId: ws, status: "review" },
-      include: { socialAccount: { select: { platform: true, displayName: true } } },
+      include: { socialAccount: { select: { platform: true, displayName: true, timezone: true } } },
       orderBy: { updatedAt: "asc" },
     }),
     db.contentItem.findMany({
@@ -41,16 +43,18 @@ export default async function ApprovalsPage() {
   const users = await db.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true } });
   const name = (id: string | null) => users.find((u) => u.id === id)?.name ?? "Someone";
   const canApprove = ctx.can("content.approve");
+  // Planned times show on the workspace's clock, named here; a post whose account is in another zone also shows its own local time.
+  const planned = pending.flatMap((p) => (p.scheduledAt ? [p.scheduledAt] : []));
 
   return (
     <>
       <PageHeader
         title="Approvals"
-        description={
+        description={`${
           ctx.workspace.requireApproval
             ? "This workspace requires approval before posts can be scheduled."
             : "Approval is optional in this workspace. Turn it on in Team settings to require sign-off before scheduling."
-        }
+        }${planned.length ? ` Times in ${timeZoneLabelFor(tz, planned)}.` : ""}`}
         eyebrow={<Badge tone={pending.length ? "warning" : "success"}>{pending.length} waiting</Badge>}
       />
 
@@ -86,7 +90,8 @@ export default async function ApprovalsPage() {
                       </p>
                       {p.scheduledAt && (
                         <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs font-medium text-fg-2">
-                          <CalendarClock className="size-3.5 text-muted" aria-hidden /> Planned for <span className="whitespace-nowrap">{formatInZone(p.scheduledAt, ctx.workspace.timezone)}</span>
+                          <CalendarClock className="size-3.5 text-muted" aria-hidden /> Planned for <span className="whitespace-nowrap">{formatInZone(p.scheduledAt, tz)}</span>
+                          <LocalTimeTag tag={localTimeTag(p.scheduledAt, postZone(p.socialAccount, tz), tz)} className="font-normal text-muted" />
                         </p>
                       )}
                       <CaptionPreview text={text} href={`/app/studio/${p.id}`} />

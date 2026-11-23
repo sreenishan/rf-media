@@ -10,7 +10,7 @@ import { aiLimit, assertCan, usageThisMonth } from "@/lib/billing/entitlements";
 import { bestTimeFor } from "@/lib/analytics/queries";
 import { WINDOWS } from "@/lib/analytics/best-time";
 import { enqueue } from "@/lib/jobs/queue";
-import { dayKey, zonedWallTimeToUtc } from "@/lib/time";
+import { dayKey, postZone, zonedWallTimeToUtc } from "@/lib/time";
 import { FORMATS } from "@/lib/platforms";
 import { GOALS } from "@/lib/content";
 import {
@@ -21,6 +21,7 @@ import {
   assignTopics,
   planSlots,
   slotReason,
+  type BestSlot,
   type OutlineEntry,
   type PlanCategory,
   type PlanSettings,
@@ -50,9 +51,26 @@ type HashtagValue = (typeof HASHTAG_PREFS)[number]["value"];
 export type PlanInput = z.infer<typeof planSchema>;
 
 /**
+ * Each account's best windows, from its own posts grouped by weekday and hour in its own time zone
+ * (postZone), so "Tue 6-9 pm" is its audience's Tuesday evening. An account without enough data gets none.
+ */
+export async function bestSlotsByAccount(workspaceId: string, accounts: { id: string; timezone: string | null }[], workspaceTimeZone: string): Promise<Map<string, BestSlot[]>> {
+  const entries = await Promise.all(
+    accounts.map(async (a) => {
+      const best = await bestTimeFor(workspaceId, { accountIds: [a.id], timeZone: postZone(a, workspaceTimeZone) });
+      const slots = best.status === "ok" ? best.recommendations.map((r) => ({ day: r.day, hour: WINDOWS[r.window]!.start })) : [];
+      return [a.id, slots] as const;
+    }),
+  );
+  return new Map(entries);
+}
+
+/**
  * Creates a plan: every post appears at once as a placeholder on its date, then AI drafts are
  * written in the background through the job queue (retried on failure, never published by this).
  * Used by the plan form and by auto-continue (which passes `continuedFromId`).
+ * The start date counts in the workspace's days; each post's date and time are its account's own
+ * (postZone), so a plan's "10:00" is 10:00 for every account's audience.
  */
 export async function createPlanFromInput(
   workspace: { id: string; timezone: string },
@@ -84,21 +102,21 @@ export async function createPlanFromInput(
   });
   if (!categories.length) throw new UserError("Choose at least one category.");
 
-  const best = await bestTimeFor(ws, { accountIds: accounts.map((a) => a.id), timeZone: tz });
-  const bestSlots = best.status === "ok" ? best.recommendations.map((r) => ({ day: r.day, hour: WINDOWS[r.window]!.start })) : [];
+  const best = await bestSlotsByAccount(ws, accounts, tz);
+  const zoneOf = new Map(accounts.map((a) => [a.id, postZone(a, tz)]));
   const soonest = Date.now() + 10 * 60_000;
   const slots = planSlots({
     startDate: input.startDate,
     days: input.days,
     postsPerDay: input.postsPerDay,
-    accounts: accounts.map((a) => ({ id: a.id, platform: a.platform })),
+    accounts: accounts.map((a) => ({ id: a.id, platform: a.platform, best: best.get(a.id) })),
     format: input.format,
     videos: input.videos,
     categories,
     times: input.times,
-    best: bestSlots,
   })
-    .map((s) => ({ ...s, at: zonedWallTimeToUtc(`${s.date}T${s.time}`, tz) }))
+    // A slot is its account's local date and time, so it becomes a moment in that account's zone.
+    .map((s) => ({ ...s, at: zonedWallTimeToUtc(`${s.date}T${s.time}`, zoneOf.get(s.accountId)!) }))
     // Today's slots that have already passed (or are minutes away) are left out.
     .filter((s) => s.at.getTime() >= soonest)
     .map((s, index) => ({ ...s, index }));

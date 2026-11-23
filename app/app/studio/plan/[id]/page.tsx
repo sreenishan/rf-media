@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { stringList } from "@/lib/json";
 import { parsePlanSettings } from "@/lib/content-plan";
-import { formatInZone, dayKey } from "@/lib/time";
+import { formatInZone, dayKey, timeZoneLabel } from "@/lib/time";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 import { GOALS } from "@/lib/content";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -64,6 +64,8 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
 
   const goal = GOALS.find((g) => g.value === settings.goal)?.label ?? settings.goal;
   const start = formatInZone(new Date(`${plan.startDate}T12:00:00Z`), "UTC", { dateStyle: "medium" });
+  // The list below is on the workspace's clock (an account with its own zone posts at its own local time).
+  const timesIn = timeZoneLabel(tz, items.find((i) => i.scheduledAt)?.scheduledAt ?? new Date(`${plan.startDate}T12:00:00Z`));
 
   return (
     <>
@@ -74,7 +76,7 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
           </Link>
         }
         title={plan.name}
-        description={`${plan.days} days from ${start} · Goal: ${goal} · ${settings.tone} tone · ${settings.language}`}
+        description={`${plan.days} days from ${start} · Goal: ${goal} · ${settings.tone} tone · ${settings.language} · Times in ${timesIn}`}
         actions={
           <PlanActions
             id={plan.id}
