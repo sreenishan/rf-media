@@ -173,7 +173,8 @@ export function authorUrn(account: { accountType: string; platformAccountId: str
   return account.accountType === "organization" ? `urn:li:organization:${account.platformAccountId}` : `urn:li:person:${account.platformAccountId}`;
 }
 
-export type LiErrorKind = "auth" | "permission" | "rate_limit" | "server" | "client";
+/** "unconfirmed": a post was sent and LinkedIn's answer never arrived, so it may be live. Never retried by itself. */
+export type LiErrorKind = "auth" | "permission" | "rate_limit" | "server" | "client" | "unconfirmed";
 
 export function classifyStatus(status: number): LiErrorKind {
   if (status === 401) return "auth";
@@ -181,6 +182,51 @@ export function classifyStatus(status: number): LiErrorKind {
   if (status === 429) return "rate_limit";
   if (status >= 500) return "server";
   return "client";
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
+/**
+ * A LinkedIn publish in progress, saved on the post (platformPayload.linkedin) so that no retry sends the
+ * post twice. LinkedIn doesn't let apps list a member's posts, so unlike Instagram and Facebook a retry
+ * can't look for a post whose answer was lost: what's saved here is all it has to go on.
+ */
+export type LiPublishState = {
+  contentId: string;
+  /** The account it was published to. A post moved to another account since doesn't use this progress. */
+  accountId: string;
+  /** This version of the post (account, text, images). An edit makes a new version, which earlier progress doesn't cover. */
+  fingerprint: string;
+  /** The images LinkedIn already has for this version, in the post's order (null: not uploaded yet). */
+  images: (string | null)[];
+  /** When the post was sent. Until LinkedIn's confirmation is saved too, the post may be live, so it's never sent again by itself. */
+  sentAt?: string;
+  /** The post LinkedIn confirmed, saved as soon as it answers: a retry records this post instead of sending another. */
+  postUrn?: string;
+};
+
+export function parseLiPublishState(json: unknown, contentId: string): LiPublishState | null {
+  if (!isObj(json) || json.contentId !== contentId || typeof json.accountId !== "string" || typeof json.fingerprint !== "string") return null;
+  const images = Array.isArray(json.images) ? json.images.map((u) => (typeof u === "string" && u.startsWith("urn:li:image:") ? u : null)) : [];
+  return {
+    contentId,
+    accountId: json.accountId,
+    fingerprint: json.fingerprint,
+    images,
+    ...(isTime(json.sentAt) ? { sentAt: json.sentAt } : {}),
+    ...(typeof json.postUrn === "string" && json.postUrn.startsWith("urn:li:") ? { postUrn: json.postUrn } : {}),
+  };
+}
+
+/**
+ * The post LinkedIn names when it refuses one as a duplicate ("Content is a duplicate of urn:li:share:…").
+ * LinkedIn refuses identical text even weeks later, so the post it names may be an older one (an earlier
+ * copy of a recurring post, or one posted by hand), not necessarily an earlier attempt at this one.
+ */
+export function duplicateOf(message: string): string | null {
+  const m = /duplicate of (urn:li:(?:share|ugcPost):\d+)/i.exec(message);
+  return m ? m[1]! : null;
 }
 
 /** Followers per day reconstructed backwards from today's total and daily net gains. */

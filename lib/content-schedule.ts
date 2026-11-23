@@ -40,6 +40,26 @@ export function withoutReminder(platformPayload: string): Record<string, unknown
   return Object.fromEntries(Object.entries(payload).filter(([key]) => !REMINDER_KEYS.includes(key)));
 }
 
+/**
+ * The post's platformPayload for its new time: without the reminder sent for an earlier time. Scheduling a
+ * failed post again (Retry, Publish now or Schedule) is also the go-ahead to send it after a LinkedIn
+ * attempt that was sent but never confirmed: that failure told a person to check LinkedIn first. A post
+ * that reached draft or approved another way (say, its account was disconnected mid-publish) keeps the
+ * note, so its next attempt stops and shows that warning first. A post LinkedIn did confirm stays
+ * recorded, so the next attempt records that post instead of sending another. The images LinkedIn already
+ * has stay too, to be used again.
+ */
+export function payloadForNewTime(platformPayload: string, wasFailed: boolean): Record<string, unknown> {
+  const payload = withoutReminder(platformPayload);
+  const li = payload.linkedin;
+  if (wasFailed && li && typeof li === "object" && !Array.isArray(li) && typeof (li as Record<string, unknown>).postUrn !== "string") {
+    const attempt = { ...(li as Record<string, unknown>) };
+    delete attempt.sentAt;
+    payload.linkedin = attempt;
+  }
+  return payload;
+}
+
 export async function assertSchedulable(ctx: ScheduleActor, item: Awaited<ReturnType<typeof getItem>>) {
   if (!ctx.user.emailVerifiedAt) throw new UserError("Verify your email address before scheduling posts.");
   if (!item.socialAccount) throw new UserError("Choose a social account first.");
@@ -88,10 +108,11 @@ export async function scheduleAt(ctx: ScheduleActor, id: string, when: Date, opt
   // have started on it (pulling it back from "publishing" would make a second job publish it again),
   // or someone may have sent it back to draft (an edit in an approval workspace) or cancelled it:
   // scheduling it anyway would publish what nobody approved, or what was cancelled.
-  // A new time is a new publish: a reminder sent for the old time no longer applies.
+  // A new time is a new publish: a reminder sent for the old time no longer applies, and scheduling a failed
+  // post again lets a LinkedIn post that was sent but never confirmed go out again (payloadForNewTime).
   const moved = await db.contentItem.updateMany({
     where: { id, status: opts.ifScheduledAt ? "scheduled" : item.status, ...(opts.ifScheduledAt ? { scheduledAt: opts.ifScheduledAt } : {}) },
-    data: { status: "scheduled", scheduledAt: when, lastError: null, publishMode: "direct", platformPayload: toJson(withoutReminder(item.platformPayload)) },
+    data: { status: "scheduled", scheduledAt: when, lastError: null, publishMode: "direct", platformPayload: toJson(payloadForNewTime(item.platformPayload, item.status === "failed")) },
   });
   if (moved.count === 0) {
     const now = await db.contentItem.findUnique({ where: { id }, select: { status: true } });

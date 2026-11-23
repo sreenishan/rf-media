@@ -1,11 +1,12 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { SocialAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
 import {
-  backfillFollowers, buildPostBody, capabilitiesFromScopes, inferFormat, liDateRange, mapShareStats, memberEntityParam, metricTypeOf,
-  parseDaily, parseProducts, plainCommentary, scopesForProducts, toLittleText,
+  backfillFollowers, buildPostBody, capabilitiesFromScopes, duplicateOf, inferFormat, liDateRange, mapShareStats, memberEntityParam, metricTypeOf,
+  parseDaily, parseLiPublishState, parseProducts, plainCommentary, scopesForProducts, toLittleText, type LiPublishState,
 } from "@/lib/integrations/linkedin-parse";
-import { publishToLinkedIn, syncLinkedInAccount } from "@/lib/integrations/linkedin";
+import { publishToLinkedIn, syncLinkedInAccount, type LinkedInPublishInput, type LiTimeLimits } from "@/lib/integrations/linkedin";
 import { ensureAccessToken } from "@/lib/integrations/tokens";
 import { enqueue } from "@/lib/jobs/queue";
 import { runDueJobs } from "@/lib/jobs/runner";
@@ -186,29 +187,227 @@ describe("LinkedIn analytics sync", () => {
   });
 });
 
+/** What publishToLinkedIn saves, kept the way the post's platformPayload keeps it. */
+function memoryState() {
+  const box: { current: LiPublishState | null; saves: number } = { current: null, saves: 0 };
+  return Object.assign(box, {
+    saveState: async (s: LiPublishState | null) => {
+      box.current = s ? structuredClone(s) : null;
+      box.saves++;
+    },
+  });
+}
+
+const publish = (account: SocialAccount, over: Partial<LinkedInPublishInput> = {}, limits?: LiTimeLimits) =>
+  publishToLinkedIn({ account, token: "li-token", contentId: "content-1", text: "x", media: [], state: null, saveState: async () => {}, ...over }, limits);
+
+const postCalls = (calls: { url: string }[]) => calls.filter((c) => c.url.endsWith("/rest/posts"));
+
+describe("LinkedIn publish progress", () => {
+  it("reads back only progress saved for the same post, and only well-formed fields", () => {
+    const saved = { contentId: "c1", accountId: "a1", fingerprint: "f1", images: ["urn:li:image:1", "not-an-image", null], sentAt: "2026-11-23T08:00:00.000Z", postUrn: "urn:li:share:9" };
+    expect(parseLiPublishState(saved, "c1")).toEqual({ contentId: "c1", accountId: "a1", fingerprint: "f1", images: ["urn:li:image:1", null, null], sentAt: saved.sentAt, postUrn: "urn:li:share:9" });
+    expect(parseLiPublishState(saved, "another-post")).toBeNull();
+    expect(parseLiPublishState({ contentId: "c1", accountId: "a1", fingerprint: "f1", sentAt: "yesterday-ish", postUrn: 5 }, "c1")).toEqual({ contentId: "c1", accountId: "a1", fingerprint: "f1", images: [] });
+    expect(parseLiPublishState({ contentId: "c1", fingerprint: "f1" }, "c1")).toBeNull();
+    expect(parseLiPublishState({ contentId: "c1" }, "c1")).toBeNull();
+    expect(parseLiPublishState("{}", "c1")).toBeNull();
+  });
+
+  it("finds the post LinkedIn names when it refuses a duplicate", () => {
+    expect(duplicateOf("LinkedIn rejected the request (422): Content is a duplicate of urn:li:share:7123456789")).toBe("urn:li:share:7123456789");
+    expect(duplicateOf("Content is a duplicate of urn:li:ugcPost:42.")).toBe("urn:li:ugcPost:42");
+    expect(duplicateOf("LinkedIn rejected the request (422): commentary is too long")).toBeNull();
+  });
+});
+
 describe("LinkedIn publishing", () => {
   it("publishes as the member and returns the platform-confirmed URN", async () => {
     const account = await linkedInAccount({ platformAccountId: "abc123" });
     const calls = mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:555" }]]]);
-    const r = await publishToLinkedIn({ account, token: "li-token", text: "Hello (world)", media: [] });
-    expect(r.urn).toBe("urn:li:share:555");
+    const r = await publish(account, { text: "Hello (world)" });
+    expect(r).toEqual({ kind: "published", urn: "urn:li:share:555", url: "https://www.linkedin.com/feed/update/urn:li:share:555/", recovered: false });
     const body = JSON.parse(String(calls[0]!.init!.body));
     expect(body).toMatchObject({ author: "urn:li:person:abc123", commentary: "Hello \\(world\\)", lifecycleState: "PUBLISHED", visibility: "PUBLIC" });
   });
 
   it("refuses without the publish permission, and treats unconfirmed posts as non-retryable", async () => {
     const noPublish = await linkedInAccount({ scopes: ["openid", "profile"] });
-    await expect(publishToLinkedIn({ account: noPublish, token: "t", text: "x", media: [] })).rejects.toMatchObject({ kind: "permission" });
+    await expect(publish(noPublish)).rejects.toMatchObject({ kind: "permission" });
 
     const account = await linkedInAccount();
     mockFetch([["/rest/posts", () => [201, null]]]);
-    await expect(publishToLinkedIn({ account, token: "t", text: "x", media: [] })).rejects.toMatchObject({ retryable: false });
+    await expect(publish(account)).rejects.toMatchObject({ kind: "unconfirmed", retryable: false });
 
     mockFetch([["/rest/posts", () => [503, { message: "busy" }]]]);
-    await expect(publishToLinkedIn({ account, token: "t", text: "x", media: [] })).rejects.toMatchObject({ retryable: true });
+    await expect(publish(account)).rejects.toMatchObject({ retryable: true });
 
     vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("timeout", "TimeoutError"); }));
-    await expect(publishToLinkedIn({ account, token: "t", text: "x", media: [] })).rejects.toMatchObject({ retryable: false, message: expect.stringMatching(/before retrying/) });
+    await expect(publish(account)).rejects.toMatchObject({ kind: "unconfirmed", retryable: false, message: expect.stringMatching(/before retrying/) });
+  });
+
+  it("saves the attempt before the post goes out, and LinkedIn's confirmation as soon as it answers", async () => {
+    const account = await linkedInAccount();
+    const state = memoryState();
+    const seenWhenSent: (string | undefined)[] = [];
+    mockFetch([["/rest/posts", () => {
+      seenWhenSent.push(state.current?.sentAt);
+      return [201, null, { "x-restli-id": "urn:li:share:41" }];
+    }]]);
+    const r = await publish(account, { contentId: "c-41", saveState: state.saveState });
+    expect(r).toMatchObject({ kind: "published", urn: "urn:li:share:41", recovered: false });
+    // The attempt was already recorded when LinkedIn received the post.
+    expect(seenWhenSent).toEqual([expect.any(String)]);
+    expect(state.current).toMatchObject({ contentId: "c-41", images: [], sentAt: expect.any(String), postUrn: "urn:li:share:41" });
+  });
+
+  it("records a post LinkedIn already confirmed instead of sending it again, even after an edit", async () => {
+    const account = await linkedInAccount();
+    const calls = mockFetch([]);
+    const state: LiPublishState = { contentId: "c-42", accountId: account.id, fingerprint: "an-older-version", images: [], sentAt: new Date().toISOString(), postUrn: "urn:li:share:42" };
+    const r = await publish(account, { contentId: "c-42", text: "edited since", state });
+    expect(r).toEqual({ kind: "published", urn: "urn:li:share:42", url: "https://www.linkedin.com/feed/update/urn:li:share:42/", recovered: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("doesn't use a confirmation saved for another account: a post moved to this account is sent here", async () => {
+    const account = await linkedInAccount();
+    const calls = mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:420" }]]]);
+    const other: LiPublishState = { contentId: "c-420", accountId: "another-account", fingerprint: "f", images: [], sentAt: new Date().toISOString(), postUrn: "urn:li:share:42" };
+    await expect(publish(account, { contentId: "c-420", state: other })).resolves.toMatchObject({ kind: "published", urn: "urn:li:share:420", recovered: false });
+    expect(postCalls(calls)).toHaveLength(1);
+  });
+
+  it("never sends again a post whose answer was lost (no answer, a dropped connection or a gateway error); an edited version is a new post", async () => {
+    const account = await linkedInAccount();
+    const lost: [string, () => void][] = [
+      ["a 504 from LinkedIn's gateway", () => mockFetch([["/rest/posts", () => [504, { message: "Gateway Timeout" }]]])],
+      ["a 502 from LinkedIn's gateway", () => mockFetch([["/rest/posts", () => [502, { message: "Bad Gateway" }]]])],
+      ["a dropped connection", () => vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }))],
+    ];
+    for (const [why, answer] of lost) {
+      const state = memoryState();
+      answer();
+      await expect(publish(account, { contentId: `c-43-${why}`, text: "Lost answer", saveState: state.saveState }), why).rejects.toMatchObject({ kind: "unconfirmed", retryable: false });
+      expect(state.current?.sentAt, why).toEqual(expect.any(String));
+
+      // Retries send nothing, whatever LinkedIn would say now.
+      const calls = mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:43" }]]]);
+      await expect(publish(account, { contentId: `c-43-${why}`, text: "Lost answer", state: state.current, saveState: state.saveState }), why).rejects.toMatchObject({ kind: "unconfirmed" });
+      await expect(publish(account, { contentId: `c-43-${why}`, text: "Lost answer", state: state.current, saveState: state.saveState, recoverOnly: true }), why).rejects.toMatchObject({ kind: "unconfirmed" });
+      expect(postCalls(calls), why).toHaveLength(0);
+
+      // A person changed the post after being told to check: that version is sent.
+      await expect(publish(account, { contentId: `c-43-${why}`, text: "Lost answer, edited", state: state.current, saveState: state.saveState }), why).resolves.toMatchObject({ kind: "published", urn: "urn:li:share:43" });
+      expect(postCalls(calls), why).toHaveLength(1);
+    }
+  });
+
+  it("clears the attempt when LinkedIn refuses the post, and names the post a duplicate refusal points to", async () => {
+    const account = await linkedInAccount();
+    const state = memoryState();
+    mockFetch([["/rest/posts", () => [400, { message: "Bad request" }]]]);
+    await expect(publish(account, { contentId: "c-44", saveState: state.saveState })).rejects.toMatchObject({ kind: "client", retryable: false });
+    expect(state.current).toMatchObject({ contentId: "c-44", images: [] });
+    expect(state.current?.sentAt).toBeUndefined();
+
+    mockFetch([["/rest/posts", () => [429, { message: "slow down" }]]]);
+    await expect(publish(account, { contentId: "c-44", state: state.current, saveState: state.saveState })).rejects.toMatchObject({ kind: "rate_limit", retryable: true });
+    expect(state.current?.sentAt).toBeUndefined();
+
+    mockFetch([["/rest/posts", () => [422, { message: "Content is a duplicate of urn:li:share:7000123", status: 422 }]]]);
+    await expect(publish(account, { contentId: "c-44", state: state.current, saveState: state.saveState })).rejects.toMatchObject({
+      retryable: false,
+      message: expect.stringContaining("https://www.linkedin.com/feed/update/urn:li:share:7000123/"),
+    });
+    expect(state.current?.sentAt).toBeUndefined();
+
+    // Nothing went live, so the next attempt sends it.
+    const calls = mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:44" }]]]);
+    await expect(publish(account, { contentId: "c-44", state: state.current, saveState: state.saveState })).resolves.toMatchObject({ kind: "published", urn: "urn:li:share:44" });
+    expect(postCalls(calls)).toHaveLength(1);
+  });
+
+  it("held up for hours: records a confirmed post, and otherwise sends nothing", async () => {
+    const account = await linkedInAccount();
+    const calls = mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:46" }]]]);
+    await expect(publish(account, { recoverOnly: true })).resolves.toEqual({ kind: "not_published" });
+    const confirmed: LiPublishState = { contentId: "content-1", accountId: account.id, fingerprint: "f", images: [], postUrn: "urn:li:share:45" };
+    await expect(publish(account, { recoverOnly: true, state: confirmed })).resolves.toMatchObject({ kind: "published", urn: "urn:li:share:45", recovered: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("doesn't send the post without time left to hear LinkedIn's whole answer", async () => {
+    const account = await linkedInAccount();
+    const state = memoryState();
+    const calls = mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:47" }]]]);
+    const tight: LiTimeLimits = { publishMs: 1_000, readMs: 1_000, uploadMs: 1_000, postMs: 5_000 };
+    const err = await publish(account, { contentId: "c-47", saveState: state.saveState }, tight).catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: "server", retryable: true });
+    // The runner adds "Retrying automatically…" when it retries; the message itself never promises a retry.
+    expect((err as Error).message).not.toMatch(/try again/i);
+    expect(calls).toHaveLength(0);
+    expect(state.current).toBeNull();
+    await expect(publish(account, { contentId: "c-47", state: state.current, saveState: state.saveState })).resolves.toMatchObject({ kind: "published", urn: "urn:li:share:47" });
+  });
+
+  it("retries a post that never left (no connection to LinkedIn), but not one whose connection dropped midway", async () => {
+    const account = await linkedInAccount();
+    const failWith = (code: string) => vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) }); }));
+    for (const code of ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]) {
+      const state = memoryState();
+      failWith(code);
+      await expect(publish(account, { contentId: `c-48-${code}`, saveState: state.saveState }), code).rejects.toMatchObject({ kind: "server", retryable: true, message: expect.stringMatching(/couldn't reach LinkedIn/) });
+      expect(state.current?.sentAt, code).toBeUndefined();
+    }
+    for (const code of ["ECONNRESET", "UND_ERR_SOCKET"]) {
+      const state = memoryState();
+      failWith(code);
+      await expect(publish(account, { contentId: `c-48-${code}`, saveState: state.saveState }), code).rejects.toMatchObject({ kind: "unconfirmed", retryable: false });
+      expect(state.current?.sentAt, code).toEqual(expect.any(String));
+    }
+  });
+
+  it("ends for a person with an accurate reason when the refusal can't be recorded, instead of a false 'may be live' next time", async () => {
+    const account = await linkedInAccount();
+    mockFetch([["/rest/posts", () => [503, { message: "busy" }]]]);
+    let clearing = 0;
+    const saveState = async (s: LiPublishState | null) => {
+      if (s && !s.sentAt) {
+        clearing++;
+        throw new Error("database unavailable");
+      }
+    };
+    await expect(publish(account, { contentId: "c-49", saveState })).rejects.toMatchObject({
+      kind: "client",
+      retryable: false,
+      message: expect.stringMatching(/refused this post \(503\), so it wasn't posted[\s\S]*use Retry/),
+    });
+    expect(clearing).toBe(2);
+  });
+
+  it("tries saving LinkedIn's confirmation twice, so a brief database error doesn't lose it", async () => {
+    const account = await linkedInAccount();
+    mockFetch([["/rest/posts", () => [201, null, { "x-restli-id": "urn:li:share:50" }]]]);
+    const state = memoryState();
+    let failedOnce = false;
+    const saveState = async (s: LiPublishState | null) => {
+      if (s?.postUrn && !failedOnce) {
+        failedOnce = true;
+        throw new Error("database unavailable");
+      }
+      await state.saveState(s);
+    };
+    await expect(publish(account, { contentId: "c-50", saveState })).resolves.toMatchObject({ kind: "published", urn: "urn:li:share:50" });
+    expect(state.current?.postUrn).toBe("urn:li:share:50");
+  });
+
+  it("points Company Page posts to the Page, not a profile", async () => {
+    const page = await linkedInAccount({ accountType: "organization", platformAccountId: "5550101", scopes: ["w_organization_social"] });
+    mockFetch([["/rest/posts", () => [504, { message: "Gateway Timeout" }]]]);
+    await expect(publish(page, { contentId: "c-51" })).rejects.toMatchObject({ kind: "unconfirmed", message: expect.stringMatching(/may already be on the LinkedIn Page[\s\S]*Check the LinkedIn Page/) });
+    const member = await linkedInAccount();
+    await expect(publish(member, { contentId: "c-52" })).rejects.toMatchObject({ message: expect.stringMatching(/may already be on the LinkedIn profile/) });
   });
 
   it("publishes a scheduled post end-to-end through the job runner and records the URN", async () => {

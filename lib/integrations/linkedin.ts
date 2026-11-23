@@ -3,13 +3,16 @@ import { parseRetryAfter } from "@/lib/jobs/queue";
 import type { SocialAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { sha256 } from "@/lib/crypto";
+import { mapLimit } from "@/lib/concurrency";
 import { getObject } from "@/lib/media";
 import { stringList } from "@/lib/json";
 import { cutText } from "@/lib/utils";
+import { publishClock, type PublishClock } from "@/lib/integrations/publish-clock";
 import {
-  authorUrn, backfillFollowers, buildPostBody, capabilitiesFromScopes, classifyStatus, encodeUrn, inferFormat, liDateRange,
+  authorUrn, backfillFollowers, buildPostBody, capabilitiesFromScopes, classifyStatus, duplicateOf, encodeUrn, inferFormat, liDateRange,
   mapShareStats, memberEntityParam, parseDaily, parseTotal, plainCommentary, type AnalyticsElement, type LiErrorKind, type LiPost,
-  type ShareStats,
+  type LiPublishState, type ShareStats,
 } from "@/lib/integrations/linkedin-parse";
 
 const API = "https://api.linkedin.com";
@@ -305,24 +308,140 @@ async function upsertPost(
 
 // ------------------------------------------------------------------ publishing
 
-async function uploadImage(token: string, owner: string, asset: { storagePath: string; mimeType: string }) {
+/**
+ * Time limits for one publish, in milliseconds. The scheduler's job run is stopped after 60 seconds
+ * (app/api/jobs/run) and publish jobs only start within its first 12 (PUBLISH_START_WINDOW_MS), so a
+ * publish gets `publishMs` in all, and each call at most its own limit within what's left.
+ */
+export type LiTimeLimits = {
+  publishMs: number;
+  /** Small calls: starting an image upload, checking an image. */
+  readMs: number;
+  /** Sending one image's bytes. */
+  uploadMs: number;
+  /** The call that creates the post. Only started with all of this left, so LinkedIn's answer is never cut short. */
+  postMs: number;
+};
+
+/** The limits every scheduled publish uses (tests pass shorter ones). */
+export const LI_TIME_LIMITS: Readonly<LiTimeLimits> = Object.freeze({ publishMs: 45_000, readMs: 10_000, uploadMs: 30_000, postMs: 20_000 });
+
+/** LinkedIn takes at most 20 images in one post. */
+const MAX_IMAGES = 20;
+/** Images uploaded at the same time, for a post with several. */
+const IMAGE_UPLOADS_AT_ONCE = 4;
+
+/**
+ * Answers to the post call that don't say whether LinkedIn created the post: its gateway passed the post
+ * on and then had no answer to give back. Like no answer at all, the post may be live.
+ */
+const UNKNOWN_OUTCOME = new Set([502, 504]);
+
+/**
+ * Connection errors that mean the post never left: the name didn't resolve, or LinkedIn's server refused
+ * or never accepted the connection. Nothing reached LinkedIn, so the post can be retried as usual.
+ */
+const NEVER_CONNECTED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+const neverConnected = (err: unknown) => {
+  const code = (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof code === "string" && NEVER_CONNECTED.has(code);
+};
+
+const postUrl = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
+
+/** Where the account's posts appear: a Company Page's on the Page, a member's on their profile. */
+const where = (account: Pick<SocialAccount, "accountType">) => (account.accountType === "organization" ? "the LinkedIn Page" : "the LinkedIn profile");
+
+const outOfTime = () => new LinkedInError("LinkedIn was slow to respond, so RF Media stopped this attempt before sending the post.", "server", 0);
+
+/** The post was sent and LinkedIn's answer never came: it may be live, and LinkedIn doesn't let apps check a member's posts. */
+const unconfirmed = (account: Pick<SocialAccount, "accountType">) =>
+  new LinkedInError(
+    `RF Media sent this post to LinkedIn but didn't get LinkedIn's confirmation, so it may already be on ${where(account)}. To avoid posting it twice, RF Media won't send it again by itself. Check ${where(account)} before retrying: if the post is there, mark it as published; if it isn't, retry.`,
+    "unconfirmed",
+    0,
+  );
+
+/** The post's current version: an edit to its text or images makes a new one, which earlier progress doesn't cover. */
+function publishFingerprint(input: Pick<LinkedInPublishInput, "account" | "text" | "media">) {
+  return sha256(JSON.stringify([input.account.id, input.text, input.media.map((m) => [m.storagePath, m.mimeType, m.altText ?? ""])])).slice(0, 32);
+}
+
+/**
+ * What an earlier attempt at this post settles, before anything else is tried. A post LinkedIn confirmed
+ * for this account is recorded (even after an edit: LinkedIn has it once, and never gets it twice). A
+ * version sent and never confirmed stops for a person (the "unconfirmed" error). A run held up for hours
+ * sends nothing new (not_published). Null: nothing is settled, so publish as usual.
+ *
+ * It needs no network call, so the adapter runs it before the account, route and token checks: those could
+ * otherwise end the attempt (say, a token that expired meanwhile) without the warning that the post may be
+ * live, and a person's Retry would then send it again.
+ */
+export function earlierAttempt(input: Pick<LinkedInPublishInput, "account" | "text" | "media" | "state" | "recoverOnly">): LinkedInPublishResult | null {
+  const state = input.state;
+  if (state?.postUrn && state.accountId === input.account.id) return { kind: "published", urn: state.postUrn, url: postUrl(state.postUrn), recovered: true };
+  if (state?.sentAt && state.fingerprint === publishFingerprint(input)) throw unconfirmed(input.account);
+  if (input.recoverOnly) return { kind: "not_published" };
+  return null;
+}
+
+/**
+ * Clears the "sent" note when the post certainly didn't go out (LinkedIn refused it, or it never left), so
+ * a later attempt may send it. If that write fails twice, the attempt ends for a person instead, with an
+ * accurate reason: retrying by itself would find the note and wrongly report the post as possibly live.
+ */
+async function clearSentNote(progress: LiPublishState, saveState: LinkedInPublishInput["saveState"], why: string) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      await saveState(progress);
+      return;
+    } catch (e) {
+      console.warn("[linkedin] couldn't clear the sent note", progress.contentId, e instanceof Error ? e.message : e);
+    }
+  }
+  throw new LinkedInError(`${why} RF Media couldn't record that, so it won't retry by itself: use Retry to send it.`, "client", 0);
+}
+
+/** Whether LinkedIn still has an image uploaded by an earlier attempt, ready to use. */
+async function imageAvailable(token: string, urn: string, clock: PublishClock, limits: LiTimeLimits) {
+  const timeoutMs = clock.timeoutFor(limits.readMs);
+  const st = await liRequest<{ status?: string }>(token, `/rest/images/${encodeUrn(urn)}`, { timeoutMs }).catch(() => null);
+  return st?.data.status === "AVAILABLE";
+}
+
+async function uploadImage(token: string, owner: string, asset: { storagePath: string; mimeType: string }, clock: PublishClock, limits: LiTimeLimits) {
   const init = await liRequest<{ value?: { uploadUrl?: string; image?: string } }>(token, "/rest/images?action=initializeUpload", {
     method: "POST",
     body: { initializeUploadRequest: { owner } },
+    timeoutMs: clock.timeoutFor(limits.readMs),
   });
   const { uploadUrl, image } = init.data.value ?? {};
   if (!uploadUrl || !image) throw new LinkedInError("LinkedIn didn't return an image upload URL.", "server", 502);
-  const bytes = await getObject(asset.storagePath);
-  const put = await fetch(uploadUrl, {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": asset.mimeType },
-    body: new Uint8Array(bytes),
-    signal: AbortSignal.timeout(120_000),
-  });
+  const bytes = await clock.within(getObject(asset.storagePath));
+  const timeoutMs = clock.timeoutFor(limits.uploadMs);
+  let put: Response;
+  try {
+    put = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": asset.mimeType },
+      body: new Uint8Array(bytes),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    // Only an image went unanswered, not the post: the next attempt can upload it again.
+    throw new LinkedInError("LinkedIn was slow to accept an image, so RF Media stopped this attempt before sending the post.", "server", 0);
+  }
   if (!put.ok) throw new LinkedInError(`Image upload to LinkedIn failed (${put.status}).`, classifyStatus(put.status), put.status);
-  // Wait briefly for processing so the post doesn't reference an unavailable image.
+  // Wait briefly for processing so the post doesn't reference an unavailable image. When time runs out
+  // first, the image is kept anyway: the next attempt checks it again before using it.
   for (let i = 0; i < 10; i++) {
-    const st = await liRequest<{ status?: string }>(token, `/rest/images/${encodeUrn(image)}`).catch(() => null);
+    let pollMs: number;
+    try {
+      pollMs = clock.timeoutFor(limits.readMs);
+    } catch {
+      break;
+    }
+    const st = await liRequest<{ status?: string }>(token, `/rest/images/${encodeUrn(image)}`, { timeoutMs: pollMs }).catch(() => null);
     if (!st || st.data.status === "AVAILABLE") break;
     if (st.data.status === "PROCESSING_FAILED") throw new LinkedInError("LinkedIn couldn't process an image. Try a different file.", "client", 422);
     await new Promise((r) => setTimeout(r, 1000));
@@ -330,19 +449,77 @@ async function uploadImage(token: string, owner: string, asset: { storagePath: s
   return image;
 }
 
+/**
+ * Uploads the post's images, a few at a time, using again those LinkedIn already has for this version (an
+ * image LinkedIn no longer has is uploaded again). What's done is saved even when an upload fails or time
+ * runs out, so the next attempt carries on from there instead of starting over.
+ */
+async function uploadImages(
+  token: string,
+  owner: string,
+  media: LinkedInPublishInput["media"],
+  progress: LiPublishState,
+  saveState: LinkedInPublishInput["saveState"],
+  clock: PublishClock,
+  limits: LiTimeLimits,
+): Promise<string[]> {
+  const before = JSON.stringify(progress.images);
+  let failure: unknown = null;
+  try {
+    await mapLimit(media, IMAGE_UPLOADS_AT_ONCE, async (m, i) => {
+      const had = progress.images[i];
+      if (had && (await imageAvailable(token, had, clock, limits))) return;
+      progress.images[i] = null;
+      progress.images[i] = await uploadImage(token, owner, m, clock, limits);
+    });
+  } catch (err) {
+    failure = err;
+  }
+  if (JSON.stringify(progress.images) !== before) await saveState(progress);
+  if (failure) throw failure;
+  return progress.images as string[];
+}
+
 export type LinkedInPublishInput = {
   account: SocialAccount;
   token: string;
+  /** The post being published: progress saved for another post never applies. */
+  contentId: string;
   text: string;
   media: { storagePath: string; mimeType: string; altText?: string }[];
+  /** What earlier attempts at this post saved, if anything. */
+  state: LiPublishState | null;
+  saveState: (state: LiPublishState | null) => Promise<void>;
+  /**
+   * Only find out whether an earlier attempt went live; never send anything now. For a post whose run
+   * was held up for hours (the scheduler or the database was down): it mustn't go out late.
+   */
+  recoverOnly?: boolean;
 };
 
+export type LinkedInPublishResult =
+  | { kind: "published"; urn: string; url: string; recovered: boolean }
+  /** recoverOnly: no earlier attempt sent the post, and nothing was sent now. */
+  | { kind: "not_published" };
+
 /**
- * Publishes a post and returns the platform-confirmed URN (from the x-restli-id header).
- * Errors before the post request is sent are safe to retry; a timeout or network failure after
- * sending is reported as "unconfirmed" so the job never blindly re-posts.
+ * Publishes a post and returns the platform-confirmed URN (from the x-restli-id header), never sending the
+ * same post twice. The attempt is saved just before the post is sent, and LinkedIn's confirmation as soon
+ * as it arrives. A retry (after an error, a run that was stopped, or a failed database write) then:
+ * - records the post LinkedIn confirmed, if it did, instead of sending another;
+ * - stops for a person to check the profile or Page, if the post was sent and never confirmed (no answer,
+ *   a gateway error, or a run cut off while waiting): LinkedIn doesn't let apps list a member's posts, so
+ *   RF Media can't look. Scheduling the failed post again (Retry) is that person's go-ahead to send it.
+ * Anything that fails before the post is sent, a post that never left (no connection to LinkedIn), and
+ * LinkedIn's refusals (4xx, 429, 500, 503) can be retried as usual.
  */
-export async function publishToLinkedIn(input: LinkedInPublishInput): Promise<{ urn: string; url: string }> {
+export async function publishToLinkedIn(input: LinkedInPublishInput, limits: LiTimeLimits = LI_TIME_LIMITS): Promise<LinkedInPublishResult> {
+  // 1–3. What an earlier attempt settles: a confirmed post, a send never confirmed, or a run held up for hours.
+  const settled = earlierAttempt(input);
+  if (settled) return settled;
+  const fingerprint = publishFingerprint(input);
+  const earlier = input.state?.fingerprint === fingerprint && input.state.accountId === input.account.id ? input.state : null;
+
   const caps = capabilitiesFromScopes(stringList(input.account.grantedScopes));
   const isOrg = input.account.accountType === "organization";
   if (isOrg ? !caps.publishOrg : !caps.publishMember) {
@@ -351,18 +528,64 @@ export async function publishToLinkedIn(input: LinkedInPublishInput): Promise<{ 
   if (input.media.some((m) => !m.mimeType.startsWith("image/"))) {
     throw new LinkedInError("Video posts to LinkedIn use the reminder workflow for now.", "client", 400);
   }
+  const clock = publishClock(limits.publishMs, outOfTime);
   const author = authorUrn(input.account);
-  const images = [];
-  for (const m of input.media.slice(0, 20)) images.push({ urn: await uploadImage(input.token, author, m), altText: m.altText });
+  const media = input.media.slice(0, MAX_IMAGES);
+  const progress: LiPublishState = { contentId: input.contentId, accountId: input.account.id, fingerprint, images: media.map((_, i) => earlier?.images[i] ?? null) };
+  const images = await uploadImages(input.token, author, media, progress, input.saveState, clock, limits);
 
+  // 4. Send only with time left to hear LinkedIn's whole answer, and record the attempt first: if the run
+  // is stopped while waiting, the next attempt knows the post may be live.
+  const timeoutMs = clock.wholeFor(limits.postMs);
+  const sent: LiPublishState = { ...progress, sentAt: new Date().toISOString() };
+  await input.saveState(sent);
   let res: Awaited<ReturnType<typeof liRequest<null>>>;
   try {
-    res = await liRequest<null>(input.token, "/rest/posts", { method: "POST", body: buildPostBody({ author, text: input.text, images }), timeoutMs: 45_000 });
+    res = await liRequest<null>(input.token, "/rest/posts", {
+      method: "POST",
+      body: buildPostBody({ author, text: input.text, images: images.map((urn, i) => ({ urn, altText: media[i]!.altText })) }),
+      timeoutMs,
+    });
   } catch (err) {
-    if (err instanceof LinkedInError) throw err;
-    throw new LinkedInError("No response from LinkedIn after sending the post. Check your LinkedIn feed before retrying to avoid a duplicate.", "client", 0);
+    // The connection never opened: nothing reached LinkedIn, so it's retried as usual.
+    if (neverConnected(err)) {
+      const why = "RF Media couldn't reach LinkedIn, so the post wasn't sent.";
+      await clearSentNote(progress, input.saveState, why);
+      throw new LinkedInError(why, "server", 0);
+    }
+    // No answer (a timeout or a dropped connection) or a gateway error: it may be live, and stays recorded as sent.
+    if (!(err instanceof LinkedInError) || UNKNOWN_OUTCOME.has(err.status)) throw unconfirmed(input.account);
+    // LinkedIn refused it: nothing went live, so a later attempt may send it (the images stay saved).
+    await clearSentNote(progress, input.saveState, `LinkedIn refused this post (${err.status}), so it wasn't posted.`);
+    const duplicate = err.status === 422 ? duplicateOf(err.message) : null;
+    if (duplicate) {
+      throw new LinkedInError(
+        `LinkedIn refused this post as a duplicate of one already on ${where(input.account)}: ${postUrl(duplicate)} If that's this post, mark it as published. If not, change the text, then schedule it again.`,
+        "client",
+        422,
+      );
+    }
+    throw err;
   }
   const urn = res.headers.get("x-restli-id");
-  if (!urn) throw new LinkedInError("LinkedIn did not confirm the post ID. Check your LinkedIn feed before retrying.", "client", res.status);
-  return { urn, url: `https://www.linkedin.com/feed/update/${urn}/` };
+  // Created, but without its ID: it's live, and RF Media can't link it. It stays recorded as sent, so it's never sent again.
+  if (!urn) {
+    throw new LinkedInError(
+      `LinkedIn accepted the post but didn't confirm its ID, so RF Media can't link it. Check ${where(input.account)} before retrying: if the post is there, mark it as published.`,
+      "unconfirmed",
+      res.status,
+    );
+  }
+  // Saved at once (tried twice): if the run stops before the job runner records the post, the retry records
+  // it instead of sending another. If both writes fail, the next attempt finds only the "sent" note and stops
+  // for a person; the log keeps the post's ID for them.
+  for (let i = 0; i < 2; i++) {
+    try {
+      await input.saveState({ ...sent, postUrn: urn });
+      break;
+    } catch (e) {
+      console.warn("[linkedin] couldn't save LinkedIn's confirmation", input.contentId, urn, e instanceof Error ? e.message : e);
+    }
+  }
+  return { kind: "published", urn, url: postUrl(urn), recovered: false };
 }

@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/tooltip";
 import { PlatformIcon, StatusBadge} from "@/components/domain";
-import { RetryButton } from "./retry";
+import { MarkPublishedButton, RetryButton } from "./retry";
 import { PublishingLog } from "./log";
 import { parseLogFilter } from "@/lib/publish-log";
 
@@ -85,7 +85,10 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
 
       {failed.length > 0 && (
         <Card className="mb-6 border-danger/25">
-          <CardHeader title="Failed" description="These posts didn't go out. Fix the cause, then retry. Where the platform allows, a retry checks first whether the post already went out." />
+          <CardHeader
+            title="Failed"
+            description="These posts weren't confirmed as published. Fix the cause, then retry. If a post is on the platform after all, mark it as published instead. Where the platform allows, a retry checks first whether the post already went out."
+          />
           <ul className="divide-y divide-border border-t border-border">
             {failed.map((f) => (
               <li key={f.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
@@ -99,7 +102,12 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
                     <p className="mt-0.5 text-xs text-muted">Last attempt {relativeTime(f.publishAttempts[0]?.createdAt ?? f.updatedAt)}</p>
                   </div>
                 </div>
-                {canPublish && <RetryButton id={f.id} />}
+                {canPublish && (
+                  <div className="flex shrink-0 gap-2">
+                    <MarkPublishedButton id={f.id} />
+                    <RetryButton id={f.id} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

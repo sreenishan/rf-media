@@ -5,6 +5,7 @@ import { sha256 } from "@/lib/crypto";
 import { mapLimit } from "@/lib/concurrency";
 import { getObject, objectSize, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { classifyGraphError, parseCodeExchange, parseTokenInfo, regainAccessMs, type IgErrorKind } from "@/lib/integrations/instagram-parse";
+import { publishClock, type PublishClock } from "@/lib/integrations/publish-clock";
 import {
   FB_LIMITS, fbPostType, parsePages, parsePageToken, parseRecent, safePostUrl, sameText,
   type FbPostType, type FbPublishState,
@@ -204,36 +205,6 @@ const LINK_TTL_SECONDS = 2 * 3600;
 
 const outOfTime = () => new FacebookError("Facebook was slow to respond, so RF Media stopped this attempt.", "server", 0);
 
-/** The time left for one publish, shared out between its steps. */
-function publishClock(totalMs: number) {
-  const end = Date.now() + totalMs;
-  const left = () => end - Date.now();
-  return {
-    /**
-     * How long the next call may take: its own limit, or what's left if that's less. A call that would
-     * get under a quarter of its limit isn't started, since it would most likely time out.
-     */
-    timeoutFor(limitMs: number) {
-      const ms = Math.min(limitMs, left());
-      if (ms < limitMs / 4) throw outOfTime();
-      return ms;
-    },
-    /** Waits for a step that can't be stopped midway (reading and converting a photo), until the time is up. */
-    async within<T>(step: Promise<T>): Promise<T> {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(outOfTime()), Math.max(0, left()));
-      });
-      try {
-        return await Promise.race([step, late]);
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-  };
-}
-type PublishClock = ReturnType<typeof publishClock>;
-
 function fingerprint(input: FbPublishInput) {
   return sha256(JSON.stringify([input.account.id, input.format, input.text, input.altText ?? "", input.media.map((m) => [m.id, m.storagePath, m.sizeBytes])])).slice(0, 32);
 }
@@ -362,7 +333,7 @@ async function permalink(page: string, postId: string, timeoutMs: () => number):
  * Ends within limits.publishMs, so a slow Facebook can't keep the job run going until it's stopped.
  */
 export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLimits = FB_TIME_LIMITS): Promise<FbPublishResult> {
-  const clock = publishClock(limits.publishMs);
+  const clock = publishClock(limits.publishMs, outOfTime);
   const plan = fbPostType(input.format, input.media);
   if ("error" in plan) throw new FacebookError(plan.error, "client", 400);
   const page = await pageToken(input.token, input.account.platformAccountId, clock.timeoutFor(limits.readMs));

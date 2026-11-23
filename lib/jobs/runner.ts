@@ -235,7 +235,14 @@ async function handlePublish(job: Job, contentId: string, scheduledAtIso: string
   }
   if (item.status === "published" || item.platformPostId) return "skipped: already published";
   if (!["scheduled", "publishing"].includes(item.status)) return `skipped: status ${item.status}`;
-  if (!item.socialAccount) throw new PublishError("No social account selected for this post.", false, "no_account");
+  if (!item.socialAccount) {
+    // Its LinkedIn account was removed after RF Media sent the post: it may be live there.
+    const li = parseJson<{ linkedin?: { sentAt?: unknown; postUrn?: unknown } }>(item.platformPayload, {}).linkedin;
+    if (li?.sentAt || li?.postUrn) {
+      throw new PublishError("This post's LinkedIn account was removed after RF Media sent the post, so it may already be on LinkedIn. Check there before scheduling it again: if it's there, mark it as published.", false, "linkedin_unconfirmed");
+    }
+    throw new PublishError("No social account selected for this post.", false, "no_account");
+  }
   // Paused: hold the post as scheduled. Resuming queues it again (or flags it if its time has passed).
   const ws = await db.workspace.findUnique({ where: { id: item.workspaceId }, select: { id: true, publishingPausedAt: true, automationMode: true, requireApproval: true, timezone: true } });
   if (ws?.publishingPausedAt && item.status === "scheduled") return "skipped: publishing paused";

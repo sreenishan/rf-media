@@ -305,7 +305,7 @@ export const markPublished = workspaceAction(
     // A publish job may have picked the post up since it was read. Marking it now wouldn't stop that
     // job, so the platform would get the post as well as the one posted by hand.
     await updateIfStatus(id, item.status, { status: "published", publishedAt: new Date(), publishedUrl: url || null, publishMode: "reminder", lastError: null });
-    await activity(id, ctx.user.id, "published", "Marked as published manually (reminder workflow).");
+    await activity(id, ctx.user.id, "published", item.status === "failed" ? "Marked as published manually: the post is on the platform after all." : "Marked as published manually (reminder workflow).");
     revalidateContent(id);
     return { ok: true, message: "Marked as published." };
   },

@@ -8,7 +8,8 @@ import { postingPermission } from "@/lib/account-capabilities";
 import { JobDeferred } from "@/lib/jobs/queue";
 import { integrationStatus } from "@/lib/integrations/oauth";
 import { ensureAccessToken, markExpired } from "@/lib/integrations/tokens";
-import { LinkedInError, publishToLinkedIn } from "@/lib/integrations/linkedin";
+import { LinkedInError, earlierAttempt, publishToLinkedIn } from "@/lib/integrations/linkedin";
+import { parseLiPublishState, type LiPublishState } from "@/lib/integrations/linkedin-parse";
 import { InstagramError, publishToInstagram } from "@/lib/integrations/instagram";
 import { parsePublishState, type IgPublishState } from "@/lib/integrations/instagram-parse";
 import { FacebookError, publishToFacebook } from "@/lib/integrations/facebook";
@@ -57,7 +58,7 @@ async function postMedia(item: ContentItem) {
 }
 
 /** Publishing progress lives in the post's platformPayload under the platform's key, next to anything else stored there. */
-async function savePublishState(contentId: string, key: "instagram" | "facebook", state: IgPublishState | FbPublishState | null) {
+async function savePublishState(contentId: string, key: "instagram" | "facebook" | "linkedin", state: IgPublishState | FbPublishState | LiPublishState | null) {
   const row = await db.contentItem.findUnique({ where: { id: contentId }, select: { platformPayload: true } });
   const payload = parseJson<Record<string, unknown>>(row?.platformPayload ?? "{}", {});
   if (state) payload[key] = state;
@@ -65,30 +66,51 @@ async function savePublishState(contentId: string, key: "instagram" | "facebook"
   await db.contentItem.update({ where: { id: contentId }, data: { platformPayload: toJson(payload) } });
 }
 
+/** The post's media as LinkedIn gets it: the alt text goes with the first image. */
+function linkedInMedia(item: ContentItem, assets: Awaited<ReturnType<typeof postMedia>>) {
+  return assets.map((a, i) => ({ storagePath: a.storagePath, mimeType: a.mimeType, altText: i === 0 ? item.altText || undefined : undefined }));
+}
+
+const linkedInState = (item: ContentItem) => parseLiPublishState(parseJson<Record<string, unknown>>(item.platformPayload, {}).linkedin, item.id);
+
+const fromLinkedIn = (err: LinkedInError) => new PublishError(err.message, err.retryable, `linkedin_${err.kind}`, err.retryAfterMs);
+
 /**
  * Publishes one content item. Must only be called by the job runner. Its state guard lets only one job
- * start publishing a post at its scheduled time, but a retry after an error or a cut-off run calls this
- * again. The Instagram and Facebook adapters save their progress and check it first, so they don't post
- * twice; while a reel is processing, or a video upload Facebook didn't answer may still appear, they
- * make the job wait (JobDeferred) instead of uploading again. The LinkedIn adapter has no such check: a
- * retry after a cut-off run, or after the database write that follows a successful post, can post
- * twice there.
- */
-/**
+ * start publishing a post at its scheduled time, but a retry after an error, a cut-off run, or a failed
+ * database write after a successful post calls this again. Every adapter saves its progress on the post
+ * and checks it first, so none posts twice. Instagram and Facebook can look for a post whose answer was
+ * lost (while a reel is processing, or a video upload Facebook didn't answer may still appear, they make
+ * the job wait with JobDeferred instead of uploading again). LinkedIn can't list a member's posts: a post
+ * it confirmed is recorded, and one sent but never confirmed stops for a person to check. LinkedIn's
+ * check comes first, before the account, route and token checks, so none of those can hide it.
+ *
  * `recoverOnly`: the run was held up for hours (the scheduler or the database was down) while this post
  * was mid-publish. Only an earlier attempt that went live is recorded; nothing new is sent, so the post
- * neither goes out late nor twice. LinkedIn, reminders and demo accounts have no earlier attempt to find.
+ * neither goes out late nor twice. Reminders and demo accounts have no earlier attempt to find.
  */
 export async function publishContent(account: SocialAccount, item: ContentItem, idempotencyKey: string, opts: { recoverOnly?: boolean } = {}): Promise<PublishOutcome> {
   const recoverOnly = opts.recoverOnly ?? false;
-  const route = publishRouteFor(account, item.format, await postMedia(item));
+  const assets = await postMedia(item);
+  const text = composeCaption({ hook: item.hook, caption: item.caption, cta: item.cta, hashtags: stringList(item.hashtags) });
+  if (account.platform === "linkedin") {
+    let settled: ReturnType<typeof earlierAttempt>;
+    try {
+      settled = earlierAttempt({ account, text, media: linkedInMedia(item, assets), state: linkedInState(item), recoverOnly });
+    } catch (err) {
+      if (err instanceof LinkedInError) throw fromLinkedIn(err);
+      throw err;
+    }
+    if (settled?.kind === "published") return { kind: "published", platformPostId: settled.urn, url: settled.url, simulated: false };
+    if (settled) return settled;
+  }
+  const route = publishRouteFor(account, item.format, assets);
   if (route.mode === "blocked") throw new PublishError(route.reason, false, "account_disconnected");
-  if (recoverOnly && (route.mode !== "direct" || account.platform === "linkedin")) return { kind: "not_published" };
+  if (recoverOnly && route.mode !== "direct") return { kind: "not_published" };
   if (route.mode === "reminder") return { kind: "reminder", reason: route.reason };
   if (route.mode === "simulated") {
     return { kind: "published", platformPostId: `demo_${idempotencyKey.slice(-12)}`, url: null, simulated: true };
   }
-  const text = composeCaption({ hook: item.hook, caption: item.caption, cta: item.cta, hashtags: stringList(item.hashtags) });
   let token: string;
   try {
     token = await ensureAccessToken(account);
@@ -98,17 +120,26 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
 
   switch (account.platform as PlatformId) {
     case "linkedin": {
-      const media = (await postMedia(item)).map((a, i) => ({ storagePath: a.storagePath, mimeType: a.mimeType, altText: i === 0 ? item.altText || undefined : undefined }));
       try {
-        const { urn, url } = await publishToLinkedIn({ account, token, text, media });
-        return { kind: "published", platformPostId: urn, url, simulated: false };
+        const result = await publishToLinkedIn({
+          account,
+          token,
+          contentId: item.id,
+          text,
+          media: linkedInMedia(item, assets),
+          state: linkedInState(item),
+          saveState: (state) => savePublishState(item.id, "linkedin", state),
+          recoverOnly,
+        });
+        if (result.kind === "not_published") return result;
+        return { kind: "published", platformPostId: result.urn, url: result.url, simulated: false };
       } catch (err) {
-        if (err instanceof LinkedInError) throw new PublishError(err.message, err.retryable, `linkedin_${err.kind}`, err.retryAfterMs);
+        if (err instanceof LinkedInError) throw fromLinkedIn(err);
         throw err;
       }
     }
     case "instagram": {
-      const media = await postMedia(item);
+      const media = assets;
       try {
         const result = await publishToInstagram({
           account,
@@ -133,7 +164,7 @@ export async function publishContent(account: SocialAccount, item: ContentItem, 
       }
     }
     case "facebook": {
-      const media = (await postMedia(item)).map((a) => ({ id: a.id, storagePath: a.storagePath, mimeType: a.mimeType, sizeBytes: a.sizeBytes, fileName: a.fileName }));
+      const media = assets.map((a) => ({ id: a.id, storagePath: a.storagePath, mimeType: a.mimeType, sizeBytes: a.sizeBytes, fileName: a.fileName }));
       try {
         const result = await publishToFacebook({
           account,

@@ -1157,7 +1157,7 @@ function PublishPanel({
               <CheckCircle2 className="size-4" /> {item?.simulated ? "Simulated publish" : "Published"} {item?.publishedAt && formatInZone(item.publishedAt, tz)}
             </p>
             {item?.simulated && <p className="text-xs text-muted">Demo account: nothing was sent to a platform.</p>}
-            {item?.publishMode === "reminder" && <p className="text-xs text-muted">Marked as published manually (reminder workflow).</p>}
+            {item?.publishMode === "reminder" && <p className="text-xs text-muted">Marked as published manually.</p>}
             {item?.publishedUrl && (
               <a href={item.publishedUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
                 View on platform <ExternalLink className="size-3.5" />
@@ -1252,6 +1252,11 @@ function PublishPanel({
                     />
                   )}
                 </div>
+                {status === "failed" && (
+                  <Button variant="ghost" size="sm" onClick={() => setPublishedOpen(true)}>
+                    <Check /> Already on the platform? Mark as published
+                  </Button>
+                )}
                 {status === "scheduled" && (
                   <Button variant="ghost" size="sm" loading={unschedule.pending} onClick={() => unschedule.run({ id: item!.id })}>
                     <Ban /> Remove from schedule
@@ -1287,7 +1292,7 @@ function PublishPanel({
         </DialogContent>
       </Dialog>
       <Dialog open={publishedOpen} onOpenChange={setPublishedOpen}>
-        <DialogContent title="Mark as published" description="Confirm you've posted this on the platform. Add the post link so analytics and reports can reference it.">
+        <DialogContent title="Mark as published" description="Confirm the post is on the platform. Add its link so analytics and reports can reference it.">
           <form
             onSubmit={(e) => {
               e.preventDefault();

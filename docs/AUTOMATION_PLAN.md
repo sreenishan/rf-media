@@ -87,7 +87,7 @@ _November 2026. Response to the "Master Implementation Prompt: AI-Powered Social
 | Post performance pulled back from platforms | 🟡⛔ | LinkedIn and Instagram (Instagram waiting on the Meta app) |
 | Tenant isolation, roles, audit log, encrypted credentials, validation | ✅ | |
 | Unit + integration tests | ✅ | 323 tests |
-| End-to-end publishing test against a fake platform API | ✅ | Fake LinkedIn API: plan → approval → schedule → scheduler → Published with link, plus duplicate runs, 429 with Retry-After, 503, expired and refreshed tokens, image posts (A6). Fake Instagram API: photo, PNG conversion, carousel, reel processing, lost reply, daily limit, failed video, expired token |
+| End-to-end publishing test against a fake platform API | ✅ | Fake LinkedIn API: plan → approval → schedule → scheduler → Published with link, plus duplicate runs, 429 with Retry-After, 503, expired and refreshed tokens, image posts (A6), and never posting twice: a lost reply, a 504, a lost database write after LinkedIn's confirmation, a retry LinkedIn refuses as a duplicate, slow image uploads. Fake Instagram API: photo, PNG conversion, carousel, reel processing, lost reply, daily limit, failed video, expired token |
 | Docs: env vars, OAuth, scheduler, deployment | ✅ | `docs/deployment.md`, `docs/linkedin-setup.md`, `docs/LAUNCH_PLAN.md` |
 
 ## 3. Plan
