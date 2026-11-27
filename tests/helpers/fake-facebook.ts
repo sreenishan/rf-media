@@ -5,10 +5,11 @@ import { vi } from "vitest";
  * fetch. It records every call and lets a test queue failures and slow replies. It insists on the
  * Page's own token for Page calls (the person's token only works for /me and for asking for the Page
  * token), checks multi-photo posts attach photos uploaded unpublished, can post but lose the reply, and
- * can keep uploaded videos processing (not yet on the Page) for as long as a test needs.
+ * can keep uploaded videos processing (not yet on the Page) for as long as a test needs. Like Facebook,
+ * debug_token reports the person's long-lived token expiring in 60 days and the Page's token never.
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
-type Endpoint = "code" | "exchange" | "debug" | "accounts" | "page_token" | "feed" | "photos" | "videos" | "published_posts";
+type Endpoint = "code" | "exchange" | "debug" | "me" | "accounts" | "page_token" | "feed" | "photos" | "videos" | "published_posts";
 
 export const graphError = (status: number, code: number, message = "fake Facebook error", extra: Record<string, unknown> = {}): FakeReply => ({
   status,
@@ -21,7 +22,11 @@ export class FakeFacebook {
   calls: { method: string; url: URL; body: string | null }[] = [];
   pageId = "1020304050";
   pageName = "Crumb & Co. Bakery";
+  /** The person who signed in (their app-scoped ID, which /me gives for their token). */
+  userId = "100020003000400";
   userToken = "long-user-token";
+  /** The Page's token comes with an expiry, which Facebook gives when it's asked for with a short-lived token. */
+  pageTokenExpires = false;
   /** Permissions the sign-in granted, as debug_token reports them. */
   grantedScopes = ["pages_show_list", "pages_read_engagement", "pages_manage_posts"];
   /** Whether the person can still get the Page's token (they manage the Page and shared it). */
@@ -118,6 +123,7 @@ export class FakeFacebook {
   /** The endpoint a call is for, where a test can slow it down. */
   private endpointOf(method: string, path: string, q: URLSearchParams): Endpoint | null {
     if (method === "POST") return (path.match(/^\/\w+\/(feed|photos|videos)$/)?.[1] as Endpoint | undefined) ?? null;
+    if (path === "/me") return "me";
     if (path === `/${this.pageId}` && q.get("fields") === "access_token") return "page_token";
     if (path === `/${this.pageId}/published_posts`) return "published_posts";
     return null;
@@ -173,7 +179,19 @@ export class FakeFacebook {
     if (!token) return this.reply(graphError(400, 104, "An access token is required"));
 
     if (path === "/debug_token") {
-      return this.queued("debug") ?? this.ok({ data: { app_id: token.split("|")[0], type: "USER", is_valid: true, expires_at: Math.floor(Date.now() / 1000) + 5_184_000, scopes: this.grantedScopes } });
+      const failed = this.queued("debug");
+      if (failed) return failed;
+      const input = q.get("input_token");
+      const seconds = Math.floor(Date.now() / 1000);
+      const data = { app_id: token.split("|")[0], is_valid: true, scopes: this.grantedScopes };
+      if (input === this.pageToken) return this.ok({ data: { ...data, type: "PAGE", profile_id: this.pageId, expires_at: this.pageTokenExpires ? seconds + 3600 : 0 } });
+      if (input === "short-user-token") return this.ok({ data: { ...data, type: "USER", user_id: this.userId, expires_at: seconds + 5400 } });
+      return this.ok({ data: { ...data, type: "USER", user_id: this.userId, expires_at: seconds + 5_184_000 } });
+    }
+
+    // Whose token it is: the person's, or the Page's own.
+    if (path === "/me" && (token === this.userToken || token === this.pageToken)) {
+      return this.queued("me") ?? this.ok({ id: token === this.pageToken ? this.pageId : this.userId });
     }
 
     // Calls made with the person's token: their Pages, and each Page's own token.

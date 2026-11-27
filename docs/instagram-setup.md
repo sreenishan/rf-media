@@ -20,7 +20,7 @@ Good to know:
 - Instagram retired **impressions** in 2025. Its replacement, **views** (times a post was shown or played), fills RF Media's impressions figures.
 - Daily numbers follow Instagram's days, which run midnight to midnight **Pacific time**, and can lag by up to 48 hours. The last three days are re-checked on every sync.
 - Instagram only reports the current follower count, so the follower chart fills in from the day you connect.
-- The connection's token is a "business integration system user" token. By default it **never expires**, so there's nothing to renew; it stops working only if the app is removed from the business (Business settings → Integrations → Connected apps). If a configuration is set to 60-day tokens instead, owners get a reconnect reminder before it lapses.
+- The connection's token is a "business integration system user" token. By default it **never expires**, so there's nothing to renew. It stops working only if the app is removed from the business (Business settings → Integrations → Connected apps). If a configuration is set to 60-day tokens instead, the account's daily sync **renews the token** once fewer than 50 days are left. It uses Meta's system-user refresh first, then Meta's token management API if the refresh is refused. Owners get a reconnect reminder a week ahead only if renewing keeps failing. A configuration that issues *user* tokens (about 60 days) can't be renewed without signing in again, so owners get the reminder a week before it lapses. If Meta no longer accepts a token, the account is marked **expired** and owners and admins are told to reconnect.
 
 ## 1. Set up the Meta app (about 30 minutes)
 

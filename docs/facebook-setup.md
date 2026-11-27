@@ -13,8 +13,9 @@ RF Media publishes to **Facebook Pages** through Meta's Pages API on `graph.face
 
 How the connection works:
 
-- Signing in gives RF Media the person's token, which is swapped for a **long-lived one (about 60 days)** straight away. That's what's stored, encrypted. Owners get a "reconnect soon" notice before it lapses, as for LinkedIn.
-- Every publish asks Facebook for the **Page's own token** with it. So the person must still manage the Page (with the *Create content* task) when the post goes out. If they don't, the post fails with that reason, without retrying.
+- Signing in gives RF Media the person's token, which is swapped for a **long-lived one (about 60 days)** straight away. Nothing renews that token without the person signing in again. But a **Page's own token** asked for with a long-lived one **never expires**, so the account's first sync, queued when it's connected, swaps the person's token for the Page's. That's what's stored, encrypted, so a connected Page doesn't need reconnecting every 60 days. Pages connected before this change are swapped by their next daily sync.
+- Publishing uses the Page's token. Until the sync has swapped it, a publish asks Facebook for the Page's token with the person's token. Then the person must still manage the Page (with the *Create content* task). If they don't, the post fails with that reason, without retrying.
+- A Page's token stops working if the person changes their Facebook password, loses their role on the Page, or removes RF Media in Facebook's settings. The next publish or sync then marks the Page **expired** and tells owners and admins to reconnect. If a swap can't be finished (Facebook unavailable, or the person no longer manages the Page), the person's token stays and the next sync tries again. Owners get a "reconnect soon" notice a week before that token would lapse.
 - Disconnecting a Page deletes the stored token but doesn't withdraw RF Media's access on Facebook: `DELETE /me/permissions` would end it for every Page connected with the same Facebook login, in every workspace. The disconnect message points to Facebook's Settings → Business integrations instead.
 
 ## 1. Set up the Meta app (about 20 minutes)
@@ -100,4 +101,5 @@ Submit `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` for *
 
 - `lib/integrations/facebook.ts`: sign-in, Pages, the Page token, publishing and lost-reply recovery
 - `lib/integrations/facebook-parse.ts`: post types, media rules and response parsing (no network)
-- `tests/facebook-publish.test.ts`, run against a stand-in for Facebook (`tests/helpers/fake-facebook.ts`)
+- `lib/integrations/tokens.ts` (`renewAccess`, called by the sync job in `lib/jobs/runner.ts`): swapping the person's token for the Page's
+- `tests/facebook-publish.test.ts` and `tests/meta-token-renewal.test.ts`, run against a stand-in for Facebook (`tests/helpers/fake-facebook.ts`)

@@ -4,7 +4,9 @@ import { env } from "@/lib/env";
 import { sha256 } from "@/lib/crypto";
 import { mapLimit } from "@/lib/concurrency";
 import { getObject, objectSize, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
-import { classifyGraphError, parseCodeExchange, parseTokenInfo, regainAccessMs, type IgErrorKind } from "@/lib/integrations/instagram-parse";
+import {
+  classifyGraphError, parseCodeExchange, parseTokenInfo, parseTokenStatus, regainAccessMs, type IgErrorKind, type MetaRenewal,
+} from "@/lib/integrations/instagram-parse";
 import { publishClock, type PublishClock } from "@/lib/integrations/publish-clock";
 import {
   FB_LIMITS, fbPostType, parsePages, parsePageToken, parseRecent, safePostUrl, sameText,
@@ -16,9 +18,12 @@ import {
  * the Pages the person manages, and publishing to them. Calls go to graph.facebook.com with the
  * same Graph API version as Instagram (INSTAGRAM_API_VERSION).
  *
- * The person's long-lived token (about 60 days) is what's stored, like LinkedIn's: the usual
- * "reconnect soon" warning covers its expiry. Each publish asks for the Page's own token with it,
- * so disconnecting and revoking work the same way as for Instagram.
+ * Tokens: the person's long-lived token lasts about 60 days, and nothing renews it without them signing
+ * in again. A Page's own token asked for with it never expires, so that's what an account keeps:
+ * connecting stores the person's token, and the account's sync, queued as soon as it's connected,
+ * swaps it for the Page's (lastingPageToken, from lib/integrations/tokens.ts). Publishing works with
+ * either one: with the person's token, it asks for the Page's first.
+ * https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived
  * https://developers.facebook.com/docs/pages-api/posts
  */
 const GRAPH = "https://graph.facebook.com";
@@ -94,9 +99,9 @@ async function fbRequest<T>(
 // ------------------------------------------------------------------ sign-in and Pages
 
 /**
- * Exchanges the login code for the person's token, then for a long-lived one (about 60 days): Page
- * tokens derived from it don't expire while it's valid. The permissions granted come from debug_token;
- * if that check fails, the requested ones are assumed.
+ * Exchanges the login code for the person's token, then for a long-lived one (about 60 days): a Page's
+ * token asked for with that one never expires (lastingPageToken). The permissions granted come from
+ * debug_token; if that check fails, the requested ones are assumed.
  */
 export async function exchangeFacebookCode(input: { code: string; redirectUri: string; clientId: string; clientSecret: string; fallbackScopes: string[] }) {
   const app = { client_id: input.clientId, client_secret: input.clientSecret };
@@ -135,13 +140,73 @@ async function pageToken(userToken: string, pageId: string, timeoutMs: number): 
   return t;
 }
 
+/**
+ * The token publishing uses: the one the account keeps when it's the Page's own (once its sync has
+ * swapped the person's token for it), otherwise the Page's, asked for with the person's. /me says
+ * whose token it is: the Page's, or the person's.
+ */
+async function publishingToken(stored: string, pageId: string, timeoutMs: () => number): Promise<string> {
+  const me = await fbRequest<{ id?: unknown }>(stored, "/me", { fields: "id" }, { timeoutMs: timeoutMs() });
+  if (String(me.id ?? "") === pageId) return stored;
+  return pageToken(stored, pageId, timeoutMs());
+}
+
+// ------------------------------------------------------------------ keeping access
+
+/** A person's token with less than a day left is a short-lived one (they last an hour or two). */
+const SHORT_LIVED_MS = 86400_000;
+/** Each call while renewing: renewing runs in the account's sync job, never in a publish. */
+const RENEW_CALL_MS = 10_000;
+
+const why = (err: unknown) => (err instanceof Error ? err.message : "unknown error");
+
+/**
+ * Swaps the person's token an account stores for its Page's own token, which never expires: Meta's
+ * documented way to get one is to ask for it with a long-lived person's token. A short-lived one (the
+ * long-lived swap failed when connecting) is swapped for a long-lived one first. debug_token confirms the
+ * Page's token doesn't expire before it replaces the person's; if it would, the person's token stays.
+ * https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived
+ */
+export async function lastingPageToken(
+  input: { userToken: string; userTokenExpiresAt: Date | null; pageId: string; clientId: string; clientSecret: string },
+  now = Date.now(),
+): Promise<MetaRenewal> {
+  const app = { client_id: input.clientId, client_secret: input.clientSecret };
+  let person = input.userToken;
+  if (input.userTokenExpiresAt && input.userTokenExpiresAt.getTime() - now < SHORT_LIVED_MS) {
+    try {
+      const swap = { ...app, grant_type: "fb_exchange_token", fb_exchange_token: person };
+      person = parseCodeExchange(await fbRequest<unknown>("", "/oauth/access_token", swap, { noToken: true, timeoutMs: RENEW_CALL_MS })).accessToken;
+    } catch (err) {
+      return { kind: "failed", message: `Facebook didn't swap the short-lived token for a long-lived one: ${why(err)}` };
+    }
+  }
+  let page: string;
+  try {
+    page = await pageToken(person, input.pageId, RENEW_CALL_MS);
+  } catch (err) {
+    // Only a refusal of the person's token itself ends the connection. A missing Page role can be given
+    // back, and the publish error explains it meanwhile.
+    if (err instanceof FacebookError && err.kind === "auth") return { kind: "rejected", message: "Facebook no longer accepts this connection. Reconnect the Page to keep publishing." };
+    return { kind: "failed", message: why(err) };
+  }
+  let status: ReturnType<typeof parseTokenStatus>;
+  try {
+    status = parseTokenStatus(await fbRequest<unknown>(`${input.clientId}|${input.clientSecret}`, "/debug_token", { input_token: page }, { timeoutMs: RENEW_CALL_MS }));
+  } catch (err) {
+    return { kind: "failed", message: `Couldn't check the Page's token: ${why(err)}` };
+  }
+  if (!status.valid || status.expiresAt) return { kind: "kept" };
+  return { kind: "renewed", accessToken: page, expiresAt: undefined };
+}
+
 // ------------------------------------------------------------------ publishing
 
 export type FbPublishMedia = { id: string; storagePath: string; mimeType: string; sizeBytes: number; fileName: string };
 
 export type FbPublishInput = {
   account: Pick<SocialAccount, "id" | "platformAccountId">;
-  /** The person's token (stored on the account). */
+  /** The token stored on the account: the Page's own, or the person's until the account's sync swaps it. */
   token: string;
   contentId: string;
   format: string;
@@ -336,7 +401,7 @@ export async function publishToFacebook(input: FbPublishInput, limits: FbTimeLim
   const clock = publishClock(limits.publishMs, outOfTime);
   const plan = fbPostType(input.format, input.media);
   if ("error" in plan) throw new FacebookError(plan.error, "client", 400);
-  const page = await pageToken(input.token, input.account.platformAccountId, clock.timeoutFor(limits.readMs));
+  const page = await publishingToken(input.token, input.account.platformAccountId, () => clock.timeoutFor(limits.readMs));
   const print = fingerprint(input);
   // An earlier attempt at this same version of the post (an edit makes it a new one).
   const earlier = input.state?.fingerprint === print ? input.state : null;

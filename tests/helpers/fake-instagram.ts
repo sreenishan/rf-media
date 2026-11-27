@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { createHmac } from "node:crypto";
 import { addDaysKey, ptDateKey, ptMidnight } from "@/lib/integrations/instagram-parse";
 
 /**
@@ -6,11 +7,15 @@ import { addDaysKey, ptDateKey, ptMidnight } from "@/lib/integrations/instagram-
  * installed as the global fetch. It records every call and lets a test queue failures. Daily insights
  * are generated from the requested range, so any window gives consistent numbers. Publishing follows
  * Meta's container flow: uploads, video processing (IN_PROGRESS for `videoChecks` status checks), and
- * an upload that can only be published once.
+ * an upload that can only be published once. System-user tokens never expire unless a test sets
+ * `systemUserTokenDays`; those can be renewed with Meta's system-user refresh ("refresh") or its token
+ * management API ("token_api").
  */
 export type FakeReply = { status: number; body?: unknown; headers?: Record<string, string> };
 /** "create" fails the next upload of any kind; "carousel" only the next carousel upload (made after its items). */
-type Endpoint = "code" | "debug" | "accounts" | "me" | "media" | "media_insights" | "user_insights" | "create" | "carousel" | "status" | "publish" | "permalink";
+type Endpoint =
+  | "code" | "debug" | "accounts" | "me" | "media" | "media_insights" | "user_insights" | "create" | "carousel" | "status" | "publish" | "permalink"
+  | "refresh" | "token_api";
 
 /** A publishing upload ("container"), as Instagram tracks it. */
 export type FakeContainer = {
@@ -62,6 +67,14 @@ export class FakeInstagram {
   managedBusinesses: { id: string; instagramIds: string[] }[] = [];
   /** The login configuration issues user tokens (short-lived, swapped for long-lived) instead of system-user tokens. */
   userTokens = false;
+  /** How long the configuration's system-user tokens last, in days. null: they never expire (Meta's default). */
+  systemUserTokenDays: number | null = null;
+  /** Tokens Meta no longer accepts (debug_token says is_valid: false; the token API refuses them). */
+  revokedTokens = new Set<string>();
+  /** New tokens issued by renewing, in order. */
+  renewedTokens: string[] = [];
+  /** The app secret the token management API checks appsecret_proof against (the test environment's). */
+  appSecret = "meta-test-secret";
   media: FakeMedia[] = [];
   /** Media whose full metric set is rejected (as for posts from before the account went professional). */
   noViews = new Set<string>();
@@ -93,6 +106,18 @@ export class FakeInstagram {
 
   private newId() {
     return `179${String(++this.seq).padStart(14, "0")}`;
+  }
+
+  /** Tokens a configuration issuing user tokens gives (the others are system-user tokens). */
+  private isUserToken(token: string) {
+    return token === "short-user-token" || token === "long-user-token";
+  }
+
+  /** A new system-user token, as renewing gives. */
+  private renew() {
+    const token = `system-user-token-${this.renewedTokens.length + 2}`;
+    this.renewedTokens.push(token);
+    return token;
   }
 
   /** POST /{ig-user-id}/media (create an upload) and /{ig-user-id}/media_publish. */
@@ -192,6 +217,14 @@ export class FakeInstagram {
     if (url.host !== "graph.facebook.com") return this.reply({ status: 404, body: { error: { message: `fake Instagram: no host ${url.host}` } } });
     // Unified login's code exchange: app ID and secret, no access token.
     if (/^\/v\d+\.\d+\/oauth\/access_token$/.test(path) && method === "GET") {
+      // Meta's system-user refresh: a new 60-day token for a valid system-user token.
+      if (q.get("grant_type") === "fb_exchange_token" && q.get("set_token_expires_in_60_days") === "true") {
+        const failed = this.queued("refresh");
+        if (failed) return failed;
+        const old = q.get("fb_exchange_token") ?? "";
+        if (!q.get("client_secret") || this.isUserToken(old) || this.revokedTokens.has(old)) return this.reply(graphError(400, 190, undefined, "Invalid OAuth access token"));
+        return this.ok({ access_token: this.renew(), token_type: "bearer", expires_in: 5_184_000 });
+      }
       // Swapping a short-lived user token for a long-lived one (configurations issuing user tokens).
       if (q.get("grant_type") === "fb_exchange_token") {
         if (!this.userTokens || q.get("fb_exchange_token") !== "short-user-token") return this.reply(graphError(400, 190, undefined, "Invalid OAuth access token"));
@@ -202,10 +235,29 @@ export class FakeInstagram {
     }
     if (!(method === "POST" ? form.get("access_token") : q.get("access_token"))) return this.reply({ status: 400, body: { error: { message: "An access token is required", code: 104 } } });
 
+    // Meta's token management API: a new token made from the business's current one.
+    const tokenApi = path.match(/^\/v\d+\.\d+\/(\w+)\/system_user_access_tokens$/);
+    if (tokenApi && method === "POST") {
+      const failed = this.queued("token_api");
+      if (failed) return failed;
+      const token = form.get("access_token") ?? "";
+      if (this.revokedTokens.has(token)) return this.reply(graphError(400, 190, 460, "Error validating access token: the session has been invalidated"));
+      if (!this.clientBusinessId || tokenApi[1] !== this.clientBusinessId) return this.reply(graphError(400, 100, 33, "Unsupported post request. Object does not exist"));
+      if (form.get("appsecret_proof") !== createHmac("sha256", this.appSecret).update(token).digest("hex")) return this.reply(graphError(400, 100, undefined, "Invalid appsecret_proof provided in the API argument"));
+      return this.ok({ access_token: this.renew() });
+    }
+
     if (method === "POST") return this.handlePublishing(path, form);
 
     if (/\/debug_token$/.test(path)) {
-      return this.queued("debug") ?? this.ok({ data: { app_id: q.get("access_token")?.split("|")[0], type: "SYSTEM_USER", is_valid: true, expires_at: 0, scopes: this.grantedScopes, granular_scopes: this.grantedScopes.map((scope) => ({ scope, target_ids: [this.profile.id] })) } });
+      const failed = this.queued("debug");
+      if (failed) return failed;
+      const input = q.get("input_token") ?? "";
+      const seconds = Math.floor(Date.now() / 1000);
+      const base = { app_id: q.get("access_token")?.split("|")[0], scopes: this.grantedScopes, granular_scopes: this.grantedScopes.map((scope) => ({ scope, target_ids: [this.profile.id] })) };
+      if (this.revokedTokens.has(input)) return this.ok({ data: { ...base, type: "SYSTEM_USER", is_valid: false, expires_at: 0, error: { code: 190, message: "The session has been invalidated." } } });
+      if (this.isUserToken(input)) return this.ok({ data: { ...base, type: "USER", is_valid: true, expires_at: seconds + (input === "short-user-token" ? 5400 : 5_184_000) } });
+      return this.ok({ data: { ...base, type: "SYSTEM_USER", is_valid: true, expires_at: this.systemUserTokenDays ? seconds + this.systemUserTokenDays * 86400 : 0 } });
     }
     if (path.endsWith("/me/assigned_instagram_accounts")) return this.queued("accounts") ?? this.ok({ data: [{ id: this.profile.id, username: this.profile.username }] });
     // Other places Meta may list the shared accounts (empty unless a test sets them).

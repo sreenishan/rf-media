@@ -2,15 +2,15 @@ import "server-only";
 import type { SocialAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { sha256 } from "@/lib/crypto";
+import { appSecretProof, sha256 } from "@/lib/crypto";
 import { stringList } from "@/lib/json";
 import { getObject, objectSize, putObjectAt, temporaryPublicUrl, variantPath } from "@/lib/media";
 import { safeProfileImage } from "@/lib/profile-image";
 import { cutText } from "@/lib/utils";
 import {
   addDaysKey, classifyGraphError, IG_INSIGHTS_SCOPE, IG_LIMITS, igFormat, igPostType, lastPtDays, metricValues, parseAssignedAccounts, parseCodeExchange,
-  parseContainerStatus, parseIgTime, parseProfile, parseTokenInfo, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay, tooFewFollowersForInsights,
-  unixSeconds, type IgErrorKind, type IgMedia, type IgPublishState, type InsightRow,
+  parseContainerStatus, parseIgTime, parseProfile, parseTokenInfo, parseTokenStatus, postStats, ptDateKey, ptMidnight, publishProblem, regainAccessMs, seriesByDay,
+  tooFewFollowersForInsights, unixSeconds, type IgErrorKind, type IgMedia, type IgPublishState, type InsightRow, type MetaRenewal,
 } from "@/lib/integrations/instagram-parse";
 
 /**
@@ -118,6 +118,74 @@ export async function exchangeInstagramCode(input: { code: string; redirectUri: 
     expiresAt: token.expiresAt ?? info?.expiresAt,
     scopes: info?.scopes.length ? info.scopes : input.fallbackScopes,
   };
+}
+
+/** Each call while renewing: renewing runs in the account's sync job, never in a publish. */
+const RENEW_CALL_MS = 10_000;
+/** How long a renewed token lasts when Meta doesn't say: the 60 days asked for. */
+const RENEWED_TOKEN_MS = 60 * DAY;
+
+const why = (err: unknown) => (err instanceof Error ? err.message : "unknown error");
+const rejected: MetaRenewal = { kind: "rejected", message: "Instagram no longer accepts this connection. Reconnect the account to keep publishing and syncing." };
+
+/**
+ * A new token for a connection whose token expires. With Unified login it's a business integration
+ * system user token: it never expires unless the login configuration was set to 60-day tokens. Such a
+ * token gets a new 60-day one from Meta's system-user refresh, which needs only the app's ID and secret.
+ * If that's refused, Meta's token management API, which the Unified login guide gives for refreshing,
+ * makes one from the current token (that call needs business_management). A person's token
+ * (configurations that issue user tokens) has no renewal: only signing in again replaces it, so it's
+ * kept, and owners are warned before it lapses.
+ * https://developers.facebook.com/docs/business-management-apis/system-users/install-apps-and-generate-tokens
+ * https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business#bisu-token-api
+ */
+export async function renewInstagramToken(token: string, app: { clientId: string; clientSecret: string }, now = Date.now()): Promise<MetaRenewal> {
+  const appToken = `${app.clientId}|${app.clientSecret}`;
+  const check = (t: string) => igRequest<unknown>(appToken, "/debug_token", { input_token: t }, { timeoutMs: RENEW_CALL_MS }).then(parseTokenStatus);
+  let status: Awaited<ReturnType<typeof check>>;
+  try {
+    status = await check(token);
+  } catch (err) {
+    return { kind: "failed", message: `Couldn't check the Instagram token: ${why(err)}` };
+  }
+  if (!status.valid) return rejected;
+  // Meta says it doesn't expire after all: only the stored date changes.
+  if (!status.expiresAt) return { kind: "renewed", accessToken: token, expiresAt: undefined };
+  if (status.type !== "SYSTEM_USER") return { kind: "kept" };
+
+  let fresh: { accessToken: string; expiresAt: Date | undefined } | null = null;
+  let refused = "";
+  try {
+    const refresh = { client_id: app.clientId, client_secret: app.clientSecret, grant_type: "fb_exchange_token", set_token_expires_in_60_days: "true", fb_exchange_token: token };
+    fresh = parseCodeExchange(await igRequest<unknown>("", "/oauth/access_token", refresh, { noToken: true, timeoutMs: RENEW_CALL_MS }), now);
+  } catch (err) {
+    refused = why(err);
+  }
+  if (!fresh) {
+    try {
+      // The token belongs to the business that connected: a new one is made from it, with the same
+      // assets and permissions.
+      const me = await igRequest<{ client_business_id?: unknown }>(token, "/me", { fields: "client_business_id" }, { timeoutMs: RENEW_CALL_MS });
+      const business = typeof me.client_business_id === "string" || typeof me.client_business_id === "number" ? String(me.client_business_id) : "";
+      if (!/^\d+$/.test(business)) return { kind: "failed", message: `Meta didn't renew the Instagram token: ${refused}` };
+      const made = await igRequest<{ access_token?: unknown }>(
+        token,
+        `/${business}/system_user_access_tokens`,
+        { appsecret_proof: appSecretProof(token, app.clientSecret), set_token_expires_in_60_days: "true" },
+        { method: "POST", timeoutMs: RENEW_CALL_MS },
+      );
+      if (typeof made.access_token !== "string" || !made.access_token) return { kind: "failed", message: "Meta didn't return a new Instagram token." };
+      fresh = { accessToken: made.access_token, expiresAt: undefined };
+    } catch (err) {
+      // These calls use the connection's own token: a refusal of it ends the connection.
+      if (err instanceof InstagramError && err.kind === "auth") return rejected;
+      return { kind: "failed", message: `Meta didn't renew the Instagram token: ${refused}; then ${why(err)}` };
+    }
+  }
+  // When the new token expires, as Meta reports it; otherwise the 60 days asked for.
+  const after = await check(fresh.accessToken).catch(() => null);
+  if (after && !after.valid) return { kind: "failed", message: "Meta issued a new Instagram token that it doesn't accept." };
+  return { kind: "renewed", accessToken: fresh.accessToken, expiresAt: after ? after.expiresAt : (fresh.expiresAt ?? new Date(now + RENEWED_TOKEN_MS)) };
 }
 
 const PROFILE_FIELDS = "id,username,name,profile_picture_url,followers_count";

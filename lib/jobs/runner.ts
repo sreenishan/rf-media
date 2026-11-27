@@ -9,7 +9,7 @@ import {
 import { publishContent, PublishError } from "@/lib/integrations/adapters";
 import { notify } from "@/lib/activity";
 import { getPlatform } from "@/lib/platforms";
-import { ensureAccessToken, markExpired, TokenError } from "@/lib/integrations/tokens";
+import { ensureAccessToken, markExpired, renewAccess, TokenError } from "@/lib/integrations/tokens";
 import { LinkedInError, syncLinkedInAccount } from "@/lib/integrations/linkedin";
 import { InstagramError, syncInstagramAccount } from "@/lib/integrations/instagram";
 import { deliverWebhook, WebhookError } from "@/lib/webhooks-send";
@@ -359,10 +359,14 @@ async function onPublishFailure(job: Job, message: string, retryAt: Date | null)
 }
 
 async function handleSync(socialAccountId: string): Promise<string> {
-  const account = await db.socialAccount.findUnique({ where: { id: socialAccountId } });
-  if (!account) return "skipped: account removed";
-  if (account.isDemo) return "skipped: demo account";
-  if (account.connectionStatus !== "connected") return `skipped: ${account.connectionStatus}`;
+  const found = await db.socialAccount.findUnique({ where: { id: socialAccountId } });
+  if (!found) return "skipped: account removed";
+  if (found.isDemo) return "skipped: demo account";
+  if (found.connectionStatus !== "connected") return `skipped: ${found.connectionStatus}`;
+  // Meta access is renewed here, before it can lapse: this job runs when the account is connected and
+  // then daily (scheduleDailySyncs). Never when publishing, which has no time to spare.
+  const account = await renewAccess(found);
+  if (!account) return "expired";
   let token: string;
   try {
     token = await ensureAccessToken(account);

@@ -33,6 +33,15 @@ export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+/**
+ * Meta's appsecret_proof: the access token signed with the app secret (HMAC-SHA256, hex), which some
+ * Graph API calls require to show they come from the app's server.
+ * https://developers.facebook.com/docs/graph-api/securing-requests
+ */
+export function appSecretProof(accessToken: string, appSecret: string): string {
+  return createHmac("sha256", appSecret).update(accessToken).digest("hex");
+}
+
 export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);

@@ -53,6 +53,32 @@ export function parseTokenInfo(json: unknown): { scopes: string[]; expiresAt: Da
   return { scopes, expiresAt: exp ? new Date(exp * 1000) : undefined, instagramIds: [...ids] };
 }
 
+/**
+ * debug_token, when renewing: whether Meta still accepts the token (only an explicit is_valid: false
+ * counts as no), what kind it is ("USER", "PAGE", "SYSTEM_USER"…), and when it expires (undefined:
+ * never; Meta writes expires_at 0). Throws when the reply doesn't describe a token.
+ */
+export function parseTokenStatus(json: unknown): { valid: boolean; type: string | null; expiresAt: Date | undefined } {
+  const data = isObj(json) && isObj(json.data) ? json.data : null;
+  if (!data) throw new Error("Meta didn't describe the token.");
+  const exp = num(data.expires_at);
+  return { valid: data.is_valid !== false, type: typeof data.type === "string" ? data.type.toUpperCase() : null, expiresAt: exp ? new Date(exp * 1000) : undefined };
+}
+
+/**
+ * What renewing a Meta connection's token came to (lib/integrations/tokens.ts renewAccess):
+ * - renewed: store this token. expiresAt undefined: it never expires.
+ * - kept: Meta offers nothing better for this token. It stays, with the usual warning before it lapses.
+ * - rejected: Meta no longer accepts the token, so only reconnecting helps.
+ * - failed: something went wrong on the way (Meta unavailable, a rate limit). The next sync tries again.
+ * Messages are for people and the server log: they never contain a token.
+ */
+export type MetaRenewal =
+  | { kind: "renewed"; accessToken: string; expiresAt: Date | undefined }
+  | { kind: "kept" }
+  | { kind: "rejected"; message: string }
+  | { kind: "failed"; message: string };
+
 /** The Instagram accounts the person shared when connecting (one token covers them all). */
 export function parseAssignedAccounts(json: unknown): { id: string; username: string | null }[] {
   const rows = isObj(json) && Array.isArray(json.data) ? json.data : [];
