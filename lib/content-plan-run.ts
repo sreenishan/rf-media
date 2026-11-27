@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { notify } from "@/lib/activity";
 import { toJson } from "@/lib/json";
 import { UserError } from "@/lib/action";
 import { loadBrandContext } from "@/lib/brand-context";
@@ -28,7 +29,8 @@ export async function draftPlanPost(contentId: string): Promise<string> {
   const entry = settings.outline.find((o) => o.id === item.id);
 
   try {
-    await assertCan(item.workspaceId, { meter: "ai_generation", write: true });
+    // Its generation was set aside when the plan was made, so only a used-up month stops it.
+    await assertCan(item.workspaceId, { meter: "ai_generation", write: true, planDraft: true });
   } catch (err) {
     // Quota or billing: retrying won't help until someone acts, so stop and say why.
     if (err instanceof UserError) throw new PublishError(err.message, false);
@@ -64,6 +66,8 @@ export async function draftPlanPost(contentId: string): Promise<string> {
     if (err instanceof AiBusyError) throw new JobDeferred("The AI service is busy, so this draft is waiting its turn.", 60_000);
     throw err;
   }
+  // Counted as soon as the AI answers: the call is spent even if the post changes while it's saved.
+  await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: gen.provider, model: gen.model, promptVersion: gen.promptVersion, contentPlanId: plan.id });
   // Check claims against the brand profile alone, so nothing the topic implied counts as confirmed.
   const c = flagUnsupportedClaims(
     { ...gen.content, reviewFlags: [] },
@@ -99,16 +103,36 @@ export async function draftPlanPost(contentId: string): Promise<string> {
   await db.contentActivity.create({
     data: { contentItemId: item.id, action: "created", note: `Drafted with AI for the plan “${plan.name}”.${c.rationale ? ` Why: ${c.rationale}` : ""}`.slice(0, 1000) },
   });
-  await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: gen.provider, model: gen.model, promptVersion: gen.promptVersion, contentPlanId: plan.id });
   // Plans created by auto-continue: send for approval, or schedule in fully automatic mode.
   const next = await afterPlanDraft(item.id);
   return next === "manual" ? "drafted" : `drafted, ${next === "automating" ? "finishing automatically" : "sent for approval"}`;
 }
 
-/** Shows the reason on the placeholder; after the last attempt it stays an idea the team can retry. */
+const RETRYING = "Retrying automatically.";
+
+/**
+ * Shows the reason on the placeholder; after the last attempt it stays an idea the team can retry.
+ * The first post of a plan to stop for good also tells owners and admins why, so a plan running on its
+ * own (fully automatic mode, auto-continue) never has posts quietly stuck as ideas.
+ */
 export async function onPlanDraftFailure(contentId: string, message: string, willRetry: boolean) {
-  await db.contentItem.updateMany({
+  const res = await db.contentItem.updateMany({
     where: { id: contentId, status: "idea" },
-    data: { lastError: willRetry ? `${message} Retrying automatically.` : message },
+    data: { lastError: willRetry ? `${message} ${RETRYING}` : message },
+  });
+  if (willRetry || !res.count) return;
+  const item = await db.contentItem.findUnique({ where: { id: contentId }, select: { workspaceId: true, contentPlanId: true } });
+  if (!item?.contentPlanId) return;
+  const alreadyStopped = await db.contentItem.count({
+    where: { contentPlanId: item.contentPlanId, id: { not: contentId }, status: "idea", lastError: { not: null }, NOT: { lastError: { endsWith: RETRYING } } },
+  });
+  if (alreadyStopped) return;
+  const plan = await db.contentPlan.findUnique({ where: { id: item.contentPlanId }, select: { id: true, name: true, createdById: true } });
+  if (!plan) return;
+  await notify(item.workspaceId, { userIds: [plan.createdById], roles: ["owner", "admin"] }, {
+    type: "automation",
+    title: `Some posts in “${plan.name}” couldn't be written`.slice(0, 200),
+    body: `${message} They're kept as ideas on their dates: retry them from the plan once this is sorted out.`.slice(0, 500),
+    link: `/app/studio/plan/${plan.id}`,
   });
 }

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { workspaceAction, UserError } from "@/lib/action";
 import { logAudit, notify } from "@/lib/activity";
-import { assertCan, recordUsage } from "@/lib/billing/entitlements";
+import { aiCreditsLeft, assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { enqueue } from "@/lib/jobs/queue";
 import { runPlanDrafts } from "@/lib/jobs/runner";
 import { scheduleAt } from "@/lib/content-schedule";
@@ -58,14 +58,24 @@ export const continuePlanDrafts = workspaceAction("content.create", idSchema, as
 /** Re-queues drafts that failed every attempt. Nothing that was already drafted or edited is touched. */
 export const retryPlanDrafts = workspaceAction("content.create", idSchema, async ({ id }, ctx) => {
   await getPlan(ctx, id);
-  await assertCan(ctx.workspace.id, { meter: "ai_generation", write: true });
-  const failed = await db.contentItem.findMany({ where: { contentPlanId: id, workspaceId: ctx.workspace.id, status: "idea", lastError: { not: null } }, select: { id: true } });
-  if (!failed.length) return { ok: true, message: "Nothing to retry." };
+  const ent = await assertCan(ctx.workspace.id, { meter: "ai_generation", write: true });
+  const stopped = await db.contentItem.findMany({
+    where: { contentPlanId: id, workspaceId: ctx.workspace.id, status: "idea", lastError: { not: null } },
+    select: { id: true },
+    orderBy: { scheduledAt: "asc" },
+  });
+  if (!stopped.length) return { ok: true, message: "Nothing to retry." };
+  // Each retried draft sets aside one AI generation, so retry only as many as there's room for (soonest
+  // first): the rest keep their reason instead of failing again on the limit.
+  const { left } = await aiCreditsLeft(ctx.workspace.id, ent.plan);
+  const failed = stopped.slice(0, left);
   await db.contentItem.updateMany({ where: { id: { in: failed.map((f) => f.id) } }, data: { lastError: null } });
   for (const f of failed) await enqueue("generate_plan_post", `plan-draft:${f.id}`, { contentId: f.id }, { workspaceId: ctx.workspace.id, maxAttempts: 3, rearm: true });
   draftInBackground();
   revalidatePath(`/app/studio/plan/${id}`);
-  return { ok: true, message: `Retrying ${failed.length} draft${failed.length === 1 ? "" : "s"}.` };
+  const rest = stopped.length - failed.length;
+  const more = rest ? ` ${rest} more need${rest === 1 ? "s" : ""} AI generations you don't have left this month.` : "";
+  return { ok: true, message: `Retrying ${failed.length} draft${failed.length === 1 ? "" : "s"}.${more}` };
 });
 
 /** Sends every finished draft in the plan for approval (approval mode). */

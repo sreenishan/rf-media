@@ -44,14 +44,20 @@ export function buildOutlinePrompt(slots: PlannedSlot[], brand: BrandContext, op
 /**
  * Asks the AI for one distinct topic per slot. Returns [] when no AI is configured or the call
  * fails: the plan then uses template topics, so a busy AI never blocks creating the plan.
+ * `ai` is set when the AI answered (one AI generation to count).
  */
-export async function outlineTopics(slots: PlannedSlot[], brand: BrandContext, opts: { goal: string; notes: string; recentTitles: string[] }): Promise<Topic[]> {
-  if (!slots.length) return [];
+export async function outlineTopics(
+  slots: PlannedSlot[],
+  brand: BrandContext,
+  opts: { goal: string; notes: string; recentTitles: string[] },
+): Promise<{ topics: Topic[]; ai: { provider: string; model: string } | null }> {
+  if (!slots.length) return { topics: [], ai: null };
   try {
     const res = await structuredCall(outlineSchema, OUTLINE_SYSTEM, buildOutlinePrompt(slots, brand, opts), { timeoutMs: 45_000, label: "plan" });
-    return res?.data.topics ?? [];
+    // `ai` says an AI call succeeded, so the caller counts it as one AI generation.
+    return res ? { topics: res.data.topics, ai: { provider: res.provider, model: res.model } } : { topics: [], ai: null };
   } catch (err) {
     console.error("[plan] outline failed; using template topics", err instanceof Error ? err.message : err);
-    return [];
+    return { topics: [], ai: null };
   }
 }

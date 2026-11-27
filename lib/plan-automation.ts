@@ -80,7 +80,11 @@ function brandLines(brand: BrandContext): string {
 
 type Post = { title: string; hook: string; caption: string; cta: string; script: string; altText: string; hashtags: string[]; format: string };
 
-/** May the workspace spend an AI generation now? Quota and billing problems mean "no", never an error. */
+/**
+ * May the workspace spend an AI generation now? Quota and billing problems mean "no", never an error.
+ * The fix and the photo are optional (each has a fallback without AI), so they only use generations
+ * that no plan draft has set aside: a plan's later posts are never left unwritten because of them.
+ */
 async function aiAllowed(workspaceId: string): Promise<boolean> {
   return assertCan(workspaceId, { meter: "ai_generation" }).then(
     () => true,
@@ -138,9 +142,10 @@ export async function automatePlanPost(contentId: string, now = new Date()): Pro
           [`<brand>`, brandLines(brand), `</brand>`, ``, `Problems:`, ...flags.map((f) => `- ${f}`), `- Any [placeholder] in square brackets`, ``, `Post:`, `Hook: ${post.hook}`, `Caption: ${post.caption}`, `Call to action: ${post.cta}`].join("\n"),
           { maxTokens: 1500, timeoutMs: 40_000, label: "plan-fix" },
         );
+        // Every answer is counted, even one with an empty caption that isn't used: the call was made.
+        if (res) await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: res.provider, model: res.model, kind: "plan_fix", contentPlanId: plan.id });
         if (res && res.data.caption.trim()) {
           post = { ...post, hook: res.data.hook.trim(), caption: res.data.caption.trim(), cta: res.data.cta.trim() };
-          await recordUsage(item.workspaceId, plan.createdById, "ai_generation", { provider: res.provider, model: res.model, kind: "plan_fix", contentPlanId: plan.id });
         }
       } catch (err) {
         if (err instanceof AiBusyError) throw new JobDeferred("The AI service is busy, so this post's automatic fix is waiting its turn.", 60_000);

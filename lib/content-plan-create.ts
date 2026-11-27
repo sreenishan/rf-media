@@ -6,7 +6,7 @@ import { UserError } from "@/lib/action";
 import { toJson } from "@/lib/json";
 import { loadBrandContext } from "@/lib/brand-context";
 import { outlineTopics } from "@/lib/ai/plan-outline";
-import { aiLimit, assertCan, usageThisMonth } from "@/lib/billing/entitlements";
+import { aiCreditsLeft, assertCan, recordUsage } from "@/lib/billing/entitlements";
 import { bestTimeFor } from "@/lib/analytics/queries";
 import { WINDOWS } from "@/lib/analytics/best-time";
 import { enqueue } from "@/lib/jobs/queue";
@@ -122,10 +122,12 @@ export async function createPlanFromInput(
     .map((s, index) => ({ ...s, index }));
   if (!slots.length) throw new UserError("Every time in this plan has already passed. Start tomorrow or choose later times.");
 
-  const used = await usageThisMonth(ws, "ai_generation");
-  const left = Math.max(0, aiLimit(ent.plan) - used);
+  // Every post's draft is one AI generation, set aside (lib/billing/entitlements) from the moment its job is
+  // queued. Generations other plans have set aside aren't free, so two plans can't both count on them.
+  const { left, reserved } = await aiCreditsLeft(ws, ent.plan);
   if (slots.length > left) {
-    throw new UserError(`This plan needs ${slots.length} AI drafts and you have ${left} left this month. Choose fewer days, accounts or posts per day.`);
+    const setAside = reserved ? ` (${reserved} more are set aside for posts other plans are still writing)` : "";
+    throw new UserError(`This plan needs ${slots.length} AI drafts and you have ${left} left this month${setAside}. Choose fewer days, accounts or posts per day.`);
   }
 
   const brand = await loadBrandContext(ws);
@@ -137,7 +139,11 @@ export async function createPlanFromInput(
   });
   const recentTitles = recent.map((r) => r.title).filter(Boolean);
   const goalLabel = GOALS.find((g) => g.value === input.goal)?.label ?? input.goal;
-  const aiTopics = await outlineTopics(slots, brand, { goal: goalLabel, notes: input.notes, recentTitles });
+  // The AI outline is one more generation: only when there's one to spare after the drafts, otherwise
+  // template topics, so the outline never takes a generation a draft needs.
+  const outlined = left > slots.length ? await outlineTopics(slots, brand, { goal: goalLabel, notes: input.notes, recentTitles }) : { topics: [], ai: null };
+  if (outlined.ai) await recordUsage(ws, userId, "ai_generation", { ...outlined.ai, kind: "plan_outline" });
+  const aiTopics = outlined.topics;
   const topics = assignTopics(slots, aiTopics, brand.productsServices, recentTitles);
 
   const planId = randomUUID();

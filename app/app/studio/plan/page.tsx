@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, CalendarRange } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { stringList } from "@/lib/json";
-import { aiLimit, getEntitlements, usageThisMonth } from "@/lib/billing/entitlements";
+import { aiLimit, aiReservedForPlans, getEntitlements, usageThisMonth } from "@/lib/billing/entitlements";
 import { bestTimeFor } from "@/lib/analytics/queries";
 import { addDays } from "@/lib/content-plan";
 import { dayKey } from "@/lib/time";
@@ -18,13 +18,14 @@ export default async function ContentPlansPage() {
   const ctx = await requireWorkspace("content.create");
   const ws = ctx.workspace.id;
   const tz = ctx.workspace.timezone;
-  const [accounts, pillars, campaigns, brand, ent, used, plans] = await Promise.all([
+  const [accounts, pillars, campaigns, brand, ent, used, reserved, plans] = await Promise.all([
     db.socialAccount.findMany({ where: { workspaceId: ws, connectionStatus: { not: "disconnected" } }, orderBy: { createdAt: "asc" } }),
     db.contentPillar.findMany({ where: { workspaceId: ws, active: true }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
     db.campaign.findMany({ where: { workspaceId: ws, status: { in: ["planned", "active"] } }, orderBy: { createdAt: "desc" }, select: { id: true, name: true } }),
     db.brandProfile.findUnique({ where: { workspaceId: ws } }),
     getEntitlements(ws),
     usageThisMonth(ws, "ai_generation"),
+    aiReservedForPlans(ws),
     db.contentPlan.findMany({ where: { workspaceId: ws }, orderBy: { createdAt: "desc" }, take: 10 }),
   ]);
   const best = accounts.length ? await bestTimeFor(ws, { accountIds: accounts.map((a) => a.id), timeZone: tz }) : null;
@@ -82,7 +83,8 @@ export default async function ContentPlansPage() {
         pillars={pillars}
         campaigns={campaigns}
         defaults={{ tone: brand?.tone ?? "friendly", language: languages[0] ?? "English", startDate: addDays(today, 1), minDate: today }}
-        ai={{ used, limit: aiLimit(ent.plan) }}
+        // Generations set aside for drafts other plans are still writing aren't free for a new plan.
+        ai={{ used: used + reserved, limit: aiLimit(ent.plan) }}
         bestTimesKnown={best?.status === "ok"}
         automatic={automatic}
       />
