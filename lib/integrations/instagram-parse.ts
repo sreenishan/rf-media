@@ -68,14 +68,15 @@ export function parseTokenStatus(json: unknown): { valid: boolean; type: string 
 /**
  * What renewing a Meta connection's token came to (lib/integrations/tokens.ts renewAccess):
  * - renewed: store this token. expiresAt undefined: it never expires.
- * - kept: Meta offers nothing better for this token. It stays, with the usual warning before it lapses.
+ * - kept: Meta offers nothing better for this token. It stays, with the usual warning before it lapses;
+ *   `reason` says why, for the server log.
  * - rejected: Meta no longer accepts the token, so only reconnecting helps.
  * - failed: something went wrong on the way (Meta unavailable, a rate limit). The next sync tries again.
  * Messages are for people and the server log: they never contain a token.
  */
 export type MetaRenewal =
   | { kind: "renewed"; accessToken: string; expiresAt: Date | undefined }
-  | { kind: "kept" }
+  | { kind: "kept"; reason: string }
   | { kind: "rejected"; message: string }
   | { kind: "failed"; message: string };
 

@@ -151,7 +151,7 @@ export async function renewInstagramToken(token: string, app: { clientId: string
   if (!status.valid) return rejected;
   // Meta says it doesn't expire after all: only the stored date changes.
   if (!status.expiresAt) return { kind: "renewed", accessToken: token, expiresAt: undefined };
-  if (status.type !== "SYSTEM_USER") return { kind: "kept" };
+  if (status.type !== "SYSTEM_USER") return { kind: "kept", reason: `Meta can't renew a ${status.type ?? "person's"} token without signing in again` };
 
   let fresh: { accessToken: string; expiresAt: Date | undefined } | null = null;
   let refused = "";

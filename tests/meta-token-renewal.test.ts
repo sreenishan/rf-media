@@ -137,8 +137,10 @@ describe("keeping a Facebook Page connected", () => {
     expect(fake.calls.some((c) => c.url.searchParams.get("fields") === "access_token")).toBe(false);
     // Nothing more to renew on later syncs.
     fake.calls = [];
-    expect(await sync(page.id)).toBe("profile verified");
+    const log = await logged(async () => expect(await sync(page.id)).toBe("profile verified"));
     expect(fake.calls).toHaveLength(0);
+    // The log says so, so no one has to read the database to know the Page can't lapse.
+    expect(log).toContain(`[tokens] Facebook Page access for account ${page.id} left as is: the stored token never expires`);
   });
 
   it("still publishes with a person's token the sync hasn't swapped yet, asking for the Page's token first", async () => {
@@ -159,9 +161,11 @@ describe("keeping a Facebook Page connected", () => {
   it("keeps the person's token when the Page's token would expire too", async () => {
     fake.pageTokenExpires = true;
     const page = await fbPage(fake.userToken, 59 * DAY);
-    await sync(page.id);
+    const log = await logged(() => sync(page.id));
     const after = await stored(page.id);
     expect(after).toMatchObject({ token: fake.userToken, tokenExpiresAt: page.tokenExpiresAt, connectionStatus: "connected" });
+    expect(log).toContain(`access for account ${page.id} kept (expires ${page.tokenExpiresAt!.toISOString()}): the Page's own token would expire too`);
+    for (const token of [fake.userToken, fake.pageToken]) expect(log).not.toContain(token);
   });
 
   it("marks the Page expired and tells the owners only when Facebook refuses the person's token", async () => {
@@ -217,8 +221,9 @@ describe("keeping an Instagram account connected", () => {
 
   it("leaves a token that never expires alone (Meta's default for Unified login)", async () => {
     const account = await connected("instagram", "system-user-token", null);
-    expect(await renewAccess(account)).toBe(account);
+    const log = await logged(async () => expect(await renewAccess(account)).toBe(account));
     expect(fake.calls).toHaveLength(0);
+    expect(log).toContain(`[tokens] Instagram access for account ${account.id} left as is: the stored token never expires`);
   });
 
   it("renews a 60-day system-user token once under 50 days are left, then syncs with the new one", async () => {

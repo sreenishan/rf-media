@@ -31,14 +31,21 @@ const RENEW_WITHIN_MS = 50 * DAY;
  * Returns the account as it now is, or null when it was marked expired.
  */
 export async function renewAccess(account: SocialAccount, now = Date.now()): Promise<SocialAccount | null> {
-  if (!renewalDue(account, now) || !env.META_APP_ID || !env.META_APP_SECRET) return account;
-  const app = { clientId: env.META_APP_ID, clientSecret: env.META_APP_SECRET };
+  const name = getPlatform(account.platform).name;
+  const meta = (account.platform === "facebook" || account.platform === "instagram") && !account.isDemo;
+  // Every sync of a Meta account says what happened to its access, so the log shows whether a token
+  // can lapse without anyone reading the database.
+  const skip = renewalSkip(account, now) ?? (!env.META_APP_ID || !env.META_APP_SECRET ? "META_APP_ID or META_APP_SECRET isn't set" : null);
+  if (skip) {
+    if (meta) console.info(`[tokens] ${name} access for account ${account.id} left as is: ${skip}`);
+    return account;
+  }
+  const app = { clientId: env.META_APP_ID!, clientSecret: env.META_APP_SECRET! };
   const token = decryptSecret(account.encryptedAccessToken!);
   const result =
     account.platform === "facebook"
       ? await lastingPageToken({ userToken: token, userTokenExpiresAt: account.tokenExpiresAt, pageId: account.platformAccountId, ...app }, now)
       : await renewInstagramToken(token, app, now);
-  const name = getPlatform(account.platform).name;
   switch (result.kind) {
     case "renewed": {
       const updated = await db.socialAccount.update({
@@ -59,20 +66,24 @@ export async function renewAccess(account: SocialAccount, now = Date.now()): Pro
       return account;
     }
     case "kept":
+      console.info(`[tokens] ${name} access for account ${account.id} kept (expires ${account.tokenExpiresAt!.toISOString()}): ${result.reason}`);
       return account;
   }
 }
 
 /**
- * Whether a Meta token is due: a Facebook person's token at once (it's swapped for the Page's), an
- * Instagram token once under 50 days are left. Tokens that don't expire, and ones that already have
- * (no token is renewed then: ensureAccessToken marks the account), are left alone.
+ * Why a token isn't due for renewing, or null when it is: a Facebook person's token is due at once (it's
+ * swapped for the Page's), an Instagram token once under 50 days are left. Tokens that don't expire, and
+ * ones that already have (no token is renewed then: ensureAccessToken marks the account), are left alone.
  */
-function renewalDue(a: SocialAccount, now: number): boolean {
-  if (a.isDemo || a.connectionStatus !== "connected" || !a.encryptedAccessToken || !a.tokenExpiresAt) return false;
+function renewalSkip(a: SocialAccount, now: number): string | null {
+  if (a.platform !== "facebook" && a.platform !== "instagram") return "not a Meta account";
+  if (a.isDemo || a.connectionStatus !== "connected" || !a.encryptedAccessToken) return "not connected";
+  if (!a.tokenExpiresAt) return "the stored token never expires";
   const left = a.tokenExpiresAt.getTime() - now;
-  if (left <= 0) return false;
-  return a.platform === "facebook" || (a.platform === "instagram" && left < RENEW_WITHIN_MS);
+  if (left <= 0) return `the token expired ${a.tokenExpiresAt.toISOString()}; only reconnecting helps`;
+  if (a.platform === "instagram" && left >= RENEW_WITHIN_MS) return `the token expires ${a.tokenExpiresAt.toISOString()}; it's renewed once under 50 days are left`;
+  return null;
 }
 
 /**

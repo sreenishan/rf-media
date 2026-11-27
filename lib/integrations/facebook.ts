@@ -196,7 +196,8 @@ export async function lastingPageToken(
   } catch (err) {
     return { kind: "failed", message: `Couldn't check the Page's token: ${why(err)}` };
   }
-  if (!status.valid || status.expiresAt) return { kind: "kept" };
+  if (!status.valid) return { kind: "kept", reason: "Meta says the Page's own token isn't valid, so the person's token stays" };
+  if (status.expiresAt) return { kind: "kept", reason: `the Page's own token would expire too (${status.expiresAt.toISOString()}), so the person's token stays` };
   return { kind: "renewed", accessToken: page, expiresAt: undefined };
 }
 
