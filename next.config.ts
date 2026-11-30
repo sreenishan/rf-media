@@ -4,6 +4,8 @@ const hosted = !!process.env.APP_ENV && process.env.APP_ENV !== "local";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Browser error tracking uses the same Sentry project as the server: one setting (SENTRY_DSN) turns on both.
+  env: { NEXT_PUBLIC_SENTRY_DSN: process.env.SENTRY_DSN ?? "", NEXT_PUBLIC_APP_ENV: process.env.APP_ENV ?? "local" },
   // Self-contained server bundle for Docker images (ignored by Vercel).
   output: "standalone",
   experimental: { serverActions: { bodySizeLimit: "25mb" } },

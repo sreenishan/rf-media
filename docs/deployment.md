@@ -156,3 +156,15 @@ If your bucket has the older policy with only `PUT`, add `GET` and `HEAD` to it.
 - **Logs:** start-up prints `[startup] RF Media <env> · storage=… · ai=…`. Job results are returned by `/api/jobs/run`.
 - **Rolling back:** redeploy the previous build. Migrations are additive; avoid destructive schema changes without a two-step deploy.
 - **Monitoring:** point an uptime monitor at `/api/health`. Adding an error tracker (e.g. Sentry) is recommended before production.
+
+## Error tracking (Sentry, optional)
+
+RF Media reports errors to [Sentry](https://sentry.io) when `SENTRY_DSN` is set. Without it, errors go to the server log only.
+
+1. Create a Sentry account and a project (platform: Next.js). Skip Sentry's setup wizard: the code is already in place.
+2. Copy the project's DSN (Settings → Client Keys) and add it as `SENTRY_DSN` in the host's environment variables (Vercel: Settings → Environment Variables), then redeploy. The browser gets the same DSN at build time; a DSN isn't a secret.
+3. The server's start-up line then ends with `errors=sentry`.
+
+What's reported: unhandled server errors, errors shown on the error pages, uncaught browser errors, and every `console.error` line on the server, which is how the scheduler, syncs and publishing report failures they've caught. Not sent: request bodies, cookies, IP addresses, performance traces or session replays. Source maps aren't uploaded, so browser stack traces show minified names.
+
+Code: `instrumentation.ts` (server), `instrumentation-client.ts` (browser), `components/error-view.tsx` and `app/global-error.tsx`.

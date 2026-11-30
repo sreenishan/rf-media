@@ -1,10 +1,17 @@
 "use client";
 
+import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
+
 /**
  * Last resort when the root layout itself fails: it replaces the whole document, so it can't rely on
  * the app's styles or fonts and keeps to plain inline styles.
  */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  // Reported to error tracking when it's on (SENTRY_DSN); otherwise this does nothing.
+  useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
   return (
     <html lang="en">
       <body style={{ margin: 0, minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif", background: "#f8f8f7", color: "#1d1a26" }}>

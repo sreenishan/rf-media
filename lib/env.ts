@@ -13,6 +13,8 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   ENCRYPTION_KEY: z.string().min(1, "ENCRYPTION_KEY is required (32 bytes, base64)"),
   CRON_SECRET: z.string().optional(),
+  /** Sentry project DSN. Unset = errors go to the server log only (see instrumentation.ts). */
+  SENTRY_DSN: z.string().url().optional(),
   /** Comma-separated emails allowed into the internal /admin dashboard (verified accounts only). */
   SUPERADMIN_EMAILS: z.string().default(""),
   ANTHROPIC_API_KEY: apiKey,

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +13,8 @@ import { Button } from "@/components/ui/button";
 export function ErrorView({ error, reset, homeHref = "/app" }: { error: Error & { digest?: string }; reset: () => void; homeHref?: string }) {
   React.useEffect(() => {
     console.error("[page error]", error.digest ?? "", error.message);
+    // Reported to error tracking when it's on (SENTRY_DSN); otherwise this does nothing.
+    Sentry.captureException(error);
   }, [error]);
   return (
     <div role="alert" className="mx-auto flex max-w-md flex-col items-center px-4 py-16 text-center">
