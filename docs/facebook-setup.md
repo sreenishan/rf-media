@@ -53,7 +53,11 @@ Redeploy so the new settings take effect.
 
 ## 3. Connect and check
 
-**Social accounts → Facebook Page → Connect**, sign in with Facebook, choose the Page(s) to share, and allow access. Each Page you chose is added with its name and picture. Its **What works** list shows whether posts will publish directly and why.
+**Social accounts → Facebook Page → Connect**, sign in with Facebook, choose the Page(s) to share, and allow access. Each Page you chose and can post to is added with its name and picture. Its **What works** list shows whether posts will publish directly and why.
+
+**Pages you can't post to aren't connected.** Facebook lists what you may do on each Page as tasks; posting needs **Create content** (`CREATE_CONTENT`). A Page you shared without that task is left out, and Social accounts says how many were left out and why (a count; Page names are never put in the address). Ask someone with full control of the Page to give you that access in the Page's settings on Facebook, then connect again. Such a Page doesn't use up one of the plan's account places. If Facebook's reply doesn't list tasks for a Page at all, the Page is connected as before.
+
+If the Page is **already connected** and you reconnect with a login that can't post to it, the connection is left exactly as it was: the stored access may be a colleague's that still works, and yours would replace it with one that can't post. The Page then shows a note saying a reconnect was turned away (until its next sync), and the refusal is in the audit log (`social_account.reconnect_refused`). If the stored access no longer works either, the next publish or sync says so and marks the Page as usual (see above).
 
 ## 4. Publishing
 
@@ -102,4 +106,5 @@ Submit `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` for *
 - `lib/integrations/facebook.ts`: sign-in, Pages, the Page token, publishing and lost-reply recovery
 - `lib/integrations/facebook-parse.ts`: post types, media rules and response parsing (no network)
 - `lib/integrations/tokens.ts` (`renewAccess`, called by the sync job in `lib/jobs/runner.ts`): swapping the person's token for the Page's
-- `tests/facebook-publish.test.ts` and `tests/meta-token-renewal.test.ts`, run against a stand-in for Facebook (`tests/helpers/fake-facebook.ts`)
+- `app/api/oauth/[platform]/callback/route.ts`: which of the Pages shared at sign-in are connected
+- `tests/facebook-publish.test.ts`, `tests/facebook-connect.test.ts` and `tests/meta-token-renewal.test.ts`, run against a stand-in for Facebook (`tests/helpers/fake-facebook.ts`)

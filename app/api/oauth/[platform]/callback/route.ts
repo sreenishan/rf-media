@@ -11,6 +11,10 @@ import { enqueue } from "@/lib/jobs/queue";
 import { env } from "@/lib/env";
 import { getEntitlements } from "@/lib/billing/entitlements";
 
+/** Shown on a connected Page after a reconnect by someone who can't post to it; the next sync replaces it. */
+const RECONNECT_REFUSED =
+  "The last reconnect didn't change this Page: the Facebook login used doesn't have the “Create content” permission on it, so the earlier connection was kept. If posts fail, ask someone with full control of the Page to reconnect it.";
+
 export async function GET(req: Request, { params }: { params: Promise<{ platform: string }> }) {
   const { platform: raw } = await params;
   const url = new URL(req.url);
@@ -39,10 +43,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
     // Respect the plan's account limit: reconnecting existing accounts is always allowed.
     const ent = await getEntitlements(ctx.workspace.id);
     const existing = await db.socialAccount.findMany({ where: { workspaceId: ctx.workspace.id, connectionStatus: { not: "disconnected" } }, select: { platform: true, platformAccountId: true } });
+    const isExisting = (p: { platformAccountId: string }) => existing.some((e) => e.platform === platform && e.platformAccountId === p.platformAccountId);
+    // Accounts this sign-in can't post to (a Facebook Page without the "Create content" task) aren't
+    // connected: every post would fail when it's due. One that's already connected is left exactly as it
+    // is: its stored access may be a colleague's, which still works, and this sign-in's would replace it
+    // with one that can't post. A note on the account says a reconnect was turned away.
+    const blocked = profiles.filter((p) => p.cannotPublish);
+    const kept = blocked.filter(isExisting);
+    for (const p of kept) {
+      const where = { workspaceId_platform_platformAccountId: { workspaceId: ctx.workspace.id, platform, platformAccountId: p.platformAccountId } };
+      const account = await db.socialAccount.update({ where, data: { lastError: RECONNECT_REFUSED } });
+      await logAudit(ctx.workspace.id, ctx.user.id, "social_account.reconnect_refused", "social_account", account.id, { platform, reason: "no_create_content_task" });
+    }
+    const notConnected = blocked.length - kept.length;
     let slots = ent.plan.limits.accounts - existing.length;
     let skipped = 0;
     const allowed = profiles.filter((p) => {
-      if (existing.some((e) => e.platform === platform && e.platformAccountId === p.platformAccountId)) return true;
+      if (p.cannotPublish) return false;
+      if (isExisting(p)) return true;
       if (slots > 0) return slots-- > 0;
       skipped++;
       return false;
@@ -72,7 +90,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       await logAudit(ctx.workspace.id, ctx.user.id, "social_account.connected", "social_account", account.id, { platform, scopes: tokens.scopes });
       await enqueue("sync_account", `sync:${account.id}:${Date.now()}`, { socialAccountId: account.id }, { workspaceId: ctx.workspace.id });
     }
-    return back(`connected=${allowed.length}${skipped ? `&skipped=${skipped}` : ""}`);
+    // Counts only: names stay out of the address.
+    return back(`connected=${allowed.length}${skipped ? `&skipped=${skipped}` : ""}${notConnected ? `&no_post=${notConnected}` : ""}${kept.length ? `&kept=${kept.length}` : ""}`);
   } catch (err) {
     console.error("[oauth] callback failed", platform, (err as Error).message);
     return back("error=exchange");

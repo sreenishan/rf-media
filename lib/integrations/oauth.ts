@@ -163,7 +163,15 @@ export async function refreshToken(platform: PlatformId, refresh: string): Promi
   };
 }
 
-export type ExternalProfile = { platformAccountId: string; username: string; displayName: string; accountType: string; imageUrl?: string | null };
+export type ExternalProfile = {
+  platformAccountId: string;
+  username: string;
+  displayName: string;
+  accountType: string;
+  imageUrl?: string | null;
+  /** The person who signed in can't post to this account (a Facebook Page without the "Create content" task), so it isn't connected. */
+  cannotPublish?: true;
+};
 
 /** Identify the connected account. Only identifiers are stored — never passwords. */
 export async function fetchProfile(platform: PlatformId, accessToken: string, grantedScopes: string[] = []): Promise<ExternalProfile[]> {

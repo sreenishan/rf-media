@@ -9,7 +9,7 @@ import {
 } from "@/lib/integrations/instagram-parse";
 import { publishClock, type PublishClock } from "@/lib/integrations/publish-clock";
 import {
-  FB_LIMITS, fbPostType, parsePages, parsePageToken, parseRecent, safePostUrl, sameText,
+  FB_LIMITS, fbPageCanPost, fbPostType, parsePages, parsePageToken, parseRecent, safePostUrl, sameText,
   type FbPostType, type FbPublishState,
 } from "@/lib/integrations/facebook-parse";
 
@@ -121,10 +121,21 @@ export async function exchangeFacebookCode(input: { code: string; redirectUri: s
   };
 }
 
-/** The Pages the person manages and shared at sign-in. */
+/**
+ * The Pages the person manages and shared at sign-in. A Page they can't post to (no "Create content"
+ * task) is marked cannotPublish, so connecting leaves it out instead of adding a Page whose every post
+ * would fail.
+ */
 export async function fetchFacebookPages(token: string) {
   const pages = parsePages(await fbRequest<unknown>(token, "/me/accounts", { fields: "id,name,picture{url},tasks", limit: 100 }));
-  return pages.map((p) => ({ platformAccountId: p.id, username: p.name, displayName: p.name, accountType: "page", imageUrl: p.pictureUrl }));
+  return pages.map((p) => ({
+    platformAccountId: p.id,
+    username: p.name,
+    displayName: p.name,
+    accountType: "page",
+    imageUrl: p.pictureUrl,
+    ...(fbPageCanPost(p) ? {} : { cannotPublish: true as const }),
+  }));
 }
 
 /** The Page's own token, which every Page call needs. Fails when the person no longer manages the Page. */

@@ -60,7 +60,16 @@ export function facebookMediaIssues(format: string, media: FbMediaFacts[], direc
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const idOf = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
-export type FbPage = { id: string; name: string; pictureUrl: string | null; tasks: string[] };
+/** `tasks` is null when Facebook's reply left the field out (older replies may), and a list otherwise. */
+export type FbPage = { id: string; name: string; pictureUrl: string | null; tasks: string[] | null };
+
+/**
+ * Whether the person who signed in can post as the Page. Meta lists what they may do on it as tasks
+ * (ADVERTISE, ANALYZE, CREATE_CONTENT, MESSAGING, MODERATE, MANAGE), and posting needs CREATE_CONTENT.
+ * A reply without the field says nothing either way, so the Page isn't turned away for it.
+ * https://developers.facebook.com/docs/pages-api/overview#tasks
+ */
+export const fbPageCanPost = (page: Pick<FbPage, "tasks">) => page.tasks === null || page.tasks.includes(FB_CREATE_TASK);
 
 /** /me/accounts: the Pages the person manages and shared with RF Media. */
 export function parsePages(json: unknown): FbPage[] {
@@ -69,7 +78,7 @@ export function parsePages(json: unknown): FbPage[] {
     .filter(isObj)
     .map((r) => {
       const pic = isObj(r.picture) && isObj(r.picture.data) && typeof r.picture.data.url === "string" ? r.picture.data.url : null;
-      const tasks = Array.isArray(r.tasks) ? r.tasks.filter((t): t is string => typeof t === "string") : [];
+      const tasks = Array.isArray(r.tasks) ? r.tasks.filter((t): t is string => typeof t === "string") : null;
       return { id: idOf(r.id), name: typeof r.name === "string" ? r.name : idOf(r.id), pictureUrl: pic, tasks };
     })
     .filter((p) => p.id);

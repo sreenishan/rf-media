@@ -29,6 +29,10 @@ export class FakeFacebook {
   pageTokenExpires = false;
   /** Permissions the sign-in granted, as debug_token reports them. */
   grantedScopes = ["pages_show_list", "pages_read_engagement", "pages_manage_posts"];
+  /** What the person may do on the Page, as /me/accounts lists it; null leaves the field out of the reply. */
+  pageTasks: string[] | null = ["ADVERTISE", "ANALYZE", "CREATE_CONTENT", "MESSAGING", "MODERATE", "MANAGE"];
+  /** More Pages the person shared at sign-in, listed after the main one (only /me/accounts knows them). */
+  otherPages: { id: string; name: string; tasks: string[] | null }[] = [];
   /** Whether the person can still get the Page's token (they manage the Page and shared it). */
   pageAccess = true;
   /** Everything posted to the Page, newest first. */
@@ -197,7 +201,9 @@ export class FakeFacebook {
     // Calls made with the person's token: their Pages, and each Page's own token.
     if (token === this.userToken) {
       if (path === "/me/accounts") {
-        return this.queued("accounts") ?? this.ok({ data: [{ id: this.pageId, name: this.pageName, tasks: ["ADVERTISE", "ANALYZE", "CREATE_CONTENT", "MESSAGING", "MODERATE", "MANAGE"], picture: { data: { url: "https://scontent.xx.fbcdn.net/p.jpg" } } }] });
+        const picture = { data: { url: "https://scontent.xx.fbcdn.net/p.jpg" } };
+        const row = (p: { id: string; name: string; tasks: string[] | null }) => ({ id: p.id, name: p.name, ...(p.tasks ? { tasks: p.tasks } : {}), picture });
+        return this.queued("accounts") ?? this.ok({ data: [{ id: this.pageId, name: this.pageName, tasks: this.pageTasks }, ...this.otherPages].map(row) });
       }
       if (path === `/${this.pageId}` && q.get("fields") === "access_token") {
         const failed = this.queued("page_token");

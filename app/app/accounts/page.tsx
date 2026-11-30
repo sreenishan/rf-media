@@ -38,9 +38,13 @@ const STATUS: Record<string, { label: string; tone: "success" | "warning" | "dan
   disconnected: { label: "Disconnected", tone: "neutral" },
 };
 
-export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; skipped?: string }> }) {
+export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; skipped?: string; no_post?: string; kept?: string }> }) {
   const ctx = await requireWorkspace();
   const sp = await searchParams;
+  // What the sign-in's return reported, as counts: accounts connected, left out by the plan's limit,
+  // Facebook Pages not connected because the person can't post to them, and such Pages left as they were.
+  const count = (v: string | undefined) => (v && /^\d{1,4}$/.test(v) ? Number(v) : 0);
+  const [connected, skipped, noPost, kept] = [count(sp.connected), count(sp.skipped), count(sp.no_post), count(sp.kept)];
   const [accounts, ent] = await Promise.all([
     db.socialAccount.findMany({ where: { workspaceId: ctx.workspace.id }, orderBy: [{ connectionStatus: "asc" }, { createdAt: "asc" }] }),
     getEntitlements(ctx.workspace.id),
@@ -65,10 +69,27 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           {ERRORS[sp.error] ?? "Something went wrong connecting the account."}
         </Notice>
       )}
-      {sp.connected && (
-        <Notice tone="success" icon={CheckCircle2} role="status" title={`Connected ${sp.connected} account${sp.connected === "1" ? "" : "s"}.`}>
+      {sp.connected && connected > 0 && (
+        <Notice tone="success" icon={CheckCircle2} role="status" title={`Connected ${connected} account${connected === 1 ? "" : "s"}.`}>
           Your first sync is queued.
-          {sp.skipped && ` ${sp.skipped} more couldn't be added because of your plan's account limit.`}
+          {skipped > 0 && ` ${skipped} more couldn't be added because of your plan's account limit.`}
+        </Notice>
+      )}
+      {sp.connected && connected === 0 && skipped > 0 && (
+        <Notice tone="warning" icon={AlertTriangle} role="alert" title="Nothing was connected.">
+          {skipped} account{skipped === 1 ? "" : "s"} couldn't be added because of your plan's account limit.
+        </Notice>
+      )}
+      {noPost > 0 && (
+        <Notice tone="warning" icon={AlertTriangle} role="alert" title={`Not connected: ${noPost} Facebook Page${noPost === 1 ? "" : "s"} you can't post to.`}>
+          You need the “Create content” permission on {noPost === 1 ? "that Page" : "those Pages"} for RF Media to publish there. Ask someone with full control of the Page to give you that
+          access in the Page's settings on Facebook, then connect again.
+        </Notice>
+      )}
+      {kept > 0 && (
+        <Notice tone="warning" icon={AlertTriangle} role="alert" title={`Not reconnected: ${kept} Facebook Page${kept === 1 ? "" : "s"} you can't post to.`}>
+          Your Facebook login doesn't have the “Create content” permission on {kept === 1 ? "a Page that's" : "Pages that are"} already connected, so the earlier connection was left as it
+          was. {kept === 1 ? "It's" : "They're"} marked in the list below. If posts to {kept === 1 ? "it" : "them"} fail, ask someone with full control of the Page to reconnect.
         </Notice>
       )}
 
