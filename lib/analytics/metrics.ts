@@ -12,7 +12,33 @@ export const FORMULAS = {
   followerChange: "Followers on the last day of the period − followers on the first day",
   reach: "Unique accounts reached, as reported by the platform",
   clickThrough: "Link clicks ÷ reach × 100",
+  reachDailySum:
+    "Each day's reach (unique accounts reached that day, as the platform reports it), added up over the days and accounts in the period. Someone reached on three days counts three times, so this is not the number of different people reached.",
+  reachPostSum: "Each post's reach, added up. Someone reached by two posts counts twice, so this is not the number of different people reached.",
+  reachSum: "Reach figures reported by the platform, added up over the period. People reached more than once are counted each time, so this is not the number of different people reached.",
 };
+
+/** Where a period's reach total comes from: daily account reach added up, each post's reach added up, or nothing reported. */
+export type ReachKind = "daily" | "posts" | "none";
+
+/** A name for the period's reach total that says it is a sum. `undefined`: a report saved before the kind was recorded. */
+export function reachLabel(kind: ReachKind | undefined): string {
+  return kind === "daily" ? "Daily reach, added up" : kind === "posts" ? "Post reach, added up" : kind === "none" ? "Reach" : "Reach, added up";
+}
+
+export function reachTip(kind: ReachKind | undefined): string {
+  return kind === "daily" ? FORMULAS.reachDailySum : kind === "posts" ? FORMULAS.reachPostSum : kind === "none" ? FORMULAS.reach : FORMULAS.reachSum;
+}
+
+/**
+ * A name for the impressions figures given the platforms whose numbers are in them. Instagram retired
+ * impressions in 2025 and its views fill the same field, so the two are named apart, or together when mixed.
+ */
+export function impressionsLabel(platforms: Iterable<string>): string {
+  const set = new Set(platforms);
+  if (!set.has("instagram")) return "Impressions";
+  return set.size === 1 ? "Views" : "Views / impressions";
+}
 
 export type PostMetrics = {
   reach: number | null;

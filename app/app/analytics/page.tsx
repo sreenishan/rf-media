@@ -4,7 +4,7 @@ import { requireWorkspace } from "@/lib/workspace";
 import { overview, rangeFromParam } from "@/lib/analytics/queries";
 import { FORMULAS, aggregateEngagementRate, engagementRate, engagements } from "@/lib/analytics/metrics";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
-import { formatInZone } from "@/lib/time";
+import { formatInZone, zoneCity } from "@/lib/time";
 import { cn, formatNumber, formatPercent } from "@/lib/utils";
 import { PageHeader, Stat, EmptyState, Table, Td, Th } from "@/components/ui/misc";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -30,7 +30,7 @@ const SORTS = [
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const ctx = await requireWorkspace("analytics.view");
   const sp = await searchParams;
-  const range = rangeFromParam(sp.range);
+  const range = rangeFromParam(sp.range, ctx.workspace.timezone);
   const ov = await overview(ctx.workspace.id, range, sp.account ? [sp.account] : undefined);
   const tz = ctx.workspace.timezone;
   const allAccounts = sp.account
@@ -50,7 +50,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   if (ov.totals.reachChange !== null && Math.abs(ov.totals.reachChange) >= 10) {
     const postDiff = ov.totals.posts - ov.totals.postsPrev;
     notes.push(
-      `Reach is ${ov.totals.reachChange > 0 ? "up" : "down"} ${Math.abs(ov.totals.reachChange).toFixed(0)}% compared with the previous ${range.days} days.` +
+      `${ov.labels.reach} is ${ov.totals.reachChange > 0 ? "up" : "down"} ${Math.abs(ov.totals.reachChange).toFixed(0)}% compared with the previous ${range.days} days.` +
         (postDiff !== 0 ? ` You published ${Math.abs(postDiff)} ${postDiff > 0 ? "more" : "fewer"} posts (${ov.totals.posts} vs ${ov.totals.postsPrev}), which is a likely contributor.` : " Posting volume was the same, so content or timing may explain the difference."),
     );
   }
@@ -126,11 +126,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
             <Stat label="Posts published" value={ov.totals.posts} hint={`${ov.totals.postsPrev} in previous ${range.days}d`} icon={Send} />
             <Stat
-              label="Reach"
+              label={ov.labels.reach}
               value={formatNumber(ov.totals.reach, { compact: true })}
               delta={ov.totals.reachChange !== null ? { value: ov.totals.reachChange } : null}
               hint={`vs prev. ${range.days}d`}
-              tip={FORMULAS.reach}
+              tip={ov.labels.reachTip}
               icon={Eye}
             />
             <Stat label="Engagements" value={formatNumber(ov.totals.engagements, { compact: true })} tip={FORMULAS.engagements} icon={Heart} hint="Calculated" />
@@ -174,9 +174,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           )}
 
           <Card className="mb-6">
-            <CardHeader title="Trends" description="Daily totals. Reach and followers are platform-reported; engagements are summed from posts published that day." />
+            <CardHeader title="Trends" description={`Daily totals. Reach, ${ov.labels.impressions.toLowerCase()} and followers are platform-reported, on each platform's own days (Instagram's run midnight to midnight Pacific time, LinkedIn's in UTC); engagements are summed from posts published that day in ${zoneCity(tz)} time.`} />
             <CardBody>
-              <TrendChart data={ov.trend} metrics={ov.trendMetrics} height={260} />
+              <TrendChart data={ov.trend} metrics={ov.trendMetrics} labels={{ impressions: ov.labels.impressions }} height={260} />
               <DataSource className="mt-4" source="Platform-reported" syncedAt={ov.lastSync} sample={`${ov.accounts.length} account${ov.accounts.length === 1 ? "" : "s"}, ${ov.totals.posts} posts`} />
             </CardBody>
           </Card>
@@ -213,7 +213,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <HashtagInsightsCard result={hashtagPerformance(ov.posts)} />
 
           <Card className="mb-6">
-            <CardHeader title="Accounts" description="Per-account summary for this period. Post reach adds up each post's reach, so it can differ from the account Reach total above." />
+            <CardHeader title="Accounts" description="Per-account summary for this period. Post reach adds up each post's reach, so it can differ from the reach total above." />
             <div className="hidden md:block">
               <Table>
                 <thead>
@@ -368,7 +368,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             {posts.length > 50 && <p className="border-t border-border px-5 py-3 text-xs text-muted">Showing 50 of {posts.length}. Export CSV for the full list.</p>}
           </Card>
           <p className="mt-4 flex items-start gap-1.5 text-xs text-muted">
-            <Info className="mt-px size-3.5 shrink-0" aria-hidden /> Metrics differ by platform (e.g. LinkedIn reports impressions rather than reach for some post types). Missing metrics show as “—” and are never estimated.
+            <Info className="mt-px size-3.5 shrink-0" aria-hidden /> Metrics differ by platform (e.g. LinkedIn reports impressions rather than reach for some post types, and Instagram reports views in place of impressions). Periods are counted in whole days in your workspace’s time zone, today included. Missing metrics show as “—” and are never estimated.
           </p>
         </>
       )}

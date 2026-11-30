@@ -16,6 +16,8 @@ export type ReportData = {
   hasDemo: boolean;
   accounts: { platform: string; name: string; isDemo: boolean }[];
   totals: Awaited<ReturnType<typeof overview>>["totals"];
+  /** What the trend's impressions series holds ("Views" for Instagram). Missing in reports saved before it was recorded. */
+  impressionsLabel?: string;
   trend: { date: string; reach: number; impressions?: number; engagements: number; followers: number }[];
   byFormat: { key: string; posts: number; engagementRate: number | null }[];
   byPillar: { key: string; posts: number; engagementRate: number | null }[];
@@ -31,7 +33,7 @@ export const createReport = workspaceAction(
   z.object({ title: z.string().trim().min(2, "Give the report a title").max(120), days: z.enum(["7", "30", "90"]), notes: z.string().trim().max(2000).default("") }),
   async ({ title, days, notes }, ctx) => {
     const ws = ctx.workspace.id;
-    const range = rangeFromParam(days);
+    const range = rangeFromParam(days, ctx.workspace.timezone);
     const ov = await overview(ws, range);
     if (!ov.accounts.length) throw new UserError("Connect an account before creating reports.");
     const ent = await getEntitlements(ws);
@@ -47,6 +49,7 @@ export const createReport = workspaceAction(
       hasDemo: ov.hasDemo,
       accounts: ov.accounts.map((a) => ({ platform: a.platform, name: a.displayName, isDemo: a.isDemo })),
       totals: ov.totals,
+      impressionsLabel: ov.labels.impressions,
       trend: ov.trend,
       byFormat: ov.byFormat.map(({ key, posts, engagementRate }) => ({ key, posts, engagementRate })),
       byPillar: ov.byPillar.map(({ key, posts, engagementRate }) => ({ key, posts, engagementRate })),

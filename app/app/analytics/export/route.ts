@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     return new Response(e instanceof ForbiddenError ? e.message : "Forbidden", { status: 403 });
   }
   const url = new URL(req.url);
-  const range = rangeFromParam(url.searchParams.get("range") ?? undefined);
+  const range = rangeFromParam(url.searchParams.get("range") ?? undefined, ctx.workspace.timezone);
   const account = url.searchParams.get("account");
   const posts = await loadPosts(ctx.workspace.id, { accountIds: account ? [account] : undefined, from: range.from, to: range.to });
   const header = ["published_at_utc", "platform", "account", "format", "pillar", "caption", "reach", "impressions", "likes", "comments", "shares", "saves", "video_views", "link_clicks", "engagements", "engagement_rate_pct", "source"];
@@ -46,7 +46,7 @@ export async function GET(req: Request) {
   return new Response(`﻿${csv}`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="analytics-${range.days}d-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Content-Disposition": `attachment; filename="analytics-${range.days}d-${range.toDay}.csv"`,
     },
   });
 }

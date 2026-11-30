@@ -13,8 +13,8 @@ import { createReport, deleteReport } from "./actions";
 /** Default title that names the selected period, e.g. "Performance report — 4 Oct – 3 Nov 2026". */
 function suggestedTitle(days: number, timeZone?: string) {
   const end = new Date();
-  // Same rule as the server's rangeFromParam: the period counts back from now.
-  const start = new Date(end.getTime() - days * 86_400_000);
+  // Same rule as the server's rangeFromParam: today and the days before it, so N days start N − 1 days back.
+  const start = new Date(end.getTime() - (days - 1) * 86_400_000);
   const year = (d: Date) => new Intl.DateTimeFormat("en-IN", { year: "numeric", timeZone }).format(d);
   const fmt = (d: Date, withYear: boolean) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", ...(withYear && { year: "numeric" }), timeZone }).format(d);
   return `Performance report — ${fmt(start, year(start) !== year(end))} – ${fmt(end, true)}`;

@@ -84,7 +84,7 @@ export default async function WorkspacesPage() {
         <Stat label="Workspaces" value={formatNumber(summaries.length)} />
         <Stat label="Need attention" value={formatNumber(totals.attention)} hint="Failures, approvals, billing or accounts" />
         <Stat label="Waiting for approval" value={formatNumber(totals.approvals)} />
-        <Stat label="Reach, last 30 days" value={formatNumber(totals.reach, { compact: true })} hint={`${formatNumber(totals.posts)} posts across workspaces you can see analytics for`} />
+        <Stat label="Reach added up, last 30 days" value={formatNumber(totals.reach, { compact: true })} hint={`${formatNumber(totals.posts)} posts across workspaces you can see analytics for`} />
       </div>
 
       <Card>

@@ -1,5 +1,6 @@
 /**
  * Weekly email digest: turns last week's numbers into a short plain-text email (pure, testable).
+ * "Last week" is the workspace's own Monday-to-Sunday week (see digestWeek in send.ts).
  * Numbers are the same ones the dashboard shows; nothing is estimated.
  */
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
@@ -13,6 +14,8 @@ export type DigestInput = {
     posts: number;
     postsPrev: number;
     reach: number;
+    /** What the reach figure adds up ("Daily reach, added up"); plain "Reach" when not given. */
+    reachLabel?: string;
     reachChange: number | null;
     engagementRate: number | null;
     engagementRateChange: number | null;
@@ -45,7 +48,7 @@ export function composeDigest(d: DigestInput): { subject: string; text: string }
 
   lines.push("", "LAST WEEK");
   lines.push(`- Posts published: ${formatNumber(k.posts)} (${formatNumber(k.postsPrev)} the week before)`);
-  lines.push(`- Reach: ${formatNumber(k.reach)}${change(k.reachChange)}`);
+  lines.push(`- ${k.reachLabel ?? "Reach"}: ${formatNumber(k.reach)}${change(k.reachChange)}`);
   if (k.engagementRate !== null) {
     const pts = k.engagementRateChange;
     const ptsText = pts === null ? "" : Math.abs(pts) < 0.05 ? " (no change)" : ` (${pts > 0 ? "up" : "down"} ${Math.abs(pts).toFixed(1)} pts)`;

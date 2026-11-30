@@ -32,9 +32,9 @@ function greeting(tz: string) {
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string; denied?: string }> }) {
   const ctx = await requireWorkspace();
   const sp = await searchParams;
-  const range = rangeFromParam(sp.range);
   const ws = ctx.workspace.id;
   const tz = ctx.workspace.timezone;
+  const range = rangeFromParam(sp.range, tz);
 
   const [ov, best, upcoming, recs, auditCount, contentCount, brand, leads] = await Promise.all([
     overview(ws, range),
@@ -167,7 +167,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               hint={`${ov.totals.postsPrev} in previous ${range.days}d`}
               icon={Send}
             />
-            <Stat label="Reach" value={formatNumber(ov.totals.reach, { compact: true })} delta={ov.totals.reachChange !== null ? { value: ov.totals.reachChange } : null} hint={`vs previous ${range.days}d`} tip={FORMULAS.reach} icon={Eye} />
+            <Stat label={ov.labels.reach} value={formatNumber(ov.totals.reach, { compact: true })} delta={ov.totals.reachChange !== null ? { value: ov.totals.reachChange } : null} hint={`vs previous ${range.days}d`} tip={ov.labels.reachTip} icon={Eye} />
             <Stat
               label="Engagement rate"
               value={formatPercent(ov.totals.engagementRate)}
@@ -210,7 +210,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <CardHeader title="Performance trend" description="Daily totals across connected accounts." />
               <CardBody>
                 {ov.trend.length > 1 ? (
-                  <TrendChart data={ov.trend} metrics={ov.trendMetrics} />
+                  <TrendChart data={ov.trend} metrics={ov.trendMetrics} labels={{ impressions: ov.labels.impressions }} />
                 ) : (
                   <EmptyState icon={TrendingUp} title="No daily data yet" description="Trends appear after the first sync imports daily metrics." />
                 )}

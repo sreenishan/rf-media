@@ -5,7 +5,11 @@ import { sendWeeklyDigests, unsubscribeUrl } from "@/lib/digest/send";
 /**
  * Integration tests (SQLite): who gets the weekly digest, and that it's sent at most once a week.
  * No email provider is configured in tests, so messages land in the email outbox.
+ * A digest goes out on the workspace's own Monday (tests/results-timezone.test.ts covers the zones),
+ * so runs here are given a Monday: 30 Nov 2026, morning in India and midday in London.
  */
+const MONDAY = new Date("2026-11-30T03:00:00Z");
+const MONDAY_NOON = new Date("2026-11-30T12:00:00Z");
 const stamp = Date.now();
 const email = (who: string) => `${who}-${stamp}@digest.test`;
 let workspaceId: string;
@@ -37,7 +41,7 @@ describe("weekly digest sending", () => {
     await member("optedout", { digest: false });
     await member("unverified", { verified: false });
 
-    const now = new Date();
+    const now = MONDAY;
     await sendWeeklyDigests(now);
     const mails = await outboxFor("optedin");
     expect(mails).toHaveLength(1);
@@ -48,8 +52,9 @@ describe("weekly digest sending", () => {
     expect(await outboxFor("optedout")).toHaveLength(0);
     expect(await outboxFor("unverified")).toHaveLength(0);
 
-    // A retry the same day, or two days later, sends nothing new.
+    // A retry the same day, the next day's run, or one two days later, sends nothing new.
     await sendWeeklyDigests(now);
+    await sendWeeklyDigests(new Date(now.getTime() + 86400_000));
     await sendWeeklyDigests(new Date(now.getTime() + 2 * 86400_000));
     expect(await outboxFor("optedin")).toHaveLength(1);
 
@@ -73,7 +78,7 @@ describe("weekly digest sending", () => {
     const past = new Date(Date.now() - 86400_000);
     await db.subscription.create({ data: { workspaceId: ws.id, planId: "growth", status: "trialing", currentPeriodStart: past, currentPeriodEnd: past } });
     await db.socialAccount.create({ data: { workspaceId: ws.id, platform: "linkedin", platformAccountId: `lapsed-${stamp}`, username: "l", displayName: "L", isDemo: true } });
-    await sendWeeklyDigests();
+    await sendWeeklyDigests(MONDAY);
     expect(await outboxFor("lapsed")).toHaveLength(0);
   });
 
@@ -93,7 +98,7 @@ describe("weekly digest sending", () => {
     const bad = await shop("badzone", "Not/AZone");
     await shop("goodzone", "Europe/London");
     try {
-      const summary = await sendWeeklyDigests(new Date());
+      const summary = await sendWeeklyDigests(MONDAY_NOON);
       expect(await outboxFor("goodzone")).toHaveLength(1);
       expect(await outboxFor("badzone")).toHaveLength(0);
       expect(summary.failed).toBeGreaterThanOrEqual(1);

@@ -13,7 +13,10 @@ export async function workspaceSummaries(memberships: { workspaceId: string; rol
   const now = new Date();
   const week = new Date(now.getTime() + 7 * 86400_000);
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const range = rangeFromParam("30", now);
+  // Each workspace counts its last 30 days on its own calendar.
+  const zones = new Map(
+    (await db.workspace.findMany({ where: { id: { in: memberships.map((m) => m.workspaceId) } }, select: { id: true, timezone: true } })).map((w) => [w.id, w.timezone]),
+  );
 
   return Promise.all(
     memberships.map(async ({ workspaceId: ws, role, workspace }): Promise<WorkspaceSummary> => {
@@ -27,7 +30,7 @@ export async function workspaceSummaries(memberships: { workspaceId: string; rol
         seeApprovals ? db.contentItem.count({ where: { workspaceId: ws, status: "review" } }) : Promise.resolve(null),
         db.contentItem.count({ where: { workspaceId: ws, status: "failed" } }),
         seeRevenue ? db.lead.count({ where: { workspaceId: ws, createdAt: { gte: monthStart } } }) : Promise.resolve(null),
-        seeAnalytics ? overview(ws, range) : Promise.resolve(null),
+        seeAnalytics ? overview(ws, rangeFromParam("30", zones.get(ws) ?? "UTC", now)) : Promise.resolve(null),
       ]);
       return {
         id: ws,

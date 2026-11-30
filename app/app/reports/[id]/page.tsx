@@ -4,7 +4,7 @@ import { ArrowLeft, Download } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { parseJson } from "@/lib/json";
-import { FORMULAS } from "@/lib/analytics/metrics";
+import { FORMULAS, reachLabel, reachTip } from "@/lib/analytics/metrics";
 import { FORMAT_LABELS, getPlatform, type Format } from "@/lib/platforms";
 import { cn, formatCurrency, formatDate, formatNumber, formatPercent, formatDateTime } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -93,11 +93,11 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         {/* != null guards: older snapshots may not have every comparison field. */}
         <Stat label="Posts published" value={d.totals.posts} hint={`${d.totals.postsPrev} in previous ${d.periodDays} days`} />
         <Stat
-          label="Reach"
+          label={reachLabel(d.totals.reachKind)}
           value={formatNumber(d.totals.reach, { compact: true })}
           delta={d.totals.reachChange != null ? { value: d.totals.reachChange } : null}
           hint={d.totals.reachChange != null ? "vs previous period" : undefined}
-          tip={FORMULAS.reach}
+          tip={reachTip(d.totals.reachKind)}
         />
         <Stat
           label="Engagement rate"
@@ -118,7 +118,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         <Card className="mb-6 break-inside-avoid">
           <CardHeader title="Performance trend" description="Daily totals across the accounts in this report." />
           <CardBody>
-            <TrendChart data={d.trend} metrics={(["reach", "impressions", "engagements", "followers"] as const).filter((m) => d.trend.some((t) => (t[m] ?? 0) > 0))} height={220} />
+            <TrendChart data={d.trend} metrics={(["reach", "impressions", "engagements", "followers"] as const).filter((m) => d.trend.some((t) => (t[m] ?? 0) > 0))} labels={{ impressions: d.impressionsLabel ?? "Views / impressions" }} height={220} />
           </CardBody>
         </Card>
       )}

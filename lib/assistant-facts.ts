@@ -74,8 +74,8 @@ export async function gatherFacts(ctx: WorkspaceContext, now = new Date()): Prom
   }
 
   if (seeAnalytics && accounts.length) {
-    const r30 = rangeFromParam("30", now);
-    const r7 = rangeFromParam("7", now);
+    const r30 = rangeFromParam("30", tz, now);
+    const r7 = rangeFromParam("7", tz, now);
     const [ov, ov7, best, posts90] = await Promise.all([overview(ws, r30), overview(ws, r7), bestTimeFor(ws, { timeZone: tz }), loadPosts(ws, { from: new Date(now.getTime() - 90 * 86400_000) })]);
     const t = ov.totals;
     blocks.push({
@@ -83,7 +83,7 @@ export async function gatherFacts(ctx: WorkspaceContext, now = new Date()): Prom
       href: "/app/analytics",
       lines: [
         `Posts published: ${n(t.posts)} (previous period ${n(t.postsPrev)}).`,
-        `Reach: ${n(t.reach)}, ${change(t.reachChange)}.`,
+        `${ov.labels.reach} (people reached more than once are counted each time, so this is not unique people): ${n(t.reach)}, ${change(t.reachChange)}.`,
         `Engagement rate: ${pct(t.engagementRate)}${t.engagementRateChange !== null ? `, ${t.engagementRateChange >= 0 ? "up" : "down"} ${Math.abs(t.engagementRateChange).toFixed(1)} percentage points` : ""}.`,
         `Follower change: ${t.followerChange === null ? "not reported" : `${t.followerChange >= 0 ? "+" : ""}${n(t.followerChange)}`}. Link clicks: ${n(t.clicks)}, ${change(t.clicksChange)}.`,
         ...(ov.hasDemo ? ["Some of this comes from demo accounts (sample data, not real results)."] : []),
@@ -92,7 +92,7 @@ export async function gatherFacts(ctx: WorkspaceContext, now = new Date()): Prom
     blocks.push({
       title: "Results, last 7 days vs the 7 days before",
       href: "/app/analytics?range=7",
-      lines: [`Posts: ${n(ov7.totals.posts)} (before: ${n(ov7.totals.postsPrev)}). Reach: ${n(ov7.totals.reach)}, ${change(ov7.totals.reachChange)}. Engagement rate: ${pct(ov7.totals.engagementRate)}.`],
+      lines: [`Posts: ${n(ov7.totals.posts)} (before: ${n(ov7.totals.postsPrev)}). ${ov7.labels.reach}: ${n(ov7.totals.reach)}, ${change(ov7.totals.reachChange)}. Engagement rate: ${pct(ov7.totals.engagementRate)}.`],
     });
 
     const toAdv = (p: (typeof ov.posts)[number]) => ({ ...p, pillar: p.pillar?.name ?? null });

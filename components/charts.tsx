@@ -19,12 +19,14 @@ const TrendArea = dynamic(() => import("@/components/trend-area").then((m) => m.
 
 type TrendPoint = { date: string; reach: number; impressions?: number; engagements: number; followers: number };
 export type TrendMetric = "reach" | "impressions" | "engagements" | "followers";
-const METRIC_LABEL: Record<TrendMetric, string> = { reach: "Reach", impressions: "Impressions", engagements: "Engagements", followers: "Followers" };
+const DEFAULT_METRIC_LABEL: Record<TrendMetric, string> = { reach: "Reach", impressions: "Impressions", engagements: "Engagements", followers: "Followers" };
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Single-series trend with a metric switch (one y-axis — measures of different scale are never overlaid). */
-export function TrendChart({ data, height = 240, metrics: metricsProp }: { data: TrendPoint[]; height?: number; metrics?: readonly TrendMetric[] }) {
+export function TrendChart({ data, height = 240, metrics: metricsProp, labels }: { data: TrendPoint[]; height?: number; metrics?: readonly TrendMetric[]; labels?: Partial<Record<TrendMetric, string>> }) {
+  // `labels` renames a series where its default name would mislead (Instagram fills impressions with views).
+  const METRIC_LABEL = { ...DEFAULT_METRIC_LABEL, ...labels };
   const metrics = metricsProp?.length ? metricsProp : (["reach", "engagements", "followers"] as const);
   const [metric, setMetric] = React.useState<TrendMetric>(metrics[0]!);
   const [table, setTable] = React.useState(false);
