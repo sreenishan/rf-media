@@ -11,7 +11,7 @@ import { PlatformIcon } from "@/components/domain";
 import { useAction } from "@/components/use-action";
 import { GOALS, LANGUAGES, TONES } from "@/lib/content";
 import { FORMAT_LABELS, FORMATS, getPlatform } from "@/lib/platforms";
-import { HASHTAG_PREFS, MAX_PLAN_POSTS, MAX_POSTS_PER_DAY, PLAN_CATEGORIES, PLAN_LENGTHS, planFormat, type HashtagPref } from "@/lib/content-plan";
+import { HASHTAG_PREFS, MAX_POSTS_PER_DAY, PLAN_BATCH_LEAD_DAYS, PLAN_BATCH_POSTS, PLAN_CATEGORIES, PLAN_LENGTHS, planFormat, type HashtagPref } from "@/lib/content-plan";
 import { cn } from "@/lib/utils";
 import { createContentPlan } from "./actions";
 
@@ -59,7 +59,12 @@ export function PlanForm({
   const { run, pending, fieldErrors } = useAction(createContentPlan, { onSuccess: (r) => router.push(`/app/studio/plan/${(r.data as { id: string }).id}`) });
 
   const left = Math.max(0, ai.limit - ai.used);
-  const total = Math.min(MAX_PLAN_POSTS, days * postsPerDay * accountIds.length);
+  const perDay = postsPerDay * accountIds.length;
+  const total = days * perDay;
+  // A long plan is made in batches of whole days (lib/content-plan-create): the first now, the rest later.
+  const firstDays = perDay ? Math.min(days, Math.max(1, Math.floor(PLAN_BATCH_POSTS / perDay))) : days;
+  const first = firstDays * perDay;
+  const later = total - first;
   const toggleAccount = (id: string) => setAccountIds((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_ACCOUNTS ? s : [...s, id]));
   const toggleCategory = (key: string) => setCategories((s) => (s.includes(key) ? s.filter((x) => x !== key) : [...s, key]));
   const customTimes = times.slice(0, postsPerDay);
@@ -315,19 +320,18 @@ export function PlanForm({
         </Card>
 
         <div>
-          <Button className="w-full" size="lg" loading={pending} disabled={!accountIds.length || !categories.length || !timesValid || total > left} onClick={submit}>
+          <Button className="w-full" size="lg" loading={pending} disabled={!accountIds.length || !categories.length || !timesValid || first > left} onClick={submit}>
             <Sparkles /> {pending ? "Planning topics…" : `Create ${total} draft${total === 1 ? "" : "s"}`}
           </Button>
           <p className="mt-2 text-center text-xs text-muted">
-            {total > left
-              ? `This needs ${total} AI generations and you have ${left} left this month.`
+            {first > left
+              ? `This needs ${first} AI generations${later ? ` for its first ${firstDays} days` : ""} and you have ${left} left this month.`
+              : later
+                ? `Writes the first ${firstDays} days now (${first} of your ${left} AI generations left this month). The other ${later} posts are added ${PLAN_BATCH_LEAD_DAYS} days before they're due, so every day gets its posts.${automatic ? " Fully automatic mode is on, so each post is scheduled as soon as it's ready." : ""}`
               : automatic
                 ? `Uses up to ${total} of your ${left} AI generations left this month (finishing a post can use one or two more). Fully automatic mode is on, so each post is scheduled as soon as it's ready.`
                 : `Uses up to ${total} of your ${left} AI generations left this month. Posts are saved as drafts on their dates. Nothing is published until you approve and schedule it.`}
           </p>
-          {days * postsPerDay * accountIds.length > MAX_PLAN_POSTS && (
-            <p className="mt-1 text-center text-xs text-warning">A plan holds up to {MAX_PLAN_POSTS} posts; later days are left out.</p>
-          )}
         </div>
       </div>
     </div>

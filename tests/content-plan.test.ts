@@ -6,12 +6,13 @@ import { runDueJobs, runPlanDrafts } from "@/lib/jobs/runner";
 import { bestSlotsByAccount, createPlanFromInput, planSchema } from "@/lib/content-plan-create";
 import { addDaysKey, zonedWallTimeToUtc } from "@/lib/time";
 import {
-  MAX_PLAN_POSTS,
+  PLAN_BATCH_POSTS,
   PLAN_CATEGORIES,
   applyHashtagPref,
   assignTopics,
   planFormat,
   planSlots,
+  takeBatch,
   timesForDay,
   type OutlineEntry,
   type PlanCategory,
@@ -45,11 +46,19 @@ describe("content plan slots", () => {
     expect(planFormat("facebook", "auto")).toBe("post");
   });
 
-  it("caps a plan at the maximum number of posts", () => {
+  it("plans every day of a long plan, and makes it in batches of whole days", () => {
     const four = [...accounts, { id: "c", platform: "facebook" }, { id: "d", platform: "linkedin" }];
     const slots = planSlots({ startDate: "2026-11-09", days: 30, postsPerDay: 3, accounts: four, format: "auto", categories: cats("tip"), times: [] });
-    expect(slots).toHaveLength(MAX_PLAN_POSTS);
-    expect(new Set(slots.map((s) => s.index)).size).toBe(MAX_PLAN_POSTS);
+    expect(slots).toHaveLength(30 * 3 * 4);
+    expect(new Set(slots.map((s) => s.index)).size).toBe(slots.length);
+    expect(slots.at(-1)!.date).toBe("2026-12-08");
+    // 12 posts a day: 5 whole days fit in a batch of 60, and the next batch starts on day 6.
+    const first = takeBatch(slots);
+    expect(first.slots).toHaveLength(PLAN_BATCH_POSTS);
+    expect(first.next).toBe("2026-11-14");
+    expect(takeBatch(slots, 20)).toEqual({ slots: slots.slice(0, 12), next: "2026-11-10" });
+    expect(takeBatch(slots, 11)).toEqual({ slots: [], next: "2026-11-09" });
+    expect(takeBatch(slots.slice(-12))).toEqual({ slots: slots.slice(-12), next: null });
   });
 
   it("picks times: chosen first, then that weekday's best windows, then defaults", () => {

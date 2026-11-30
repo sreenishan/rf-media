@@ -7,7 +7,14 @@ import { similarity } from "@/lib/strategy";
 
 export const PLAN_LENGTHS = [7, 15, 30] as const;
 export const MAX_POSTS_PER_DAY = 3;
-export const MAX_PLAN_POSTS = 60;
+/**
+ * A plan's posts are made in batches of whole days, at most this many posts each: the first batch when
+ * the plan is made, each later one PLAN_BATCH_LEAD_DAYS before the posts made so far run out (runPlanBatches).
+ * So a long plan never needs all its AI generations, or one huge outline, at once, and every day it
+ * promises still gets its posts.
+ */
+export const PLAN_BATCH_POSTS = 60;
+export const PLAN_BATCH_LEAD_DAYS = 3;
 export const DEFAULT_TIMES = ["10:00", "18:00", "13:00"];
 
 /** Category presets. Each describes a kind of post, never a fact about the business. */
@@ -102,7 +109,7 @@ export function planSlots(input: {
   const perDay = Math.max(1, Math.min(MAX_POSTS_PER_DAY, input.postsPerDay));
   const out: PlannedSlot[] = [];
   const perAccount = new Map<string, number>();
-  for (let d = 0; d < input.days && out.length < MAX_PLAN_POSTS; d++) {
+  for (let d = 0; d < input.days; d++) {
     const date = addDays(input.startDate, d);
     // Posts per day is per account: each account gets its own post in every time slot, at the time its
     // own best windows give (so the nth slot of a day can be at different times for different accounts).
@@ -110,7 +117,6 @@ export function planSlots(input: {
     const slotsToday = Math.max(...times.map((t) => t.length));
     for (let k = 0; k < slotsToday; k++) {
       for (const [a, account] of accounts.entries()) {
-        if (out.length >= MAX_PLAN_POSTS) break;
         const slot = times[a]![k];
         if (!slot) continue;
         const { time, reason } = slot;
@@ -127,6 +133,24 @@ export function planSlots(input: {
     }
   }
   return out;
+}
+
+/**
+ * The next batch: whole plan days from the first slot, as many as fit in `max` posts (none when not even
+ * the first day fits). `next` is the first day left for a later batch, or null when nothing is left.
+ * Slots must be in date order, as planSlots makes them.
+ */
+export function takeBatch<T extends { date: string }>(slots: T[], max = PLAN_BATCH_POSTS): { slots: T[]; next: string | null } {
+  const out: T[] = [];
+  let i = 0;
+  while (i < slots.length) {
+    let j = i;
+    while (j < slots.length && slots[j]!.date === slots[i]!.date) j++;
+    if (out.length + (j - i) > max) return { slots: out, next: slots[i]!.date };
+    out.push(...slots.slice(i, j));
+    i = j;
+  }
+  return { slots: out, next: null };
 }
 
 export type Topic = { title: string; angle: string };
@@ -219,6 +243,13 @@ export type PlanSettings = {
   notes: string;
   campaignId: string | null;
   outline: OutlineEntry[];
+  /**
+   * The first plan day (YYYY-MM-DD) whose posts haven't been made yet, or null when every day has its
+   * posts. Undefined on plans made before batches, which were cut off at 60 posts (see runPlanBatches).
+   */
+  batchEnd?: string | null;
+  /** Why the last batch couldn't be made (credits, billing, accounts), shown on the plan's page. */
+  batchNote?: string | null;
 };
 
 export function parsePlanSettings(json: string): PlanSettings {
@@ -243,5 +274,7 @@ export function parsePlanSettings(json: string): PlanSettings {
     notes: raw.notes ?? "",
     campaignId: raw.campaignId ?? null,
     outline: raw.outline ?? [],
+    ...(raw.batchEnd !== undefined ? { batchEnd: raw.batchEnd } : {}),
+    batchNote: raw.batchNote ?? null,
   };
 }

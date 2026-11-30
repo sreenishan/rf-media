@@ -15,7 +15,7 @@ import { PlatformIcon, StatusBadge } from "@/components/domain";
 import { PlanActions, PlanProgressPoller } from "./plan-actions";
 import { AutoContinueSwitch } from "@/app/app/automation/client";
 import { CONTINUE_DAYS_BEFORE_END } from "@/lib/automation";
-import { addDays } from "@/lib/content-plan";
+import { addDays, PLAN_BATCH_LEAD_DAYS } from "@/lib/content-plan";
 import { isVideoFormat } from "@/lib/platforms";
 import { needsPlanVideo } from "@/lib/plan-video";
 import { brandMarkFrom } from "@/lib/design/slides";
@@ -113,6 +113,12 @@ export default async function ContentPlanPage({ params }: { params: Promise<{ id
           {count("review")} in review · {count("approved")} approved · {count("scheduled")} scheduled · {count("published")} published
           {fromTemplate > 0 && ` · ${fromTemplate} topic${fromTemplate === 1 ? "" : "s"} from templates (the AI outline was unavailable or repeated itself)`}
         </p>
+        {settings.batchEnd && (
+          <p className="mt-1 text-xs text-muted">
+            Posts from {formatInZone(new Date(`${settings.batchEnd}T12:00:00Z`), "UTC", { dateStyle: "medium" })} on are added {PLAN_BATCH_LEAD_DAYS} days before they&apos;re due, so every day of the plan gets its posts.
+          </p>
+        )}
+        {settings.batchNote && <p className="mt-1 text-xs text-danger">{settings.batchNote}</p>}
       </Card>
 
       {brandMark && (

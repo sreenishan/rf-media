@@ -5,6 +5,7 @@ import { JOB_RUN_BUDGET_MS, PLAN_JOB_TYPES, runDueJobs, runPlanDrafts, runPlanVi
 import { runCampaignAlerts } from "@/lib/alerts-run";
 import { runRecurringPosts } from "@/lib/recurrence-run";
 import { runAutoContinue, runAutoStart } from "@/lib/automation";
+import { runPlanBatches } from "@/lib/content-plan-create";
 import { db } from "@/lib/db";
 import { SCHEDULER_HEARTBEAT_KEY } from "@/lib/jobs/queue";
 
@@ -32,14 +33,22 @@ async function run(req: Request) {
   const scheduled = await scheduleDailySyncs();
   // Publishing first: it's time-critical. No new job starts after JOB_RUN_BUDGET_MS (maxDuration is 60 s).
   const results = await runDueJobs(25, { excludeTypes: PLAN_JOB_TYPES }, { budgetMs: JOB_RUN_BUDGET_MS - elapsed() });
-  // Auto-continue makes one AI call per plan, so at most one plan per run, and drafting gets less time when it ran.
-  const continued = await runAutoContinue({ limit: 1 }).catch((err) => {
-    console.error("[automation] auto-continue failed", err instanceof Error ? err.message : err);
-    return { plansContinued: 0, error: true };
+  // A long plan's later days: their posts are made a few days before they're due (one batch per run, as
+  // each can make an AI outline call). Then auto-continue, which also makes one AI call per plan, so at most
+  // one of them per run, and drafting gets less time when either ran.
+  const batches = await runPlanBatches({ limit: 1 }).catch((err) => {
+    console.error("[plan] batches failed", err instanceof Error ? err.message : err);
+    return { planBatches: 0, error: true };
   });
+  const continued = batches.planBatches
+    ? { plansContinued: 0 }
+    : await runAutoContinue({ limit: 1 }).catch((err) => {
+        console.error("[automation] auto-continue failed", err instanceof Error ? err.message : err);
+        return { plansContinued: 0, error: true };
+      });
   // Fully automatic workspaces without a running plan get a new 7-day plan (one per run, only when
   // no plan was just continued, so a run makes at most one AI plan call).
-  const autoStarted = continued.plansContinued
+  const autoStarted = continued.plansContinued || batches.planBatches
     ? { plansStarted: 0 }
     : await runAutoStart({ limit: 1 }).catch((err) => {
         console.error("[automation] auto-start failed", err instanceof Error ? err.message : err);
@@ -47,7 +56,7 @@ async function run(req: Request) {
       });
   // AI drafting for content plans gets at most what's left of the first 40 seconds, so a long
   // publishing run can't push the call past its limit. Drafts that don't fit wait for the next call.
-  const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued || autoStarted.plansStarted ? 10_000 : 30_000, 40_000 - elapsed())) });
+  const drafts = await runPlanDrafts({ budgetMs: Math.max(0, Math.min(continued.plansContinued || autoStarted.plansStarted || batches.planBatches ? 10_000 : 30_000, 40_000 - elapsed())) });
   // A plan post's video (drawing and encoding takes 10–30 s): one per run, only with most of the run left.
   const videos = elapsed() < 20_000
     ? await runPlanVideos().catch((err) => {
@@ -65,7 +74,7 @@ async function run(req: Request) {
     console.error("[recurring] failed", err instanceof Error ? err.message : err);
     return { recurringDraftsCreated: 0, error: true };
   });
-  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, planVideos: videos.length, ...continued, ...autoStarted, accountsScheduled: scheduled, ...alerts, ...recurring });
+  return NextResponse.json({ processed: results.length, results, planDrafts: drafts.length, planVideos: videos.length, ...batches, ...continued, ...autoStarted, accountsScheduled: scheduled, ...alerts, ...recurring });
 }
 
 export const GET = run;
