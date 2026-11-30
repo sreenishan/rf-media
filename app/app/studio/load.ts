@@ -17,6 +17,7 @@ import type { AccountPerformance } from "@/lib/ai/score";
 import { hashtagPerformance, strongHashtags } from "@/lib/analytics/hashtags";
 import { computeBestTimes, WINDOWS, type BestTimeResult } from "@/lib/analytics/best-time";
 import { describeRecurrence, untilDay } from "@/lib/recurrence";
+import { parsePlanSettings, planPostBrief } from "@/lib/content-plan";
 import type { BestTimeChip, StudioOptions, StudioItem } from "./studio";
 
 /** Best windows as Studio chips: weekday (0 = Sunday) and the window's first hour, in the zone they were worked out in. */
@@ -119,6 +120,8 @@ export async function loadStudioItem(ctx: WorkspaceContext, id: string): Promise
   const userIds = [...new Set([...item.activities.map((a) => a.actorUserId), ...item.versions.map((v) => v.createdById)].filter(Boolean) as string[])];
   const users = await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
   const nameOf = (uid: string | null) => users.find((u) => u.id === uid)?.name ?? "System";
+  // A plan post's topic, tone and language live on its plan: carry them in so the editor can write it again.
+  const plan = item.contentPlanId ? await db.contentPlan.findFirst({ where: { id: item.contentPlanId, workspaceId: ctx.workspace.id }, select: { settings: true } }) : null;
   return {
     id: item.id,
     status: item.status,
@@ -127,6 +130,7 @@ export async function loadStudioItem(ctx: WorkspaceContext, id: string): Promise
     campaignId: item.campaignId,
     contentPillarId: item.contentPillarId,
     title: item.title,
+    plan: plan ? planPostBrief(parsePlanSettings(plan.settings), item) : null,
     goal: item.goal,
     format: item.format,
     hook: item.hook,

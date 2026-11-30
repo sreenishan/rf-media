@@ -278,3 +278,36 @@ export function parsePlanSettings(json: string): PlanSettings {
     batchNote: raw.batchNote ?? null,
   };
 }
+
+/** What the editor needs to write a plan post again the way the plan wrote it. */
+export type PlanPostBrief = {
+  topic: string;
+  tone: string;
+  language: string;
+  length: PlanSettings["length"];
+  cta: string;
+  notes: string;
+  hashtags: HashtagPref;
+};
+
+/**
+ * The brief for one plan post: its topic (title and the outline's angle) and the plan's tone, language,
+ * length, call to action, notes and hashtag preference. A plan post keeps its topic in the plan's outline,
+ * not on the post, so without this "Write it again" has no topic and falls back to the brand's language.
+ * Sized to what generateSchema accepts.
+ */
+export function planPostBrief(settings: PlanSettings, post: { id: string; title: string }): PlanPostBrief {
+  const entry = settings.outline.find((o) => o.id === post.id);
+  // The post's own title first: it starts as the outline's and follows any edit made since.
+  const title = (post.title.trim() || entry?.title.trim() || "").replace(/[.\s]+$/, "");
+  const angle = entry?.angle.trim() ?? "";
+  return {
+    topic: [title, angle].filter(Boolean).join(". ").slice(0, 500).trim(),
+    tone: settings.tone.slice(0, 40) || "friendly",
+    language: settings.language.slice(0, 40) || "English",
+    length: (["short", "medium", "long"] as const).includes(settings.length) ? settings.length : "medium",
+    cta: settings.cta.trim().slice(0, 200),
+    notes: settings.notes.trim().slice(0, 1000),
+    hashtags: HASHTAG_PREFS.some((h) => h.value === settings.hashtags) ? settings.hashtags : "recommended",
+  };
+}

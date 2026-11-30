@@ -23,6 +23,7 @@ import { PlatformIcon, StatusBadge } from "@/components/domain";
 import { useAction } from "@/components/use-action";
 import { FORMAT_LABELS, getPlatform, mediaPublishesDirectly, platformList, type Format } from "@/lib/platforms";
 import { GOALS, LANGUAGES, TONES, statusMeta } from "@/lib/content";
+import { applyHashtagPref, type PlanPostBrief } from "@/lib/content-plan";
 import { composeCaption, validateForPlatform } from "@/lib/ai/review";
 import { addDesignToMedia, designNotAdded } from "@/lib/design/slides";
 import { scoreContent, type AccountPerformance } from "@/lib/ai/score";
@@ -77,6 +78,8 @@ export type StudioItem = {
   campaignId: string | null;
   contentPillarId: string | null;
   title: string;
+  /** For a content-plan post: the plan's brief for it, so writing it again uses the plan's topic, tone and language. */
+  plan?: PlanPostBrief | null;
   goal: string;
   format: string;
   hook: string;
@@ -195,11 +198,12 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
   // --- Brief state
   const [brief, setBrief] = React.useState({
     // Ideas from the planner carry their angle in the title; reuse it so "Generate" works right away.
-    topic: prefill.topic ?? (item && !item.caption ? item.title : ""),
-    tone: options.brand.tone,
-    language: options.brand.languages[0] ?? "English",
-    length: "medium" as "short" | "medium" | "long",
-    cta: options.brand.ctaPreferences[0] ?? "",
+    // A plan post starts from its plan's brief (topic, tone, language, length), whether or not it's drafted yet.
+    topic: prefill.topic ?? (item?.plan?.topic || (item && !item.caption ? item.title : "")),
+    tone: item?.plan?.tone ?? options.brand.tone,
+    language: item?.plan?.language ?? options.brand.languages[0] ?? "English",
+    length: item?.plan?.length ?? ("medium" as "short" | "medium" | "long"),
+    cta: item?.plan ? item.plan.cta : (options.brand.ctaPreferences[0] ?? ""),
     include: "",
     exclude: "",
   });
@@ -280,6 +284,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
       cta: brief.cta,
       include: brief.include,
       exclude: brief.exclude,
+      notes: item?.plan?.notes || undefined,
       fields,
     });
     setRegenField(null);
@@ -295,7 +300,10 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
       if (want("script")) next.script = g.script;
       if (want("cta")) next.cta = g.cta;
       if (want("altText")) next.altText = g.altText;
-      if (want("hashtags")) next.hashtags = g.hashtags.map((h) => h.replace(/^#/, "").replace(/\s+/g, ""));
+      if (want("hashtags")) {
+        // A plan post keeps its plan's hashtag choice ("a few", "none"), as its first draft did.
+        next.hashtags = item?.plan ? applyHashtagPref(g.hashtags, item.plan.hashtags, platform.id) : g.hashtags.map((h) => h.replace(/^#/, "").replace(/\s+/g, ""));
+      }
       if (!s.title && !fields) next.title = brief.topic.slice(0, 80);
       return next;
     });
@@ -551,7 +559,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
                 <div className="grid gap-4 sm:grid-cols-3">
                   <Field label="Tone" htmlFor="tone">
                     <Select id="tone" value={brief.tone} onChange={(e) => setBrief({ ...brief, tone: e.target.value })}>
-                      {TONES.map((t) => (
+                      {[...new Set([...TONES, brief.tone])].map((t) => (
                         <option key={t} value={t}>
                           {t[0]!.toUpperCase() + t.slice(1)}
                         </option>
@@ -560,7 +568,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
                   </Field>
                   <Field label="Language" htmlFor="lang">
                     <Select id="lang" value={brief.language} onChange={(e) => setBrief({ ...brief, language: e.target.value })}>
-                      {[...new Set([...options.brand.languages, ...LANGUAGES])].map((l) => (
+                      {[...new Set([...options.brand.languages, ...LANGUAGES, brief.language])].map((l) => (
                         <option key={l}>{l}</option>
                       ))}
                     </Select>
