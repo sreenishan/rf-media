@@ -7,6 +7,8 @@ import { enqueue } from "@/lib/jobs/queue";
 import { runDueJobs, runPlanDrafts } from "@/lib/jobs/runner";
 import { payloadForNewTime, scheduleAt } from "@/lib/content-schedule";
 import { publishToLinkedIn, type LiTimeLimits } from "@/lib/integrations/linkedin";
+import { publishRouteFor } from "@/lib/integrations/adapters";
+import { mediaPublishesDirectly } from "@/lib/platforms";
 import type { LiPublishState } from "@/lib/integrations/linkedin-parse";
 import { createPlanFromInput } from "@/lib/content-plan-create";
 import { addDays } from "@/lib/content-plan";
@@ -261,6 +263,53 @@ describe("failure cases", () => {
     const [post] = postsFor("Image post");
     const imageUrn = fake.uploads[0]!.url.split("/").pop();
     expect(post!.body.content).toEqual({ media: { id: imageUrn, altText: "A sourdough loaf" } });
+  });
+});
+
+describe("LinkedIn posts with a video get a reminder, as the Accounts page says", () => {
+  /** A (tiny, fake) MP4 in the media library. */
+  async function videoAsset() {
+    const id = crypto.randomUUID();
+    const bytes = Buffer.from("0000001866747970697366d0000000006973666d69736f32", "hex");
+    const storagePath = await putObject(workspaceId, id, "mp4", bytes, "video/mp4");
+    await db.mediaAsset.create({ data: { id, workspaceId, storagePath, fileName: "clip.mp4", mimeType: "video/mp4", sizeBytes: bytes.length, createdById: user.id } });
+    return id;
+  }
+
+  it("routes by the attached files too, for LinkedIn only", async () => {
+    const account = await linkedInAccount();
+    const video = { mimeType: "video/mp4" };
+    const photo = { mimeType: "image/png" };
+    expect(publishRouteFor(account, "post", []).mode).toBe("direct");
+    expect(publishRouteFor(account, "carousel", [photo, photo]).mode).toBe("direct");
+    expect(publishRouteFor(account, "post", [video])).toMatchObject({ mode: "reminder", reason: expect.stringMatching(/video[\s\S]*reminder/) });
+    expect(publishRouteFor(account, "carousel", [photo, video]).mode).toBe("reminder");
+    expect(publishRouteFor(account, "video", [video]).mode).toBe("reminder");
+    expect(mediaPublishesDirectly("facebook", [video])).toBe(true);
+    expect(mediaPublishesDirectly("instagram", [photo, video])).toBe(true);
+  });
+
+  it.each(["post", "carousel", "video"])("a %s with a video isn't sent and doesn't fail: its people are reminded once", async (format) => {
+    const account = await linkedInAccount();
+    const media = format === "carousel" ? [(await pngAsset()).id, await videoAsset()] : [await videoAsset()];
+    const { item, when } = await approvedAndScheduled(account.id, `Video ${format} walkthrough`, { format, mediaAssetIds: toJson(media) });
+    await makeDue(item.id);
+    await runDueJobs(20);
+
+    let after = await db.contentItem.findUniqueOrThrow({ where: { id: item.id }, include: { publishAttempts: true } });
+    expect(after).toMatchObject({ status: "scheduled", publishMode: "reminder", lastError: null, platformPostId: null });
+    expect(JSON.parse(after.platformPayload)).toMatchObject({ reminderSentAt: expect.any(String), reason: expect.stringMatching(/reminder/) });
+    expect(after.publishAttempts.map((a) => a.status)).toEqual(["reminder_sent"]);
+    expect((await db.job.findFirstOrThrow({ where: { idempotencyKey: `publish:${item.id}:${when.toISOString()}` } })).status).toBe("succeeded");
+    expect(await db.notification.count({ where: { workspaceId, type: "publish_reminder", link: `/app/studio/${item.id}` } })).toBeGreaterThan(0);
+    // Nothing reached LinkedIn: no upload, no post.
+    expect(fake.calls).toHaveLength(0);
+
+    // The job running again doesn't remind twice.
+    await runAgain(item.id, when);
+    after = await db.contentItem.findUniqueOrThrow({ where: { id: item.id }, include: { publishAttempts: true } });
+    expect(after.publishAttempts).toHaveLength(1);
+    expect(after.status).toBe("scheduled");
   });
 });
 

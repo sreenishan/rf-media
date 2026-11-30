@@ -125,3 +125,12 @@ export function videoFormatFor(platform: string): Format | null {
   const p = getPlatform(platform);
   return VIDEO_FORMATS.find((f) => p.apiPublishFormats.includes(f)) ?? null;
 }
+
+/**
+ * Whether the platform's adapter can send these files itself. LinkedIn's sends images only, so a LinkedIn
+ * post with a video (or any other file) attached gets a reminder, whatever its format. The publish route
+ * (lib/integrations/adapters) and the studio's note both use this, so they always agree.
+ */
+export function mediaPublishesDirectly(platform: string, media: { mimeType: string }[]): boolean {
+  return platform !== "linkedin" || media.every((m) => m.mimeType.startsWith("image/"));
+}

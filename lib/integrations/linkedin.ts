@@ -118,6 +118,10 @@ export async function syncLinkedInAccount(account: SocialAccount, token: string)
   return syncMember(account, token);
 }
 
+/**
+ * Saves one row per day. A day's follower count is written only when this sync has one: a day without it
+ * (the follower fetch failed, or LinkedIn sent none) keeps the count saved by an earlier sync.
+ */
 async function upsertDaily(account: SocialAccount, rows: Record<string, { impressions?: number; reach?: number | null; engagements?: number; clicks?: number; followers?: number | null }>) {
   for (const [key, r] of Object.entries(rows)) {
     const date = new Date(`${key}T00:00:00Z`);
@@ -126,17 +130,20 @@ async function upsertDaily(account: SocialAccount, rows: Record<string, { impres
       reach: r.reach ?? null,
       engagements: r.engagements ?? null,
       linkClicks: r.clicks ?? null,
-      followers: r.followers ?? null,
       source: "platform",
       fetchedAt: new Date(),
     };
+    const followers = typeof r.followers === "number" ? r.followers : null;
     await db.accountMetricDaily.upsert({
       where: { socialAccountId_date: { socialAccountId: account.id, date } },
-      create: { ...data, workspaceId: account.workspaceId, socialAccountId: account.id, date },
-      update: data,
+      create: { ...data, followers, workspaceId: account.workspaceId, socialAccountId: account.id, date },
+      update: followers === null ? data : { ...data, followers },
     });
   }
 }
+
+/** Shown on the account when a sync couldn't update the follower numbers. */
+const FOLLOWERS_KEPT = "LinkedIn didn't send follower numbers this time, so the earlier ones are kept.";
 
 /** Personal profile: daily totals via `q=me`, per-post stats for posts we published (listing posts needs restricted r_member_social). */
 async function syncMember(account: SocialAccount, token: string): Promise<SyncResult> {
@@ -200,28 +207,34 @@ async function syncOrganization(account: SocialAccount, token: string, canListPo
     rows[key] = { impressions: m.impressions, reach: m.reach, engagements: m.likes + m.comments + m.shares, clicks: m.clicks };
   }
 
-  // Followers: current total + daily net gains → history. Best effort; analytics still sync if this fails.
-  try {
-    const size = await liRequest<{ firstDegreeSize?: number }>(token, `/rest/networkSizes/${encodeUrn(orgUrn)}?edgeType=COMPANY_FOLLOWED_BY_MEMBER`);
-    const total = size.data.firstDegreeSize;
-    if (typeof total === "number") {
-      const gains = await liRequest<{ elements?: { timeRange?: { start: number }; followerGains?: { organicFollowerGain?: number; paidFollowerGain?: number } }[] }>(
-        token,
-        `/rest/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeUrn(orgUrn)}&timeIntervals=${interval}`,
-      ).catch(() => ({ data: { elements: [] } }));
-      const byDay: Record<string, number> = {};
-      for (const el of gains.data.elements ?? []) {
-        if (!el.timeRange) continue;
-        byDay[new Date(el.timeRange.start).toISOString().slice(0, 10)] = (el.followerGains?.organicFollowerGain ?? 0) + (el.followerGains?.paidFollowerGain ?? 0);
-      }
-      const dayKeys = Array.from({ length: 90 }, (_, i) => new Date(start.getTime() + i * DAY).toISOString().slice(0, 10));
-      const history = backfillFollowers(total, byDay, dayKeys);
-      for (const [k, f] of Object.entries(history)) rows[k] = { ...(rows[k] ?? {}), followers: f };
+  // Followers: current total + daily net gains → history. Best effort: analytics still sync if this fails.
+  // Only what LinkedIn really sent is saved. Without the total nothing is written, and without the daily
+  // gains only the latest day is (the total is known, the days before it aren't: filling them in would
+  // replace the saved history with a flat line). Days not written keep their saved counts (upsertDaily).
+  let followersKept = false;
+  const size = await liRequest<{ firstDegreeSize?: number }>(token, `/rest/networkSizes/${encodeUrn(orgUrn)}?edgeType=COMPANY_FOLLOWED_BY_MEMBER`).catch(() => null);
+  const total = size?.data?.firstDegreeSize;
+  if (typeof total === "number" && Number.isFinite(total) && total >= 0) {
+    const gains = await liRequest<{ elements?: { timeRange?: { start: number }; followerGains?: { organicFollowerGain?: number; paidFollowerGain?: number } }[] }>(
+      token,
+      `/rest/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeUrn(orgUrn)}&timeIntervals=${interval}`,
+    ).catch(() => null);
+    const byDay: Record<string, number> = {};
+    for (const el of gains?.data?.elements ?? []) {
+      if (typeof el.timeRange?.start !== "number") continue;
+      byDay[new Date(el.timeRange.start).toISOString().slice(0, 10)] = (el.followerGains?.organicFollowerGain ?? 0) + (el.followerGains?.paidFollowerGain ?? 0);
     }
-  } catch {}
+    const dayKeys = Array.from({ length: 90 }, (_, i) => new Date(start.getTime() + i * DAY).toISOString().slice(0, 10));
+    const haveGains = Object.keys(byDay).length > 0;
+    if (!haveGains) followersKept = true;
+    const history = backfillFollowers(total, byDay, haveGains ? dayKeys : dayKeys.slice(-1));
+    for (const [k, f] of Object.entries(history)) rows[k] = { ...(rows[k] ?? {}), followers: f };
+  } else {
+    followersKept = true;
+  }
   await upsertDaily(account, rows);
 
-  if (!canListPosts) return { posts: 0, days: Object.keys(rows).length, note: "Per-post results need r_organization_social." };
+  if (!canListPosts) return { posts: 0, days: Object.keys(rows).length, note: ["Per-post results need r_organization_social.", followersKept && FOLLOWERS_KEPT].filter(Boolean).join(" ") };
 
   // Recent posts (last 180 days, up to 200), newest first.
   const since = Date.now() - 180 * DAY;
@@ -272,7 +285,7 @@ async function syncOrganization(account: SocialAccount, token: string, canListPo
       linkClicks: s.clicks,
     });
   }
-  return { posts: recent.length, days: Object.keys(rows).length, note: null };
+  return { posts: recent.length, days: Object.keys(rows).length, note: followersKept ? FOLLOWERS_KEPT : null };
 }
 
 async function upsertPost(
@@ -525,6 +538,7 @@ export async function publishToLinkedIn(input: LinkedInPublishInput, limits: LiT
   if (isOrg ? !caps.publishOrg : !caps.publishMember) {
     throw new LinkedInError(isOrg ? "Publishing to Company Pages needs the w_organization_social permission." : "Publishing needs the w_member_social permission. Reconnect the account.", "permission", 403);
   }
+  // Never reached from the job runner: publishRouteFor (adapters) gives such a post a reminder instead.
   if (input.media.some((m) => !m.mimeType.startsWith("image/"))) {
     throw new LinkedInError("Video posts to LinkedIn use the reminder workflow for now.", "client", 400);
   }

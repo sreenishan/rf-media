@@ -3,7 +3,7 @@ import type { ContentItem, SocialAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 import { composeCaption } from "@/lib/ai/review";
 import { parseJson, stringList, toJson } from "@/lib/json";
-import { getPlatform, type PlatformId } from "@/lib/platforms";
+import { getPlatform, mediaPublishesDirectly, type PlatformId } from "@/lib/platforms";
 import { postingPermission } from "@/lib/account-capabilities";
 import { JobDeferred } from "@/lib/jobs/queue";
 import { integrationStatus } from "@/lib/integrations/oauth";
@@ -44,10 +44,19 @@ export function publishRoute(account: Pick<SocialAccount, "platform" | "isDemo" 
 
 /**
  * publishRoute for a post with its media. Page videos need only pages_manage_posts (Meta's Video API
- * publishing guide), the same as any Page post, so the media doesn't change the route today.
+ * publishing guide), the same as any Page post, so the media doesn't change a Page's route. LinkedIn's
+ * adapter sends images only: a LinkedIn post with a video attached gets a reminder even when its format
+ * ("post", "carousel") publishes directly, as the Accounts page promises for video. Sending it to the
+ * adapter instead would fail the post for good.
  */
-export function publishRouteFor(account: Parameters<typeof publishRoute>[0], format: string, _media: { mimeType: string }[]) {
-  return publishRoute(account, format);
+export function publishRouteFor(account: Parameters<typeof publishRoute>[0], format: string, media: { mimeType: string }[]) {
+  const route = publishRoute(account, format);
+  if (route.mode === "direct" && !mediaPublishesDirectly(account.platform, media)) {
+    const name = getPlatform(account.platform).name;
+    const what = media.some((m) => m.mimeType.startsWith("video/")) ? "video" : "files that aren't images";
+    return { mode: "reminder" as const, reason: `${name} posts with ${what} can't be published directly yet. You'll get a reminder with the post ready to publish yourself.` };
+  }
+  return route;
 }
 
 /** The post's media, in the order chosen (files deleted since are skipped). */

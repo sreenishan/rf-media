@@ -21,7 +21,7 @@ import { MediaThumb, MediaUploader, mediaMeta, type MediaItem } from "@/componen
 import { PostPreview } from "@/components/post-preview";
 import { PlatformIcon, StatusBadge } from "@/components/domain";
 import { useAction } from "@/components/use-action";
-import { FORMAT_LABELS, getPlatform, platformList, type Format } from "@/lib/platforms";
+import { FORMAT_LABELS, getPlatform, mediaPublishesDirectly, platformList, type Format } from "@/lib/platforms";
 import { GOALS, LANGUAGES, TONES, statusMeta } from "@/lib/content";
 import { composeCaption, validateForPlatform } from "@/lib/ai/review";
 import { addDesignToMedia, designNotAdded } from "@/lib/design/slides";
@@ -114,12 +114,12 @@ function formatForDesign(made: "photo" | "video", format: string, formats: reado
   return order.find((f) => formats.includes(f)) ?? null;
 }
 
-function routeFor(account: StudioAccount | undefined, format: string) {
+function routeFor(account: StudioAccount | undefined, format: string, media: { mimeType: string }[]) {
   if (!account) return { mode: "none" as const, text: "Choose an account to schedule this post." };
   const meta = getPlatform(account.platform);
   if (account.status !== "connected") return { mode: "blocked" as const, text: "This account needs to be reconnected before publishing." };
   if (account.isDemo) return { mode: "simulated" as const, text: "Demo account: publishing is simulated. Nothing is sent to a platform." };
-  if (!account.publishingVerified || !meta.apiPublishFormats.includes(format as Format))
+  if (!account.publishingVerified || !meta.apiPublishFormats.includes(format as Format) || !mediaPublishesDirectly(account.platform, media))
     return { mode: "reminder" as const, text: `At the scheduled time you'll get a reminder with everything ready to post on ${meta.name}, then mark it as published.` };
   return { mode: "direct" as const, text: `Published automatically to ${meta.name} via the official API. We only mark it published once ${meta.name} confirms.` };
 }
@@ -221,7 +221,7 @@ export function Studio({ options, item, prefill = {}, added }: { options: Studio
   extraMedia.forEach((m) => mediaById.set(m.id, m));
   const selectedMedia = c.mediaAssetIds.map((id) => mediaById.get(id)).filter(Boolean) as MediaItem[];
 
-  const route = routeFor(account, c.format);
+  const route = routeFor(account, c.format, selectedMedia);
   const validations = validateForPlatform({
     platform: platform.id,
     format: c.format,

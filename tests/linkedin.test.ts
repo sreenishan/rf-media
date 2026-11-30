@@ -185,6 +185,60 @@ describe("LinkedIn analytics sync", () => {
     const twoDaysAgo = rows.find((x) => x.date.getTime() === midnight - 2 * 86400_000)!;
     expect(twoDaysAgo).toMatchObject({ impressions: 300, reach: 200, engagements: 13, linkClicks: 7, followers: 4988 });
   });
+
+  describe("follower history survives a sync that gets no follower numbers", () => {
+    const midnight = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+    const DAY = 86400_000;
+    const pageStats: [string, Handler] = ["organizationalEntityShareStatistics", () => [200, { elements: [
+      { timeRange: { start: midnight() - 2 * DAY }, totalShareStatistics: { impressionCount: 300, likeCount: 10 } },
+      { timeRange: { start: midnight() - DAY }, totalShareStatistics: { impressionCount: 400, likeCount: 4 } },
+    ] }]];
+    const gains = (n: number): [string, Handler] => ["organizationalEntityFollowerStatistics", () => [200, { elements: [{ timeRange: { start: midnight() - DAY }, followerGains: { organicFollowerGain: n, paidFollowerGain: 0 } }] }]];
+    const followersByDay = async (accountId: string) =>
+      Object.fromEntries((await db.accountMetricDaily.findMany({ where: { socialAccountId: accountId } })).map((r) => [(midnight() - r.date.getTime()) / DAY, r.followers]));
+
+    /** A Page whose first sync saved 90 days of followers: 5,000 yesterday, 4,988 on the days before. */
+    async function syncedPage() {
+      const account = await linkedInAccount({ accountType: "organization", scopes: ["rw_organization_admin"] });
+      mockFetch([pageStats, ["networkSizes", () => [200, { firstDegreeSize: 5000 }]], gains(12)]);
+      expect((await syncLinkedInAccount(account, "li-token")).note).toBe("Per-post results need r_organization_social.");
+      const saved = await followersByDay(account.id);
+      expect(Object.keys(saved)).toHaveLength(90);
+      expect([saved[1], saved[2], saved[90]]).toEqual([5000, 4988, 4988]);
+      return { account, saved };
+    }
+
+    it("keeps every saved day when the follower total can't be fetched (an error, or an answer without it)", async () => {
+      for (const answer of [[500, { message: "boom" }], [200, {}]] as [number, unknown][]) {
+        const { account, saved } = await syncedPage();
+        mockFetch([pageStats, ["networkSizes", () => answer], gains(3)]);
+        const r = await syncLinkedInAccount(account, "li-token");
+        expect(r.note).toMatch(/follower numbers[\s\S]*earlier ones are kept/);
+        expect(await followersByDay(account.id)).toEqual(saved);
+        // The rest of the sync still went through, on the same rows.
+        const yesterday = await db.accountMetricDaily.findFirstOrThrow({ where: { socialAccountId: account.id, date: new Date(midnight() - DAY) } });
+        expect(yesterday).toMatchObject({ impressions: 400, engagements: 4, followers: 5000 });
+      }
+    });
+
+    it("updates only the latest day when the daily gains are missing (an error, or an empty answer), not a flat line over the history", async () => {
+      for (const answer of [[503, { message: "busy" }], [200, { elements: [] }]] as [number, unknown][]) {
+        const { account, saved } = await syncedPage();
+        mockFetch([pageStats, ["networkSizes", () => [200, { firstDegreeSize: 5100 }]], ["organizationalEntityFollowerStatistics", () => answer]]);
+        const r = await syncLinkedInAccount(account, "li-token");
+        expect(r.note).toMatch(/earlier ones are kept/);
+        expect(await followersByDay(account.id)).toEqual({ ...saved, 1: 5100 });
+      }
+    });
+
+    it("replaces the history when LinkedIn sends real numbers again", async () => {
+      const { account } = await syncedPage();
+      mockFetch([pageStats, ["networkSizes", () => [200, { firstDegreeSize: 5100 }]], gains(40)]);
+      expect((await syncLinkedInAccount(account, "li-token")).note).not.toMatch(/kept/);
+      const now = await followersByDay(account.id);
+      expect([now[1], now[2], now[90]]).toEqual([5100, 5060, 5060]);
+    });
+  });
 });
 
 /** What publishToLinkedIn saves, kept the way the post's platformPayload keeps it. */
