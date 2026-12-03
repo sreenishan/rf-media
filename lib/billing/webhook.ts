@@ -5,6 +5,9 @@
 
 export const GRACE_DAYS = 7;
 
+/** Events that mean the subscription itself is live and paid for: only these may replace the workspace's current one. */
+export const LIVE_EVENTS = new Set(["subscription.activated", "subscription.charged", "subscription.resumed"]);
+
 export type RazorpayWebhook = {
   event: string;
   created_at?: number;
@@ -21,6 +24,7 @@ export type SubscriptionPatch = {
   graceUntil?: Date | null;
   cancelAtPeriodEnd?: boolean;
   planId?: string;
+  interval?: "monthly" | "annual";
 };
 
 export type WebhookOutcome = {
@@ -35,7 +39,16 @@ export type WebhookOutcome = {
 
 const fromUnix = (s: number | null | undefined) => (typeof s === "number" && s > 0 ? new Date(s * 1000) : undefined);
 
-export function applyRazorpayEvent(evt: RazorpayWebhook, now: Date = new Date()): WebhookOutcome {
+/**
+ * `planOf` maps a Razorpay plan ID to ours (planFromRazorpayPlanId). The subscription's current plan_id
+ * wins over the plan in its notes, which only record what was chosen at checkout: otherwise a plan
+ * change would revert at the next charge.
+ */
+export function applyRazorpayEvent(
+  evt: RazorpayWebhook,
+  now: Date = new Date(),
+  planOf: (razorpayPlan: string | undefined) => { planId: string; interval: "monthly" | "annual" } | null = () => null,
+): WebhookOutcome {
   const sub = evt.payload?.subscription?.entity;
   const pay = evt.payload?.payment?.entity;
   const notes = sub?.notes ?? pay?.notes ?? {};
@@ -48,7 +61,8 @@ export function applyRazorpayEvent(evt: RazorpayWebhook, now: Date = new Date())
   };
   const period = { currentPeriodStart: fromUnix(sub?.current_start), currentPeriodEnd: fromUnix(sub?.current_end) };
   const periodPatch = Object.fromEntries(Object.entries(period).filter(([, v]) => v)) as SubscriptionPatch;
-  const planId = notes.plan_id ? { planId: notes.plan_id } : {};
+  const current = planOf(sub?.plan_id);
+  const planId = current ? { planId: current.planId, interval: current.interval } : notes.plan_id ? { planId: notes.plan_id } : {};
 
   switch (evt.event) {
     case "subscription.activated":
@@ -61,6 +75,11 @@ export function applyRazorpayEvent(evt: RazorpayWebhook, now: Date = new Date())
         invoice: pay ? { providerInvoiceId: pay.invoice_id ?? pay.id ?? null, amount: pay.amount ?? 0, currency: pay.currency ?? "INR", status: "paid" } : null,
         notification: { title: "Payment received", body: "Your subscription renewed successfully. A receipt is available in Billing." },
       };
+    case "subscription.updated":
+      // A plan change (or a new billing date) took effect.
+      return Object.keys(planId).length || Object.keys(periodPatch).length
+        ? { ...base, patch: { ...periodPatch, ...planId }, notification: current ? { title: "Plan updated", body: "Your plan change has taken effect." } : null }
+        : base;
     case "subscription.pending":
       return {
         ...base,

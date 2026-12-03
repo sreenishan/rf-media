@@ -25,6 +25,20 @@ export function razorpayPlanId(plan: PlanId, interval: Interval): string | null 
   return process.env[`RAZORPAY_PLAN_${plan.toUpperCase()}_${interval.toUpperCase()}`] || null;
 }
 
+/**
+ * Our plan and interval for a Razorpay plan ID (the reverse of razorpayPlanId). A subscription keeps the
+ * notes from its checkout, so after a plan change only its plan_id says which plan it's on now.
+ */
+export function planFromRazorpayPlanId(razorpayPlan: string | null | undefined): { planId: PlanId; interval: Interval } | null {
+  if (!razorpayPlan) return null;
+  for (const planId of ["starter", "growth", "agency"] as const) {
+    for (const interval of ["monthly", "annual"] as const) {
+      if (razorpayPlanId(planId, interval) === razorpayPlan) return { planId, interval };
+    }
+  }
+  return null;
+}
+
 async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
   const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
   const res = await fetch(`${API}${path}`, {
@@ -59,6 +73,27 @@ export async function changeSubscriptionPlan(subscriptionId: string, plan: PlanI
   const planId = razorpayPlanId(plan, interval);
   if (!planId) throw new Error(`Razorpay plan ID not configured for ${plan}/${interval}`);
   return call<RazorpaySubscription>("PATCH", `/subscriptions/${subscriptionId}`, { plan_id: planId, schedule_change_at: "now", customer_notify: 1 });
+}
+
+export async function fetchSubscription(subscriptionId: string) {
+  return call<RazorpaySubscription>("GET", `/subscriptions/${subscriptionId}`);
+}
+
+/** Razorpay statuses after which a subscription never charges again. */
+export const ENDED_STATUSES = new Set(["cancelled", "completed", "expired"]);
+
+/**
+ * Ends a subscription now, so it never charges again. Succeeds when it had already ended (Razorpay refuses
+ * to cancel those); throws when Razorpay can't be reached or refuses for another reason.
+ */
+export async function endSubscriptionNow(subscriptionId: string): Promise<void> {
+  try {
+    await cancelSubscription(subscriptionId, false);
+  } catch (err) {
+    const current = await fetchSubscription(subscriptionId).catch(() => null);
+    if (current && ENDED_STATUSES.has(current.status)) return;
+    throw err;
+  }
 }
 
 export async function cancelSubscription(subscriptionId: string, atCycleEnd = true) {

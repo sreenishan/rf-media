@@ -29,6 +29,11 @@ export const startCheckout = workspaceAction("billing.manage", checkoutSchema, a
 
   if (razorpayConfigured()) {
     try {
+      // A plan set to end can't be changed at Razorpay, and a new checkout would charge alongside it until then.
+      if (sub?.provider === "razorpay" && sub.providerSubscriptionId && sub.status === "active" && sub.cancelAtPeriodEnd) {
+        const end = sub.currentPeriodEnd.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: ctx.workspace.timezone });
+        throw new UserError(`Your current plan is set to end on ${end}. Choose a new plan after that date.`);
+      }
       if (sub?.provider === "razorpay" && sub.providerSubscriptionId && sub.status === "active") {
         await changeSubscriptionPlan(sub.providerSubscriptionId, planId, interval);
         await logAudit(ctx.workspace.id, ctx.user.id, "billing.plan_change_requested", "subscription", sub.id, { planId, interval });
@@ -40,6 +45,7 @@ export const startCheckout = workspaceAction("billing.manage", checkoutSchema, a
       await logAudit(ctx.workspace.id, ctx.user.id, "billing.checkout_started", "subscription", created.id, { planId, interval });
       return { ok: true, data: { redirectUrl: created.short_url } };
     } catch (err) {
+      if (err instanceof UserError) throw err;
       console.error("[billing] checkout failed", err);
       throw new UserError("We couldn't start checkout. Please try again or contact support.");
     }

@@ -1,5 +1,6 @@
 "use server";
 
+import { endSubscriptionNow } from "@/lib/billing/razorpay";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
@@ -102,6 +103,18 @@ export const changePassword = workspaceAction(
 export const deleteWorkspace = workspaceAction("workspace.delete", z.object({ confirmName: z.string() }), async ({ confirmName }, ctx) => {
   if (ctx.workspace.ownerUserId !== ctx.user.id) throw new UserError("Only the workspace owner can delete it.");
   if (confirmName.trim() !== ctx.workspace.name) throw new UserError("The name you typed doesn't match the workspace name.");
+  // A paid plan is ended at Razorpay first, at once: otherwise it would keep charging for a workspace that's
+  // gone. If Razorpay can't confirm, nothing is deleted.
+  const sub = await db.subscription.findUnique({ where: { workspaceId: ctx.workspace.id } });
+  if (sub?.provider === "razorpay" && sub.providerSubscriptionId && sub.status !== "canceled") {
+    try {
+      await endSubscriptionNow(sub.providerSubscriptionId);
+    } catch (err) {
+      console.error("[billing] couldn't end the subscription of a workspace being deleted", ctx.workspace.id, err instanceof Error ? err.message : err);
+      throw new UserError("We couldn't cancel this workspace's subscription with Razorpay, so nothing was deleted. Try again in a few minutes, or contact support.");
+    }
+    await logAudit(ctx.workspace.id, ctx.user.id, "billing.ended_for_deletion", "subscription", sub.id);
+  }
   // The cascade removes the media library's rows but not the files in storage, so jobs created with
   // the deletion delete them (lib/media-cleanup). Job rows have no foreign key, so they outlive it.
   const assets = await db.mediaAsset.findMany({ where: { workspaceId: ctx.workspace.id }, select: { storagePath: true, mimeType: true } });
